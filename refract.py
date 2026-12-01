@@ -150,7 +150,13 @@ class Refract:
             if a == "retirer":
                 return self._retirer_visionnage(rid, (op.get("avant") or {}), op.get("ref"))
             idem = hashlib.sha1(("silencio" + jid).encode()).hexdigest()
-            rep = self._req("POST", "history/movies", {"movie_id": rid, "watched_at": d + "T20:00:00Z"}, idem=idem) or {}
+            # Refract refuse une date dans le futur (400) : un visionnage d'aujourd'hui est daté de maintenant
+            quand = d + "T20:00:00Z"
+            if quand > time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()):
+                quand = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
+                return "introuvable", None                   # date illisible : rien à envoyer
+            rep = self._req("POST", "history/movies", {"movie_id": rid, "watched_at": quand}, idem=idem) or {}
             return "ok", _id_visionnage(rep)
         if s == "wl":
             rid = self.identifiant(cle_titre)

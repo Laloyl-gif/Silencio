@@ -64,6 +64,7 @@ S.selectionnable = (zone, o = {}) => {
     finir(); S.rafraichir(true);
   }
   // appui long (téléphone) : entre en sélection avec ce film
+  zone.dataset.selectionnable = "1";              // l'appui long y sert à sélectionner (pas à l'ajout rapide)
   zone.addEventListener("touchstart", e => {
     const v = e.target.closest(sel); if (!v || actif) return;
     appui = setTimeout(() => { appui = "fait"; navigator.vibrate?.(15); commencer(id(v)); }, 480);

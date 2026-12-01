@@ -29,10 +29,11 @@ def _sparql(requete_sparql, ttl=30 * 86400):
 
 
 def prix_personne(tmdb_id):
-    """[{prix, annee, oeuvre, cle}] : les prix reçus (P166) par la personne de cet identifiant TMDB (P4985)."""
-    q = f"""SELECT ?prixLabel ?annee ?oeuvreLabel ?tmdbFilm ?tmdbSerie WHERE {{
+    """[{prix, annee, oeuvre, cle, type}] : prix reçus (P166, type « gagne ») et nominations (P1411, « nomme ») de la
+    personne de cet identifiant TMDB (P4985)."""
+    q = f"""SELECT ?type ?prixLabel ?annee ?oeuvreLabel ?tmdbFilm ?tmdbSerie WHERE {{
   ?p wdt:P4985 "{int(tmdb_id)}" .
-  ?p p:P166 ?st . ?st ps:P166 ?prix .
+  {{ ?p p:P166 ?st . ?st ps:P166 ?prix . BIND("gagne" AS ?type) }} UNION {{ ?p p:P1411 ?st . ?st ps:P1411 ?prix . BIND("nomme" AS ?type) }}
   OPTIONAL {{ ?st pq:P585 ?date . BIND(YEAR(?date) AS ?annee) }}
   OPTIONAL {{ ?st pq:P1686 ?oeuvre . OPTIONAL {{ ?oeuvre wdt:P4947 ?tmdbFilm }} OPTIONAL {{ ?oeuvre wdt:P4983 ?tmdbSerie }} }}
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "fr,en" . }}
@@ -45,8 +46,9 @@ def prix_personne(tmdb_id):
             continue
         vus.add(k)
         res.append({"prix": l.get("prixLabel", ""), "annee": int(l["annee"]) if l.get("annee") else None,
-                    "oeuvre": l.get("oeuvreLabel", ""), "cle": cle})
-    return res
+                    "oeuvre": l.get("oeuvreLabel", ""), "cle": cle, "type": l.get("type") or "gagne"})
+    gagnes = {(p["prix"], p["annee"]) for p in res if p["type"] == "gagne"}
+    return [p for p in res if p["type"] == "gagne" or (p["prix"], p["annee"]) not in gagnes]
 
 
 def palmares(code):

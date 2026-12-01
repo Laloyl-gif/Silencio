@@ -1,0 +1,104 @@
+"""Les comptes que tu suis sur Letterboxd : leurs notes et critiques d'un film (lues seulement quand tu ouvres sa
+page dans Silencio) et le fil de leurs dernières notes (page d'accueil). Silencio ne parle pas à Letterboxd : il
+note la demande, l'extension Silencio Sync va lire les pages avec ta session et lui renvoie le résultat."""
+import os
+import threading
+import time
+
+import config
+from stockage import ecrire_json, lire_json
+
+FRAIS_FILM = 12 * 3600          # une page de film relue au plus deux fois par jour
+FRAIS_FIL = 3 * 3600            # le fil d'accueil : toutes les trois heures au plus
+_verrou = threading.Lock()
+
+
+class AmisLb:
+    def __init__(self, pid):
+        self.f = os.path.join(config.CACHE, f"amis_lb_{pid or 'local'}.json")
+        d = lire_json(self.f, {}) or {}
+        self.films = d.get("films") or {}
+        self.fil = d.get("fil") or {}
+        self.demandes = {}                     # clé du film -> heure de la demande (et "fil")
+
+    def _ecrire(self):
+        os.makedirs(os.path.dirname(self.f), exist_ok=True)
+        ecrire_json(self.f, {"films": self.films, "fil": self.fil})
+
+    def film(self, cle, forcer=False):
+        """Ce qu'on sait déjà ; une nouvelle lecture est demandée à l'extension si c'est absent ou ancien."""
+        with _verrou:
+            e = self.films.get(cle)
+            if forcer or not e or time.time() - e.get("t", 0) > FRAIS_FILM:
+                self.demandes.setdefault(cle, time.time())
+            return {"cle": cle, "attente": cle in self.demandes, **(e or {})}
+
+    def fil_amis(self):
+        with _verrou:
+            if time.time() - self.fil.get("t", 0) > FRAIS_FIL:
+                self.demandes.setdefault("fil", time.time())
+            return {"attente": "fil" in self.demandes, **self.fil}
+
+    def a_faire(self):
+        """Pour l'extension : les films à lire (demandes de moins de 10 minutes) et si le fil est à relire."""
+        with _verrou:
+            for k, t in list(self.demandes.items()):
+                if time.time() - t > 600:
+                    del self.demandes[k]
+            films = [{"cle": k, "tmdb": k[2:]} for k in self.demandes if k.startswith("m:")][:5]
+            return {"films": films, "fil": "fil" in self.demandes}
+
+    def recevoir(self, corps):
+        with _verrou:
+            for cle, e in (corps.get("films") or {}).items():
+                if not (isinstance(cle, str) and cle.startswith("m:")):
+                    continue
+                self.demandes.pop(cle, None)
+                if not isinstance(e, dict):
+                    continue
+                self.films[cle] = {"t": time.time(), "slug": str(e.get("slug") or "")[:120],
+                                   "amis": [_ami(a) for a in (e.get("amis") or [])[:80] if isinstance(a, dict)],
+                                   "critiques": [_critique(c) for c in (e.get("critiques") or [])[:20] if isinstance(c, dict)],
+                                   "erreur": str(e.get("erreur") or "")[:200]}
+            if isinstance(corps.get("fil"), list):
+                self.demandes.pop("fil", None)
+                items = [_activite(x) for x in corps["fil"][:150] if isinstance(x, dict)]
+                items.sort(key=lambda x: x.get("quand") or "", reverse=True)
+                self.fil = {"t": time.time(), "items": items[:80]}
+            elif corps.get("fil_erreur"):
+                self.demandes.pop("fil", None)
+                self.fil = {**self.fil, "t": time.time(), "erreur": str(corps["fil_erreur"])[:200]}
+            if len(self.films) > 400:                              # on garde les 400 films les plus récents
+                for k in sorted(self.films, key=lambda k: self.films[k].get("t", 0))[:-400]:
+                    del self.films[k]
+            self._ecrire()
+        return {"ok": True}
+
+
+def _note(x):
+    try:
+        n = float(x)
+        return n if 0 < n <= 5 else None
+    except (TypeError, ValueError):
+        return None
+
+
+def _ami(a):
+    return {"u": str(a.get("u") or "")[:60], "nom": str(a.get("nom") or a.get("u") or "")[:80],
+            "avatar": str(a.get("avatar") or "")[:300], "note": _note(a.get("note")), "coeur": bool(a.get("coeur")),
+            "critique": bool(a.get("critique")), "revu": bool(a.get("revu"))}
+
+
+def _critique(c):
+    return {"u": str(c.get("u") or "")[:60], "nom": str(c.get("nom") or c.get("u") or "")[:80],
+            "avatar": str(c.get("avatar") or "")[:300], "note": _note(c.get("note")), "texte": str(c.get("texte") or "")[:3000],
+            "spoiler": bool(c.get("spoiler")), "date": str(c.get("date") or "")[:20], "lien": str(c.get("lien") or "")[:300]}
+
+
+def _activite(x):
+    tm = str(x.get("tmdb") or "")
+    return {"u": str(x.get("u") or "")[:60], "nom": str(x.get("nom") or x.get("u") or "")[:80],
+            "titre": str(x.get("titre") or "")[:200], "annee": str(x.get("annee") or "")[:4],
+            "cle": f"m:{tm}" if tm.isdigit() else "", "note": _note(x.get("note")), "coeur": bool(x.get("coeur")),
+            "revu": bool(x.get("revu")), "critique": str(x.get("critique") or "")[:600], "quand": str(x.get("quand") or "")[:25],
+            "affiche": str(x.get("affiche") or "")[:300], "lien": str(x.get("lien") or "")[:300]}

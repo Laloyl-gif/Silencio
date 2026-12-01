@@ -142,6 +142,41 @@ async function sortiesSemaine(z) {
     <div class="rangee">${d.films.map((f, i) => S.vignette(cles[i], { info: f.wl ? "Dans ta watchlist" : f.ici ? `Au ${f.ici[0]}` : (S.fmtDateP(f.ds) || "") })).join("")}</div>`;
 }
 
+// ce qui passe encore aujourd'hui dans tes cinémas (ta watchlist d'abord)
+async function ceSoir(z) {
+  let d;
+  try { d = S.memo.ceSoir && Date.now() - S.memo.ceSoir.t < 20 * 60e3 ? S.memo.ceSoir.d : await S.api("/api/cesoir"); } catch { return; }
+  S.memo.ceSoir = { t: Date.now(), d };
+  const l = d.r.filter(f => !f.vu || f.wl).slice(0, 16);
+  if (!l.length || !z.isConnected) return;
+  const soir = (d.heure || "") >= "17:00";
+  const cles = l.map(f => f.cle ? S.retenir({ id: +f.cle.slice(2), title: f.t, original_title: f.o, release_date: f.ds, poster_path: f.af }, "movie") : null);
+  const horaires = f => f.seances.slice(0, 3).map(x => `${x.h.replace(":", "h")}${x.imax ? " IMAX" : ""}${x.v ? " " + x.v : ""}`).join(", ");
+  const cinemas = [...new Set(l.flatMap(f => f.seances.map(x => x.cinema)))];
+  z.hidden = false;
+  z.innerHTML = `<div class="section-titre"><h2>${soir ? "Ce soir au ciné" : "Aujourd'hui au ciné"}</h2><span class="mini discret">${esc(cinemas.join(", "))}</span></div>
+    <div class="rangee">${l.map((f, i) => cles[i] ? S.vignette(cles[i], { info: (f.wl ? "Watchlist · " : "") + horaires(f) + (cinemas.length > 1 ? ` (${f.seances[0].cinema})` : "") })
+      : `<div class="vignette"><div class="affiche"></div><div class="legende"><b>${esc(f.t)}</b><span>${esc(horaires(f))}</span></div></div>`).join("")}</div>`;
+  if (S.ranger) S.ranger(z);
+}
+
+// les dernières notes des comptes que tu suis sur Letterboxd (lues par l'extension, toutes les 3 heures au plus)
+function filAmis(z, essais = 0) {
+  S.api("/api/amis-lb-fil").then(r => {
+    if (r.indispo || !z.isConnected) return;
+    const l = (r.items || []).slice(0, 24);
+    if (r.attente && essais === 0) window.dispatchEvent(new Event("silencio-amis"));
+    if (r.attente && !l.length && essais < 20) { setTimeout(() => filAmis(z, essais + 1), 6000); return; }
+    if (!l.length) return;
+    z.hidden = false;
+    z.innerHTML = `<div class="section-titre"><h2>Dernières notes de tes amis</h2><span class="mini discret">Letterboxd</span></div>
+      <div class="rangee">${l.map(x => { const m = x.cle && S.info(x.cle);
+        const aff = m ? S.affiche(m) : `<div class="affiche">${x.affiche ? `<img loading="lazy" src="${esc(x.affiche)}" alt="" onload="this.classList.add('ok')">` : ""}</div>`;
+        return `<a class="vignette fil-ami" href="${x.cle ? `#/titre/${x.cle}` : esc(x.lien)}" ${x.cle ? "" : `target="_blank" rel="noopener"`}>${aff}<div class="legende"><b>${esc(x.nom)}</b><span><em class="lb-note">${S.etoilesLb(x.note) || "vu"}</em>${x.coeur ? ` <span class="lb-coeur">♥</span>` : ""}${x.critique ? ` <span title="${esc(x.critique)}">✎</span>` : ""}</span><span>${esc(x.titre)}</span></div></a>`; }).join("")}</div>`;
+    if (S.ranger) S.ranger(z);
+  }).catch(() => {});
+}
+
 // ------------------------------------------------------------------ accueil
 const bonjour = () => { const h = new Date().getHours(); return h < 5 ? "Bonne nuit" : h < 12 ? "Bonjour" : h < 18 ? "Bon après-midi" : "Bonsoir"; };
 S.prochainEpisode = (cle) => {
@@ -164,7 +199,7 @@ P.accueil = async (vue) => {
   const journal = Object.entries(S.vivants(moi.journal)).map(([id, e]) => ({ id, ...e })).sort((a, b) => (b.date || "").localeCompare(a.date || "") || (b.maj || 0) - (a.maj || 0));
   const auj = S.aujourdhui(), an = auj.slice(0, 4), md = auj.slice(5);
   const ceJour = journal.filter(e => e.date && e.date.length === 10 && e.date.slice(5) === md && !e.date.startsWith(an) && !e.approx);
-  const wl = Object.entries(S.vivants(moi.watchlist)).sort((a, b) => (b[1].prio ? 1 : 0) - (a[1].prio ? 1 : 0) || (b[1].ajout || "").localeCompare(a[1].ajout || "") || (b[1].maj || 0) - (a[1].maj || 0)).map(([c]) => c);
+  const wl = Object.entries(S.vivants(moi.watchlist)).sort(S.trierWatchlist).map(([c]) => c);
   const enCours = Object.entries(S.vivants(moi.series)).filter(([c, s]) => (s.episodes || []).length).sort((a, b) => (b[1].derniere || b[1].maj || 0) - (a[1].derniere || a[1].maj || 0)).map(([c]) => ({ c, p: S.prochainEpisode(c) })).filter(x => x.p).slice(0, 8);
   const e = S.etat;
   const duree = c => { const m = S.info(c) || {}; return m.ty === "t" ? (m.dep ? `${m.dep} min / ép.` : "Série") : S.duree(m.r) || ""; };
@@ -175,9 +210,11 @@ P.accueil = async (vue) => {
     <div data-resultats class="cache"></div>
     <div data-blocs>
     ${journal.length ? `<div class="section" data-tableau></div>` : ""}
+    <div class="section" data-ce-soir hidden></div>
     <div class="section" data-semaine></div>
     ${journal.length ? `<div class="section"><div class="section-titre"><h2>Derniers vus</h2><a class="lien" href="#/journal">Tout le journal</a></div><div class="rangee">${journal.slice(0, 14).map(j => S.vignette(j.cle, { note: j.note })).join("")}</div></div>`
       : `<div class="vide"><b>Ton journal est vide</b>Le bouton + ajoute ton premier film.</div>`}
+    <div class="section" data-fil-amis hidden></div>
     ${enCours.length ? `<div class="section"><div class="section-titre"><h2>Reprendre</h2></div><div class="suivre">${enCours.map(({ c, p }) => { const m = S.info(c) || {}; return `<a class="reprise" href="#/titre/${c}">${S.affiche(m, { taille: "w154" })}<div style="min-width:0"><b class="coupe">${esc(S.nomTitre(m))}</b><span class="${p.futur ? "futur" : ""}">Saison ${p.s}, épisode ${p.e}${p.futur && p.date ? `, le ${S.fmtDate(p.date, true)}` : ""}</span></div></a>`; }).join("")}</div></div>` : ""}
     ${wl.length ? `<div class="section"><div class="section-titre"><h2>À voir ensuite</h2><button class="lien" data-tirage>Au hasard</button><a class="lien" href="#/watchlist" style="margin-left:16px">Watchlist</a></div><div class="rangee">${wl.slice(0, 14).map(c => S.vignette(c, { info: duree(c) })).join("")}</div></div>` : ""}
     ${ceJour.length ? `<div class="section"><div class="section-titre"><h2>Ce jour-là</h2></div><div class="rangee">${ceJour.map(j => S.vignette(j.cle, { note: j.note, info: j.date.slice(0, 4) })).join("")}</div></div>` : ""}
@@ -187,12 +224,14 @@ P.accueil = async (vue) => {
   const t = $("[data-tirage]", vue); if (t) t.onclick = () => tirage();
   const tb = $("[data-tableau]", vue); if (tb) tableauDeBord(tb);
   sortiesSemaine($("[data-semaine]", vue));
+  filAmis($("[data-fil-amis]", vue));
+  ceSoir($("[data-ce-soir]", vue));
   // recherche en haut : les résultats remplacent les blocs pendant qu'on tape
   const champ = $("[data-recherche]", vue), res = $("[data-resultats]", vue), blocs = $("[data-blocs]", vue);
   const chercher = S.debounce(async () => {
     const q = champ.value.trim();
     res.classList.toggle("cache", !q); blocs.classList.toggle("cache", !!q);
-    if (!q) return;
+    if (!q) { recentes(); return; }
     const ph = S.recherchePhrase && S.recherchePhrase(q);
     // une phrase (« vus au cinéma en 2025 notés 8+ ») : ce que Silencio a compris, au-dessus des résultats habituels
     const blocPhrase = ph && ph.cles.length ? `<div class="phrase"><p class="phrase-compris">${ph.compris.map(c => `<span>${esc(c)}</span>`).join("")}<em>${S.pluriel(ph.cles.length, "titre")}</em></p>
@@ -208,6 +247,19 @@ P.accueil = async (vue) => {
     try { peindre(await S.rechercheTMDB(q)); } catch { /* hors ligne : tes films seulement */ }
   }, 180);
   champ.oninput = chercher;
+  // recherches récentes : affichées quand le champ est vide ; gardées à chaque recherche ouverte
+  const recentes = () => {
+    const l = S.recherchesRecentes();
+    if (champ.value.trim() || !l.length || document.activeElement !== champ) { if (!champ.value.trim()) { res.classList.add("cache"); blocs.classList.remove("cache"); } return; }
+    res.classList.remove("cache");
+    res.innerHTML = `<div class="recentes"><span class="mini discret">Recherches récentes</span>${l.map(q => `<button class="puce" data-rq="${esc(q)}">${esc(q)}</button>`).join("")}<button class="lien" data-rq-vider>Effacer</button></div>`;
+    $$("[data-rq]", res).forEach(b => b.onmousedown = ev => { ev.preventDefault(); champ.value = b.dataset.rq; chercher(); });
+    $("[data-rq-vider]", res).onmousedown = ev => { ev.preventDefault(); S.retenirRecherche(null); res.classList.add("cache"); };
+  };
+  champ.onfocus = recentes;
+  champ.onblur = () => setTimeout(() => { if (!champ.value.trim()) { res.classList.add("cache"); blocs.classList.remove("cache"); } }, 150);
+  champ.onkeydown = ev => { if (ev.key === "Enter" && champ.value.trim()) S.retenirRecherche(champ.value.trim()); };
+  res.addEventListener("click", ev => { if (ev.target.closest("a") && champ.value.trim()) S.retenirRecherche(champ.value.trim()); });
   // sorties des favoris et anniversaires (en arrière-plan)
   if (Object.keys(S.vivants(moi.favoris)).length) {
     const z = $("[data-sorties]", vue);
@@ -317,11 +369,11 @@ function rendreTitre(vue, cle, data) {
   const fourn = data.fournisseurs || {};
   const cast = tv ? (d.aggregate_credits?.cast || []).slice(0, 30) : (d.credits?.cast || []).slice(0, 30);
   const crewBrut = tv ? (d.aggregate_credits?.crew || []).flatMap(c => (c.jobs || []).map(j => ({ ...c, job: j.job }))) : (d.credits?.crew || []);
-  const METIERS = [["Screenplay", "Scénario"], ["Writer", "Scénario"], ["Novel", "Roman"], ["Director of Photography", "Image"], ["Original Music Composer", "Musique"], ["Editor", "Montage"], ["Production Design", "Décors"], ["Costume Design", "Costumes"], ["Sound Designer", "Son"], ["Casting", "Casting"], ["Producer", "Production"]];
+  const METIERS = [["Director", tv ? "Réalisation (épisodes)" : "Réalisation"], ["Screenplay", "Scénario"], ["Writer", "Scénario"], ["Novel", "Roman"], ["Director of Photography", "Image"], ["Original Music Composer", "Musique"], ["Editor", "Montage"], ["Production Design", "Décors"], ["Costume Design", "Costumes"], ["Sound Designer", "Son"], ["Casting", "Casting"], ["Producer", "Production"]];
   const equipe = {};
   for (const [job, lib] of METIERS) for (const c of crewBrut.filter(x => x.job === job)) { const l = equipe[lib] = equipe[lib] || []; if (!l.some(x => x.id === c.id) && l.length < 3) l.push({ id: c.id, nom: c.name }); }
   const recos = (d.recommendations?.results || []).map(r => S.retenir(r, tv ? "tv" : "movie")).filter(c => c && !S.monTitre(c).vu).slice(0, 16);
-  const motscles = ((tv ? d.keywords?.results : d.keywords?.keywords) || []).slice(0, 5);
+  const motscles = ((tv ? d.keywords?.results : d.keywords?.keywords) || []).slice(0, 8);
   const ratio = d.budget > 1000 && d.revenue ? d.revenue / d.budget : null;
   const verdict = ratio == null ? null : ratio < 1 ? ["Un échec", "mauvais"] : ratio < 2.5 ? ["Juste rentable", "moyen"] : ratio < 5 ? ["Un succès", "bon"] : ["Un triomphe", "bon"];
   const groupes = [["flatrate", "En abonnement"], ["free", "Gratuit"], ["ads", "Gratuit avec publicité"], ["rent", "En location"], ["buy", "À l'achat"]].filter(([k]) => fourn[k]?.length);
@@ -349,19 +401,19 @@ function rendreTitre(vue, cle, data) {
         <div class="ff-etats"><button data-etat-vu class="${vuDeja ? "actif" : ""}">${vuDeja ? "Vu" : "Pas vu"}</button><button data-coeur class="${t.coeur ? "actif" : ""}">Coup de cœur</button></div></div>
       ${duree ? `<div class="ff-carte"><span>Durée</span><b>${duree}</b></div>` : ""}
       ${tv ? `<div class="ff-carte"><span>Épisodes</span><b>${d.number_of_episodes || "–"}</b><small>${S.pluriel(d.number_of_seasons || 0, "saison")}</small></div>` : ""}
-      ${d.budget ? `<div class="ff-carte"><span>Budget</span><b>${S.argent(d.budget)}</b>${ratio != null ? `<div class="ff-jauge ${verdict[1]}" title="Box-office ${S.argent(d.revenue)}"><i style="width:${Math.min(100, ratio / 6 * 100)}%"></i><em style="left:${2.5 / 6 * 100}%"></em></div><small>${verdict[0]}, ${S.fmtNote(ratio)} fois le budget</small>` : `<small>Box-office inconnu</small>`}</div>` : ""}
-      ${d.revenue ? `<div class="ff-carte"><span>Box-office</span><b>${S.argent(d.revenue)}</b>${sortieFR ? `<small>Sorti en France le ${S.fmtDate(sortieFR)}</small>` : ""}</div>` : ""}
+      ${d.budget || d.revenue ? `<div class="ff-carte ff-argent"><div class="ff-argent-l"><div><span>Budget</span><b>${d.budget ? S.argent(d.budget) : "–"}</b></div><div><span>Box-office</span><b>${d.revenue ? S.argent(d.revenue) : "–"}</b></div></div>${ratio != null ? `<div class="ff-jauge ${verdict[1]}"><i style="width:${Math.min(100, ratio / 6 * 100)}%"></i><em style="left:${2.5 / 6 * 100}%"></em></div><small>${verdict[0]}, ${S.fmtNote(ratio)} fois le budget</small>` : `<small>Rentabilité inconnue</small>`}</div>` : ""}
     </section>
     <div class="ff-boutons"><button data-synopsis>Synopsis</button><button data-infos>Infos</button></div>
     <section class="ff-section" data-envoi></section>
     ${!tv ? `<section class="ff-section" data-seances hidden></section>` : ""}
     ${tv ? `<section class="ff-section" data-saisons></section>` : ""}
-    ${cast.length ? `<section class="ff-section"><h2>Casting</h2><div class="ff-cast">${cast.map(c => `<a href="#/personne/${c.id}"><div class="tete-acteur">${c.profile_path ? `<img loading="lazy" src="${S.img(c.profile_path, "w185")}" alt="">` : `<span>${esc(S.initiales(c.name))}</span>`}</div><b>${esc(c.name)}</b><em>${esc(tv ? (c.roles || []).map(r => r.character).filter(Boolean)[0] || "" : c.character || "")}</em></a>`).join("")}</div></section>` : ""}
+    ${cast.length ? `<section class="ff-section"><h2>Casting<span class="statuettes-legende" data-legende hidden>${S.ICONE_STATUETTE ? S.ICONE_STATUETTE("gagne") : ""} primé pour ce film · ${S.ICONE_STATUETTE ? S.ICONE_STATUETTE("nomme") : ""} nommé</span></h2><div class="ff-cast">${cast.map(c => `<a href="#/personne/${c.id}"><div class="tete-acteur">${c.profile_path ? `<img loading="lazy" src="${S.img(c.profile_path, "w185")}" alt="">` : `<span>${esc(S.initiales(c.name))}</span>`}</div><b>${esc(c.name)}</b><em>${esc(tv ? (c.roles || []).map(r => r.character).filter(Boolean)[0] || "" : c.character || "")}</em></a>`).join("")}</div></section>` : ""}
     ${Object.keys(equipe).length ? `<section class="ff-section"><h2>Équipe</h2><div class="ff-equipe">${Object.entries(equipe).map(([lib, l]) => `<div><span>${lib}</span>${l.map(p => `<a href="#/personne/${p.id}">${esc(p.nom)}</a>`).join("")}</div>`).join("")}</div></section>` : ""}
     <section class="ff-section"><div class="ff-onglets"><button data-o="toi" class="actif">Toi</button>${amis.length ? `<button data-o="amis">Amis <span>${amis.length}</span></button>` : ""}</div><div data-onglet-toi></div><div data-onglet-amis class="cache"></div></section>
     ${groupes.length ? `<section class="ff-section"><h2>Regarder</h2><div class="ff-dispo">${groupes.map(([k, l]) => `<div><span>${l}</span><p>${fourn[k].map(p => `<a href="${esc(S.lienPlateforme(p.provider_id, titreRecherche, fourn.link || "#"))}" target="_blank" rel="noopener" title="${esc(p.provider_name)}"><img src="${S.img(p.logo_path, "w92")}" alt="${esc(p.provider_name)}"></a>`).join("")}</p></div>`).join("")}</div></section>` : ""}
     ${data.collection?.parts?.length > 1 ? `<section class="ff-section"><h2>${esc(data.collection.name)}</h2><div class="prog-rangee">${data.collection.parts.sort((a, b) => (a.release_date || "9").localeCompare(b.release_date || "9")).map(p => S.vignette(S.retenir(p, "movie"), { vu: S.monTitre("m:" + p.id).vu })).join("")}</div></section>` : ""}
     <section class="ff-section" data-bo hidden></section>
+    ${!tv ? `<section class="ff-section" data-amis-lb hidden></section>` : ""}
     <section class="ff-section" data-anecdotes hidden></section>
     <section class="ff-section" data-similaires></section>
     ${recos.length ? `<section class="ff-section"><h2>Dans le même esprit</h2><div class="prog-rangee">${recos.map(c => S.vignette(c)).join("")}</div></section>` : ""}
@@ -447,14 +499,16 @@ async function envoiTitre(z, cle) {
 
 function monJournal(z, cle, t, journal) {
   const cit = t.citations || [], et = t.etiquettes || [];
-  const det = S.CRITERES.filter(([k]) => (t.detail || {})[k]).map(([k]) => [k, t.detail[k]]);
-  const LIB = S.LIB_CRITERES;
+  const det = Object.entries(t.detail || {}).filter(([, v]) => v > 0);
+  const LIB = new Proxy({}, { get: (_, k) => S.libCritere(String(k)) });
+  const moyDet = S.moyenneDetail(t.detail);
   const ou = j => j.ou?.type === "cinema" ? `au ${esc(j.ou.cinema || "cinéma")}${j.ou.salle ? `, salle ${esc(j.ou.salle)}` : ""}` : j.ou?.nom ? `sur ${esc(j.ou.nom)}` : "";
   z.innerHTML = `${journal.length ? journal.map(j => `<button class="toi-vis" data-j="${j.id}"><span class="toi-date">${esc(S.fmtDateP(j.date))}</span><span class="toi-det">${[j.revision ? "revu" : "", ou(j), j.version, (j.avec || []).length ? "avec " + esc(j.avec.map(a => S.amis[a]?.profil?.nom || a).join(", ")) : ""].filter(Boolean).join(", ")}${!j.ou || j.approx ? `<em class="toi-completer">${j.approx ? "date approximative, " : ""}ajouter le lieu, la version…</em>` : ""}</span>${j.note != null ? `<span class="toi-note">${S.fmtNote(j.note)}</span>` : ""}<span class="toi-modifier">Modifier</span>${j.critique ? `<span class="toi-critique">${esc(j.critique)}</span>` : ""}</button>`).join("")
       : t.vu ? `<button class="toi-vis" data-sans-date><span class="toi-date">Vu</span><span class="toi-det">sans date dans ton journal<em class="toi-completer">ajouter la date, le cinéma, la version…</em></span><span class="toi-modifier">Compléter</span></button>` : `<p class="toi-vide">Pas encore dans ton journal.</p>`}
-    ${det.length ? `<dl class="prog-equipe" style="margin-top:14px">${det.map(([k, v]) => `<dt>${LIB[k] || k}</dt><dd>${v} sur 10</dd>`).join("")}</dl>` : ""}
+    ${det.length ? `<div class="det-moy"><span>Moyenne de tes notes détaillées</span><b>${S.fmtNote(Math.round(moyDet * 10) / 10)}</b>${t.note != null ? `<span>ta note</span><b>${S.fmtNote(t.note)}</b><em>${(() => { const e = Math.round((t.note - moyDet) * 10) / 10; return e === 0 ? "pile pareil" : e > 0 ? `+${S.fmtNote(e)} pour ta note` : `${S.fmtNote(e)} pour ta note`; })()}</em>` : ""}</div>
+      <dl class="prog-equipe" style="margin-top:10px">${det.map(([k, v]) => `<dt>${esc(LIB[k] || k)}</dt><dd>${v} sur 10</dd>`).join("")}</dl>` : ""}
     ${cit.map((c, i) => `<blockquote class="toi-citation">${esc(c)}<button data-cit-suppr="${i}">retirer</button></blockquote>`).join("")}
-    ${et.length ? `<p class="toi-etiquettes">${et.map(e => `<span>${esc(e)} <button data-et-suppr="${esc(e)}" aria-label="Retirer">×</button></span>`).join(", ")}</p>` : ""}
+    ${et.length ? `<p class="toi-etiquettes">${et.map(e => `<span><a href="#/etiquette/${encodeURIComponent(e)}">${esc(e)}</a> <button data-et-suppr="${esc(e)}" aria-label="Retirer">×</button></span>`).join(", ")}</p>` : ""}
     <div class="toi-actions"><button data-cit>Ajouter une réplique</button><button data-et>Ajouter une étiquette</button><button data-prive>${t.prive ? "Montrer ce film à tes amis" : "Cacher ce film à tes amis"}</button>${t.vu || journal.length || t.note != null ? `<button data-suppr-titre>Retirer ce film de ton profil</button>` : ""}</div>`;
   $$("[data-j]", z).forEach(l => l.onclick = () => S.ouvrirAjout(cle, journal.find(j => j.id === l.dataset.j)));
   const sd = $("[data-sans-date]", z); if (sd) sd.onclick = () => S.ouvrirAjout(cle, null, { sansDate: true });
@@ -586,12 +640,12 @@ P.personne = async (vue, args) => {
       ${totN ? `<dl class="pers-compte"><dt>Vus</dt><dd><b>${vusN}</b> sur ${totN}</dd>${ligneCompte("Longs métrages", cLong)}${ligneCompte("Courts métrages", cCourt)}${ligneCompte("Documentaires", cDocu)}${ligneCompte("Séries", cSerie)}</dl>` : ""}
     </section>
     ${d.biography ? `<p class="prog-synopsis" data-bio>${esc(d.biography)}</p>` : ""}
-    <div class="onglets onglets-film" style="margin-top:26px">${[["filmo", "Filmographie"], ["classement", "Classement"], ["courbe", "Courbe"], ["prix", "Prix"], ["collab", "Collaborateurs"]].map(([k, l]) => `<button data-op="${k}" class="${ongletP === k ? "actif" : ""}">${l}</button>`).join("")}</div>
+    <div class="onglets onglets-film" style="margin-top:26px">${[["filmo", "Filmographie"], ["classement", "Classement"], ["courbe", "Ta frise"], ["prix", "Prix"], ["collab", "Collaborateurs"]].map(([k, l]) => `<button data-op="${k}" class="${ongletP === k ? "actif" : ""}">${l}</button>`).join("")}</div>
     <div data-panneau="filmo"><div class="onglets">${depts.map(dp => `<button data-dept="${esc(dp)}" class="${dp === st.dept ? "actif" : ""}">${esc(DEPT[dp] || dp)}</button>`).join("")}</div>
       <div class="filtres"><div class="segments" data-vu><button data-v="tous">Tous</button><button data-v="vus">Vus</button><button data-v="pasvus">Pas vus</button></div></div>
       <div class="grille" data-filmo></div></div>
     <div data-panneau="classement">${ordre.length ? `<div class="lignes classement" data-classement>${ordre.map((c, i) => `<div class="ligne" data-cle="${c}"><span class="rang">${i + 1}</span>${S.affiche(S.info(c) || {}, { taille: "w92" })}<a class="corps" href="#/titre/${c}"><b>${esc(S.nomTitre(S.info(c)))}</b><span>${S.info(c)?.a || ""}</span></a><span class="note-txt">${S.fmtNote(S.monTitre(c).note)}</span><span class="poignee" aria-label="Déplacer"></span></div>`).join("")}</div>` : S.vide("Aucun titre vu")}</div>
-    <div data-panneau="courbe">${mesNotes.length > 1 ? `<div data-courbe></div><a class="lien-souligne" data-labo href="#/labo">Comparer dans le labo</a>` : S.vide("Note au moins deux titres")}</div>
+    <div data-panneau="courbe">${mesNotes.length > 1 ? `<div data-courbe></div>` : ""}${ordre.length ? `<div class="frise">${ordre.slice().sort((a, b) => (S.info(a)?.a || 0) - (S.info(b)?.a || 0)).map(c => `<a class="frise-film" href="#/titre/${c}"><span class="frise-an">${S.info(c)?.a || ""}</span>${S.affiche(S.info(c) || {}, { taille: "w92" })}<span class="note-txt">${S.fmtNote(S.monTitre(c).note)}</span></a>`).join("")}</div>${mesNotes.length > 1 ? `<a class="lien-souligne" data-labo href="#/labo">Comparer dans le labo</a>` : ""}` : S.vide("Aucun de ses films vu")}</div>
     <div data-panneau="prix"><div data-prix>${S.chargement()}</div></div>
     <div data-panneau="collab"><div data-collab></div></div>
     </div>`;
@@ -638,7 +692,7 @@ P.personne = async (vue, args) => {
     if (!r.prix.length) { pz.innerHTML = S.vide("Aucun prix connu"); return; }
     const grands = r.prix.filter(p => /oscar|academy award|palme|césar|cesar|lion d|ours d|golden|bafta|prix d'interprétation|grand prix|goya|emmy/i.test(p.prix));
     const l = (grands.length ? grands : r.prix).slice(0, 30);
-    pz.innerHTML = `<div class="lignes">${l.map(p => `<div class="ligne prix-ligne"><span class="annee-prix">${p.annee || ""}</span><div class="corps"><b style="white-space:normal">${esc(p.prix)}</b>${p.oeuvre ? `<span>${p.cle ? `<a href="#/titre/${p.cle}">${esc(p.oeuvre)}</a>` : esc(p.oeuvre)}</span>` : ""}</div></div>`).join("")}</div>`;
+    pz.innerHTML = `<p class="mini discret" style="margin:0 0 8px">${S.ICONE_STATUETTE("gagne")} récompensé · ${S.ICONE_STATUETTE("nomme")} nommé</p><div class="lignes">${l.map(p => `<div class="ligne prix-ligne"><span class="annee-prix">${p.annee || ""}</span>${S.ICONE_STATUETTE(p.type === "nomme" ? "nomme" : "gagne")}<div class="corps"><b style="white-space:normal">${p.type === "nomme" ? "Nommé : " : ""}${esc(p.prix)}</b>${p.oeuvre ? `<span>${p.cle ? `<a href="#/titre/${p.cle}">${esc(p.oeuvre)}</a>` : esc(p.oeuvre)}</span>` : ""}</div></div>`).join("")}</div>`;
   }).catch(() => { pz.innerHTML = S.vide("Hors ligne"); });
   // collaborateurs (d'après les films vus)
   const collab = new Map();

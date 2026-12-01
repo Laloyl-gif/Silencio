@@ -17,7 +17,7 @@ const DEFAUT = {
 const ORIGINES = ["https://letterboxd.com/*", "https://www.imdb.com/*", "https://m.imdb.com/*", "https://api.graphql.imdb.com/*"];
 // Rythme : une action toutes les 20 à 45 s environ (jamais régulier), avec de temps en temps une pause plus longue,
 // comme quelqu'un qui clique à la main. Plafond de sécurité très large : au-delà, plus aucun humain ne suit.
-const QUOTA_JOUR = 500;                      // actions par site et par jour, au plus (filet de sécurité)
+const QUOTA_JOUR = 100000;                   // pas de plafond pratique (seuls les refus des sites mettent en pause)
 const hasard = (a, b) => a + Math.random() * (b - a);
 const aujourdhui = () => new Date().toISOString().slice(0, 10);
 
@@ -210,7 +210,7 @@ async function plateforme(p, aBlanc, motif, modes) {
   // quelques actions à la fois seulement, jamais le même nombre
   // après un ajout dans Silencio, tout ce qui attend part (jusqu'à 12 à la fois), toujours espacé comme à la main
   // jusqu'à une dizaine d'actions par passage (5 à 7 minutes au rythme humain), puis un nouveau passage dans la minute
-  const n = aBlanc ? 40 : Math.max(1, Math.min(reste, Math.round(hasard(8, 12))));
+  const n = aBlanc ? 40 : Math.max(1, Math.min(reste, 40));
   const r = await silencio(`/api/ext/ops?p=${p}&n=${n}`);
   if (!r.ops.length) return { rien: true, attente: r.en_attente || 0 };
   if (p === "lb" && !r.pseudo) {
@@ -375,6 +375,8 @@ async function veille() {
   if (!c.jeton || verrou.on) return;
   let b;
   try { b = await silencio("/api/ext/bonjour"); } catch { if (!c.silencioAbsent) await poser({ silencioAbsent: true }); return; }
+  // une page de film ouverte dans Silencio (ou l'accueil) demande ce qu'en pensent les comptes que tu suis
+  if (b.amis && ((b.amis.films || []).length || b.amis.fil)) amisLb(b).catch(() => {});
   // « Tester la synchro » a été lancé dans Silencio : l'extension fait sa part du test
   if (b.diagnostic && b.diagnostic.id && b.diagnostic.id !== c.diagFait) { await diagnostiquer(b, c); return; }
   if (!c.actif) return;
@@ -388,9 +390,52 @@ async function veille() {
   // une modification récente (ou des envois restés en route) : on y va, après 20 s de calme
   const recent = b.modif && b.modif > (c.vuModif || 0);
   if (!recent && Date.now() - (c.dernier?.quand || 0) < 3 * 60e3) return;
-  if (b.modif && Date.now() - b.modif * 1000 < 20000) return;
+  if (b.modif && Date.now() - b.modif * 1000 < 8000) return;
   await synchroniser("ajout");
 }
+// ---------------------------------------------------------------- les comptes que tu suis sur Letterboxd
+// Lecture seule, seulement à la demande de Silencio (page d'un film ouverte, accueil) : sans onglet si Letterboxd
+// l'accepte, sinon dans un onglet du site (caché, refermé aussitôt).
+let amisEnCours = false;
+async function amisLb(b) {
+  if (amisEnCours || !b.pseudo) return;
+  amisEnCours = true;
+  let onglet = null;
+  try {
+    const ctx = { pseudo: b.pseudo }, lire = globalThis.__silencioLire || {};
+    const essai = async (quoi, arg) => {
+      if (Date.now() - (((await cfg()).fondKo || {}).lbLire || 0) > 3600e3 && lire[quoi]) {
+        try { const r = await lire[quoi](ctx, arg); return quoi === "filAmis" ? { items: r } : r; } catch (e) {
+          if (!reseau(e.message) && !/403|429|refuse/i.test(e.message)) return { erreur: e.message };
+          await poser({ fondKo: { ...((await cfg()).fondKo || {}), lbLire: Date.now() } });
+        }
+      }
+      onglet = onglet || await ongletPour("lb", "bouton");
+      if (!onglet) return { erreur: "onglet Letterboxd indisponible" };
+      return await delai(parler(onglet, { type: quoi === "filAmis" ? "silencio-fil-amis" : "silencio-amis-film", p: "lb", ctx, tmdb: arg }), 180000, "Letterboxd (amis)");
+    };
+    const films = {};
+    for (const f of b.amis.films || []) films[f.cle] = await essai("amisFilm", f.tmdb).catch(e => ({ erreur: e.message }));
+    const corps = { films };
+    if (b.amis.fil) {
+      const r = await essai("filAmis").catch(e => ({ erreur: e.message }));
+      if (r && Array.isArray(r.items)) corps.fil = r.items; else corps.fil_erreur = (r && r.erreur) || "lecture impossible";
+    }
+    await silencio("/api/ext/amis", { method: "POST", body: JSON.stringify(corps) });
+  } finally {
+    amisEnCours = false;
+    if (onglet && onglet.cree) B.tabs.remove(onglet.id).catch(() => {});
+  }
+}
+// la page Silencio ouverte dans ce Firefox prévient tout de suite (sans attendre la minute de la veille)
+async function amisMaintenant() {
+  const c = await cfg();
+  if (!c.jeton) return { ok: false };
+  const b = await silencio("/api/ext/bonjour");
+  if (b.amis && ((b.amis.films || []).length || b.amis.fil)) await amisLb(b);
+  return { ok: true };
+}
+
 // le nombre d'actions en attente s'affiche sur l'icône de l'extension
 function badge(a, modes) {
   if (!B.action || !B.action.setBadgeText) return;
@@ -632,6 +677,7 @@ B.runtime.onMessage.addListener(async m => {
   if (m?.type === "effacer-journal") { await poser({ journal: [] }); return { ok: true }; }
   if (m?.type === "executer-un") return executerUn(m.p, m.id);
   if (m?.type === "veille") { await veille(); return { ok: true }; }
+  if (m?.type === "amis-maintenant") return amisMaintenant().catch(e => ({ ok: false, erreur: e.message }));
   if (m?.type === "ouvrir-film") {
     const [t] = await B.tabs.query({ active: true, currentWindow: true });
     if (!t || !/imdb\.com\/title\/|letterboxd\.com\/(?:[\w.-]+\/)?film\/|boxd\.it\/|themoviedb\.org\/(movie|tv)\//.test(t.url || "")) return { ok: false };

@@ -13,8 +13,8 @@
   let vitesse = 1;                         // 1 en vrai ; les tests accélèrent
   const pause = ms => new Promise(r => setTimeout(r, ms * vitesse));
   const hasard = (a, b) => a + Math.random() * (b - a);
-  // entre deux actions : 20 à 45 s, et environ une fois sur huit une « respiration » d'une à deux minutes
-  const rythme = () => hasard(20000, 45000) + (Math.random() < 0.125 ? hasard(60000, 120000) : 0);
+  // entre deux actions : une à trois secondes (le temps que le site enregistre), sans autre contrainte
+  const rythme = () => hasard(1000, 3000);
   class Bloque extends Error {}
 
   let csrf = "", pseudo = "", cache = {}, adresses = {}, essais = {};
@@ -140,7 +140,8 @@
   // ---- ton journal Letterboxd pour un film (page /<pseudo>/film/<slug>/diary/) : dates et identifiants des entrées
   async function entreesLb(f) {
     if (!pseudo) return null;
-    const r = await F(`/${pseudo}/film/${f.slug}/diary/`, { credentials: "include" });
+    // toujours la page fraîche : une copie gardée par Firefox (d'avant l'ajout ou la suppression) fausserait tout
+    const r = await F(`/${pseudo}/film/${f.slug}/diary/?_=${Date.now()}`, { credentials: "include", cache: "no-store" });
     if (r.status === 404) return [];
     verifier(r);
     if (!r.ok) throw new Error(`journal Letterboxd illisible (${r.status})`);
@@ -150,7 +151,9 @@
       const d = bloc.match(/data-viewing-date="(\d{4}-\d{2}-\d{2})"/) || bloc.match(/\/for\/(\d{4})\/(\d{2})\/(\d{2})\//);
       const date = d ? (d.length === 2 ? d[1] : `${d[1]}-${d[2]}-${d[3]}`) : "";
       const id = (bloc.match(/data-(?:viewing-id|log-entry-id|object-id|lid)="([^"]+)"/i) || bloc.match(/viewing:(\w+)/) || [])[1] || "";
-      if (date || id) liste.push({ date, id });
+      const num = (bloc.match(/data-viewing-id="(\d+)"/) || bloc.match(/viewing:(\d+)/) || [])[1] || "";
+      const lid = (bloc.match(/data-(?:lid|log-entry-id)="([^"]+)"/i) || [])[1] || "";
+      if (date || id) liste.push({ date, id, num, lid });
     }
     if (!liste.length) {                       // autre présentation : seulement les liens de dates
       for (const m of html.matchAll(/\/for\/(\d{4})\/(\d{2})\/(\d{2})\//g)) liste.push({ date: `${m[1]}-${m[2]}-${m[3]}`, id: "" });
@@ -270,6 +273,18 @@
   const CALIBRER = "adresse à calibrer : fenêtre de l'extension → Enregistreur → Démarrer, puis modifie et supprime une entrée de ton journal sur letterboxd.com, et envoie le rapport à Claude";
   async function formulaireJournal(quoi, op, f, ref) {
     if (!ref) return null;
+    // l'ancienne voie du site attend souvent l'identifiant numérique de l'entrée, lu sur la page de ton journal
+    const l = await entreesLb(f).catch(() => null) || [];
+    const date = (op.avant && op.avant.date) || (op.valeur || {}).date;
+    const e = l.find(x => x.date === date) || (l.length === 1 ? l[0] : null);
+    const ids = [...new Set([e && e.num, e && e.lid, e && e.id, ref].filter(Boolean))];
+    for (const id of ids) {
+      const r = await formulaireJournalAvec(quoi, op, f, id);
+      if (r.etat === "ok") return r;
+    }
+    return { etat: "echec", erreur: `${quoi === "supprimer" ? "suppression" : "modification"} du journal refusée par Letterboxd (${CALIBRER})` };
+  }
+  async function formulaireJournalAvec(quoi, op, f, ref) {
     const v = op.valeur || {}, x = op.extra || {};
     const note = v.note != null ? v.note : x.note;
     const champs = quoi === "supprimer" ? { viewingId: ref, logEntryId: ref } : {
@@ -309,7 +324,7 @@
     cache = ctx.cache || {};
     adresses = { ...(ctx.adresses || {}) };
     essais = { ...(ctx.essais || {}) };
-    if (!aBlanc) await pause(hasard(2000, 6000));
+    if (!aBlanc) await pause(hasard(500, 1500));
     const resultats = [];
     let bloque = "";
     for (const op of ops) {
@@ -433,9 +448,110 @@
     return { etapes, adresses };
   }
 
-  if (FOND) (globalThis.__silencioExec ||= {}).lb = executer;
+  // ---- lecture seule : ce que pensent d'un film les comptes que tu suis, et leurs dernières notes (rien n'est envoyé)
+  const noteDe = el => { const m = String((el && el.className) || "").match(/rated-(\d+)/); return m ? +m[1] / 2 : null; };
+  const texteDe = el => el ? [...el.querySelectorAll("p")].map(p => p.textContent.trim()).filter(Boolean).join("\n\n") || el.textContent.trim() : "";
+  async function pageDoc(url) {
+    const r = await F(url, { credentials: "include", cache: "no-store" });
+    verifier(r);
+    if (r.status === 404) return null;
+    if (!r.ok) throw new Error(`Letterboxd répond ${r.status}`);
+    const html = await r.text();
+    if (defiCloudflare(html)) throw new Bloque("Letterboxd vérifie le navigateur (Cloudflare).");
+    return new DOMParser().parseFromString(html, "text/html");
+  }
+  // la personne d'un bloc : son lien de profil /pseudo/, son nom et son avatar
+  function personneDe(b) {
+    const liens = [...b.querySelectorAll("a[href]")].filter(a => /^\/[A-Za-z0-9_]+\/$/.test(a.getAttribute("href")));
+    if (!liens.length) return null;
+    const u = liens[0].getAttribute("href").slice(1, -1);
+    if (["film", "films", "lists", "members", "journal", "search"].includes(u)) return null;
+    const img = b.querySelector("img.avatar, .avatar img, img[class*='avatar'], img");
+    const nom = (liens.map(a => a.textContent.trim()).find(Boolean) || (img && img.getAttribute("alt")) || u).trim();
+    return { u, nom, avatar: (img && (img.getAttribute("src") || "")) || "" };
+  }
+  async function amisFilm(ctx, tmdb) {
+    pseudo = ctx.pseudo || pseudo;
+    if (!pseudo) return { erreur: "pseudo Letterboxd absent" };
+    const f = await film(tmdb);
+    if (!f) return { erreur: "film absent de Letterboxd" };
+    const amis = [], vus = new Set();
+    const doc = await pageDoc(`/${pseudo}/friends/film/${f.slug}/`);
+    if (doc) {
+      let blocs = [...doc.querySelectorAll("table.person-table tbody tr, .film-friends tr, li.person-summary, .activity-friends li")];
+      if (!blocs.length) blocs = [...new Set([...doc.querySelectorAll("[class*='rated-']")].map(x => x.closest("tr, li")).filter(Boolean))];
+      for (const b of blocs) {
+        const p = personneDe(b);
+        if (!p || vus.has(p.u) || p.u.toLowerCase() === pseudo.toLowerCase()) continue;
+        vus.add(p.u);
+        amis.push({ ...p, note: noteDe(b.querySelector("[class*='rated-']")), coeur: !!b.querySelector(".icon-liked, .-liked, .like.-liked, [class*='icon-liked']"),
+          critique: !!b.querySelector(".icon-review, [class*='icon-review'], a[href*='/film/'][class*='review']"), revu: !!b.querySelector(".icon-rewatch, [class*='rewatch']") });
+      }
+    }
+    const critiques = [];
+    try {
+      await pause(hasard(400, 900));
+      const d2 = await pageDoc(`/${pseudo}/friends/film/${f.slug}/reviews/`);
+      for (const b of d2 ? d2.querySelectorAll("li.film-detail, article.production-viewing, .viewing-list > li, section.viewing") : []) {
+        const p = personneDe(b);
+        const corps = b.querySelector(".body-text, .js-review-body, .review");
+        const texte = texteDe(corps);
+        if (!p || !texte || p.u.toLowerCase() === pseudo.toLowerCase()) continue;
+        const lien = [...b.querySelectorAll("a[href]")].map(a => a.getAttribute("href")).find(h => h.startsWith(`/${p.u}/film/`)) || "";
+        const t = b.querySelector("time[datetime]");
+        critiques.push({ ...p, note: noteDe(b.querySelector("[class*='rated-']")), texte: texte.slice(0, 3000),
+          spoiler: !!b.querySelector(".contains-spoilers, [class*='spoiler']") || /may contain spoilers/i.test(b.textContent),
+          date: t ? t.getAttribute("datetime").slice(0, 10) : "", lien: lien ? "https://letterboxd.com" + lien : "" });
+        if (critiques.length >= 15) break;
+      }
+    } catch (e) { if (e instanceof Bloque) throw e; }
+    return { slug: f.slug, amis, critiques };
+  }
+  // les dernières notes des comptes que tu suis : leur liste (/pseudo/following/), puis le flux RSS public de chacun
+  async function filAmis(ctx) {
+    pseudo = ctx.pseudo || pseudo;
+    if (!pseudo) throw new Error("pseudo Letterboxd absent");
+    const suivis = new Map();
+    for (let page = 1; page <= 4; page++) {
+      const doc = await pageDoc(`/${pseudo}/following/${page > 1 ? `page/${page}/` : ""}`);
+      if (!doc) break;
+      const avant = suivis.size;
+      for (const b of doc.querySelectorAll("table.person-table tbody tr, li.person-summary, .person-summary")) {
+        const p = personneDe(b);
+        if (p && p.u.toLowerCase() !== pseudo.toLowerCase()) suivis.set(p.u, p);
+      }
+      if (suivis.size === avant || !doc.querySelector(".paginate-nextprev a.next, a.next")) break;
+      await pause(hasard(400, 900));
+    }
+    const liste = [...suivis.values()].slice(0, 80), items = [];
+    const un = async p => {
+      const r = await F(`/${p.u}/rss/`, { credentials: "omit", cache: "no-store" });
+      if (!r.ok) return;
+      const x = new DOMParser().parseFromString(await r.text(), "text/xml");
+      const g = (it, n) => { const e = it.getElementsByTagName(n)[0]; return e ? e.textContent.trim() : ""; };
+      let n = 0;
+      for (const it of x.getElementsByTagName("item")) {
+        const titre = g(it, "letterboxd:filmTitle");
+        if (!titre) continue;                                   // une liste, pas un film
+        const d = new DOMParser().parseFromString(g(it, "description"), "text/html");
+        const img = d.querySelector("img");
+        const crit = [...d.querySelectorAll("p")].filter(q => !q.querySelector("img") && !/^Watched on /i.test(q.textContent.trim())).map(q => q.textContent.trim()).join(" ");
+        items.push({ u: p.u, nom: p.nom, titre, annee: g(it, "letterboxd:filmYear"), tmdb: g(it, "tmdb:movieId"), note: +g(it, "letterboxd:memberRating") || null,
+          coeur: g(it, "letterboxd:memberLike") === "Yes", revu: g(it, "letterboxd:rewatch") === "Yes", critique: crit.slice(0, 600),
+          quand: g(it, "letterboxd:watchedDate") || (g(it, "pubDate") ? new Date(g(it, "pubDate")).toISOString().slice(0, 10) : ""),
+          affiche: img ? img.getAttribute("src") || "" : "", lien: g(it, "link") });
+        if (++n >= 6) break;
+      }
+    };
+    for (let i = 0; i < liste.length; i += 4) await Promise.all(liste.slice(i, i + 4).map(p => un(p).catch(() => {})));
+    return items;
+  }
+
+  if (FOND) { (globalThis.__silencioExec ||= {}).lb = executer; globalThis.__silencioLire = { amisFilm, filAmis }; }
   else B.runtime.onMessage.addListener(m => {
     if (m && m.type === "silencio-executer") return executer(m.ops, m.ctx || {}, !!m.aBlanc);
+    if (m && m.type === "silencio-amis-film") return amisFilm(m.ctx || {}, m.tmdb).catch(e => ({ erreur: String(e && e.message || e) }));
+    if (m && m.type === "silencio-fil-amis") return filAmis(m.ctx || {}).then(items => ({ items })).catch(e => ({ erreur: String(e && e.message || e) }));
     if (m && m.type === "silencio-diagnostic") return diagnostic(m.ctx || {}, m.temoin, !!m.complet).catch(e => ({ etapes: [{ etat: "erreur", texte: "Le test Letterboxd a planté", detail: String(e && e.message || e) }] }));
   });
 })();

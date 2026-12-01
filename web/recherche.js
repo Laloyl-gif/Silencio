@@ -37,7 +37,7 @@ S.pages.avancee = async (vue) => {
       ${f.portee === "vus" ? `${sel("noteMin", [10, 9, 8, 7, 6, 5, 4, 3, 2, 1].map(n => [n, `Ma note ≥ ${n}`]), "Ma note : toutes")}
       ${sel("noteMax", [9, 8, 7, 6, 5, 4, 3].map(n => [n, `Ma note ≤ ${n}`]), "Pas de note maximale")}
       ${sel("crit", S.CRITERES, "Note détaillée : aucune")}
-      ${f.crit ? sel("critMin", [10, 9, 8, 7, 6, 5].map(n => [n, `${S.LIB_CRITERES[f.crit]} ≥ ${n}`]), "≥ 1") : ""}
+      ${f.crit ? sel("critMin", [10, 9, 8, 7, 6, 5].map(n => [n, `${S.libCritere(f.crit)} ≥ ${n}`]), "≥ 1") : ""}
       ${sel("lieu", [["cinema", "Vu au cinéma"], ["imax", "Vu en IMAX"], ["maison", "Jamais vu au cinéma"]], "Vu n'importe où")}` : ""}
       ${sel("tri", [["note", "Trier par ma note"], ["annee", "Par année"], ["duree", "Par durée"], ["titre", "Par titre"], ["vu", "Par date de visionnage"]], "Tri")}
     </div>
@@ -77,7 +77,7 @@ S.pages.avancee = async (vue) => {
       titre: (a, b) => S.nomTitre(a.m || {}).localeCompare(S.nomTitre(b.m || {})), vu: (a, b) => ((b.dates || []).slice(-1)[0] || "").localeCompare((a.dates || []).slice(-1)[0] || "") }[f.tri] || (() => 0);
     l.sort(cmp);
     $("[data-n]", vue).textContent = S.pluriel(l.length, "titre");
-    $("[data-g]", vue).innerHTML = l.length ? l.slice(0, 300).map(r => S.vignette(r.cle, { note: r.note, info: f.crit && r.detail?.[f.crit] ? `${S.LIB_CRITERES[f.crit]} ${r.detail[f.crit]}` : "" })).join("") : S.vide("Aucun titre", "Assouplis un filtre.");
+    $("[data-g]", vue).innerHTML = l.length ? l.slice(0, 300).map(r => S.vignette(r.cle, { note: r.note, info: f.crit && r.detail?.[f.crit] ? `${S.libCritere(f.crit)} ${r.detail[f.crit]}` : "" })).join("") : S.vide("Aucun titre", "Assouplis un filtre.");
   }
   peindre();
 };

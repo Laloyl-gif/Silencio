@@ -335,3 +335,62 @@ def export_watchlist_letterboxd(doc, metas):
         m = metas.get(cle) or {}
         w.writerow([cle[2:], m.get("im") or "", m.get("o") or m.get("t") or "", m.get("a") or ""])
     return sortie.getvalue()
+
+
+def export_complet(doc, metas, noms_amis=None):
+    """Tout Silencio dans une archive ZIP : un tableau (CSV, s'ouvre dans Excel) par rubrique, et la sauvegarde
+    complète au format Silencio (JSON, réimportable)."""
+    import json
+    import zipfile
+    noms_amis = noms_amis or {}
+    vivants = lambda d: {k: v for k, v in (d or {}).items() if isinstance(v, dict) and not v.get("x")}
+    titres = vivants(doc.get("titres"))
+
+    def table(entetes, lignes):
+        s = io.StringIO()
+        s.write("﻿")                                          # Excel reconnaît les accents
+        w = csv.writer(s, delimiter=";")
+        w.writerow(entetes)
+        w.writerows(lignes)
+        return s.getvalue()
+
+    def nom(cle):
+        m = metas.get(cle) or {}
+        return m.get("t") or m.get("o") or cle
+
+    note10 = lambda n: "" if n is None else str(n).replace(".", ",")
+    journal = sorted(vivants(doc.get("journal")).items(), key=lambda x: x[1].get("date") or "")
+    criteres = sorted({k for t in titres.values() for k in (t.get("detail") or {})})
+    lignes_j = []
+    for jid, e in journal:
+        c = e.get("cle") or ""
+        m, ou = metas.get(c) or {}, e.get("ou") or {}
+        lignes_j.append([e.get("date") or "", nom(c), m.get("a") or "", "film" if c.startswith("m:") else "série", note10(e.get("note")),
+                         "oui" if (titres.get(c) or {}).get("coeur") else "", "oui" if e.get("revision") else "",
+                         {"cinema": "cinéma", "plateforme": "streaming", "tv": "télé"}.get(ou.get("type"), ou.get("type") or ""),
+                         ou.get("cinema") or ou.get("nom") or "", ou.get("salle") or "", e.get("version") or "", "oui" if e.get("imax") else "",
+                         "" if e.get("prix") is None else str(e["prix"]).replace(".", ","),
+                         ", ".join(noms_amis.get(a, a) for a in e.get("avec") or []), (e.get("critique") or "").replace("\r", ""),
+                         c, m.get("im") or ""])
+    lignes_t = [[nom(c), (metas.get(c) or {}).get("a") or "", note10(t.get("note")), "oui" if t.get("coeur") else "", "oui" if t.get("vu") else "",
+                 ", ".join(t.get("etiquettes") or []), *[note10((t.get("detail") or {}).get(k)) for k in criteres], c]
+                for c, t in sorted(titres.items(), key=lambda x: nom(x[0]).lower())]
+    wl = sorted(vivants(doc.get("watchlist")).items(), key=lambda x: x[1].get("ajout") or "")
+    lignes_w = [[nom(c), (metas.get(c) or {}).get("a") or "", w.get("ajout") or "", w.get("prio") or "", c] for c, w in wl]
+    lignes_l = []
+    for lid, l in vivants(doc.get("listes")).items():
+        for i, c in enumerate(l.get("items") or []):
+            lignes_l.append([l.get("nom") or lid, i + 1, nom(c), (metas.get(c) or {}).get("a") or "", c])
+    z = io.BytesIO()
+    with zipfile.ZipFile(z, "w", zipfile.ZIP_DEFLATED) as a:
+        a.writestr("journal.csv", table(["Date", "Titre", "Année", "Type", "Note", "Coup de cœur", "Revu", "Où", "Lieu", "Salle",
+                                         "Version", "IMAX", "Prix", "Avec", "Critique", "Clé TMDB", "IMDb"], lignes_j))
+        a.writestr("titres.csv", table(["Titre", "Année", "Note", "Coup de cœur", "Vu", "Étiquettes", *criteres, "Clé TMDB"], lignes_t))
+        a.writestr("watchlist.csv", table(["Titre", "Année", "Ajouté le", "Priorité", "Clé TMDB"], lignes_w))
+        a.writestr("listes.csv", table(["Liste", "Rang", "Titre", "Année", "Clé TMDB"], lignes_l))
+        a.writestr("silencio.json", json.dumps(doc, ensure_ascii=False, indent=1))
+        a.writestr("LISEZMOI.txt", "Export complet de Silencio.\n\nLes fichiers .csv s'ouvrent dans Excel ou LibreOffice "
+                   "(séparateur : point-virgule).\nsilencio.json est la sauvegarde complète : Réglages → Importer pour la "
+                   "restaurer.\nletterboxd.csv (Réglages → Exporter) s'importe sur Letterboxd.\n")
+        a.writestr("letterboxd.csv", export_letterboxd(doc, metas))
+    return z.getvalue()

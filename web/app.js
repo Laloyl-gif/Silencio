@@ -39,6 +39,9 @@ S.COULEURS = ["#5b8cff", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", 
 S.couleurProfil = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return ["#8796ff", "#f2a65a", "#4fd1b5", "#e98bb5", "#c3a6ff", "#f2c14e", "#7fc8f8", "#ef7d7d"][h % 8]; };
 S.initiales = nom => (nom || "?").split(/\s+/).map(m => m[0]).join("").slice(0, 2).toUpperCase();
 S.avatar = (id, nom, taille) => `<span class="avatar" style="background:${S.couleurProfil(id)}${taille ? `;width:${taille}px;height:${taille}px;font-size:${taille * .42}px` : ""}">${esc(S.initiales(nom))}</span>`;
+// recherches récentes (gardées sur cet appareil)
+S.recherchesRecentes = () => { try { return JSON.parse(localStorage.getItem("silencio-recherches") || "[]"); } catch { return []; } };
+S.retenirRecherche = q => { try { const l = q ? [q, ...S.recherchesRecentes().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8) : []; localStorage.setItem("silencio-recherches", JSON.stringify(l)); } catch { /* stockage indisponible */ } };
 S.debounce = (fn, ms) => { let t; return (...a) => { clearTimeout(t); t = setTimeout(() => fn(...a), ms); }; };
 
 // ------------------------------------------------------------------ API
@@ -51,9 +54,50 @@ async function api(chemin, opts = {}) {
 }
 S.api = api;
 // notes détaillées : critères (la clé « image » est la Photographie). 0 = « pas noté sur ce film » (choisi exprès)
-S.CRITERES = [["scenario", "Scénario"], ["realisation", "Mise en scène"], ["jeu", "Jeu"], ["image", "Photographie"], ["montage", "Montage"],
-  ["decors", "Décors"], ["costumes", "Costumes et maquillage"], ["musique", "Musique"], ["son", "Son"], ["originalite", "Originalité"]];
-S.LIB_CRITERES = Object.fromEntries(S.CRITERES);
+// notes détaillées. Tous les critères possibles (clé → libellé) ; la clé « image » est la Photographie.
+// 0 = « pas noté sur ce film » (choisi exprès) ; « perso:… » = un critère à toi, créé sur un film.
+S.CRITERES_TOUS = [["scenario", "Scénario"], ["realisation", "Mise en scène"], ["jeu", "Jeu"], ["image", "Photographie"], ["montage", "Montage"],
+  ["decors", "Décors"], ["costumes", "Costumes et maquillage"], ["musique", "Musique"], ["son", "Son"], ["originalite", "Originalité"],
+  ["humour", "Humour"], ["alchimie", "Alchimie"], ["dialogues", "Dialogues"], ["animation", "Animation"], ["da", "Direction artistique"],
+  ["doublage", "Doublage"], ["tension", "Tension"], ["ambiance", "Ambiance"], ["malaise", "Malaise"], ["effets", "Effets"],
+  ["sujet", "Sujet"], ["pointdevue", "Point de vue"], ["enquete", "Enquête"], ["archives", "Archives et images"], ["univers", "Univers"],
+  ["idees", "Idées"], ["action", "Scènes d'action"], ["chansons", "Chansons"], ["choregraphies", "Chorégraphies"], ["suspense", "Suspense"],
+  ["fin", "Fin"], ["emotion", "Émotion"], ["personnages", "Personnages"]];
+S.LIB_CRITERES = Object.fromEntries(S.CRITERES_TOUS);
+S.libCritere = k => k.startsWith("perso:") ? k.slice(6) : (S.LIB_CRITERES[k] || k);
+S.CRITERES = S.CRITERES_TOUS;                          // pour les stats et la recherche : tous
+// critères proposés par défaut, puis ce que chaque genre (identifiants TMDB) ajoute, retire ou suggère
+const CRIT_BASE = ["scenario", "realisation", "jeu", "image", "montage", "musique", "originalite"];
+const CRIT_GENRES = [
+  [[35], { plus: ["humour", "alchimie", "dialogues"], moins: ["decors", "image", "costumes", "son"] }],
+  [[16], { plus: ["animation", "da", "doublage"], moins: ["costumes", "jeu", "decors", "image"] }],
+  [[27], { plus: ["tension", "effets", "malaise", "ambiance"] }],
+  [[99], { plus: ["sujet", "pointdevue", "enquete", "archives"], moins: ["jeu", "costumes", "decors", "scenario"] }],
+  [[878, 14, 10765], { plus: ["univers", "effets", "idees"] }],
+  [[28, 12, 10759], { plus: ["action", "effets"], moins: ["costumes", "decors"] }],
+  [[10402], { plus: ["chansons", "choregraphies"] }],
+  [[53, 80, 9648], { plus: ["suspense"], suggere: ["fin"] }],
+  [[18, 10749], { plus: ["emotion", "personnages"], suggere: ["alchimie", "dialogues"] }],
+];
+S.criteresDe = (m, detail = {}) => {
+  const g = new Set((m && m.g) || []);
+  const plus = new Set(), moins = new Set(), suggere = new Set(["costumes", "decors", "son"]);
+  for (const [ids, r] of CRIT_GENRES) if (ids.some(i => g.has(i))) { (r.plus || []).forEach(k => plus.add(k)); (r.moins || []).forEach(k => moins.add(k)); (r.suggere || []).forEach(k => suggere.add(k)); }
+  const actifs = [...CRIT_BASE.filter(k => !moins.has(k) || plus.has(k)), ...[...plus].filter(k => !CRIT_BASE.includes(k))];
+  // un critère déjà noté sur ce film reste toujours affiché
+  for (const k of Object.keys(detail || {})) if (!actifs.includes(k) && detail[k] != null) actifs.push(k);
+  const ordre = S.CRITERES_TOUS.map(x => x[0]);
+  actifs.sort((a, b) => (ordre.indexOf(a) + 1 || 999) - (ordre.indexOf(b) + 1 || 999));
+  return { actifs, suggeres: [...suggere].filter(k => !actifs.includes(k)) };
+};
+// moyenne des notes détaillées d'un film (pour la comparer à ta note)
+S.moyenneDetail = detail => { const v = Object.values(detail || {}).filter(x => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+// cinémas habituels (prix par défaut, prix IMAX) et compagnons habituels : proposés en boutons à l'ajout
+S.CINEMAS_DEFAUT = [{ nom: "Pathé Valenciennes", code: "P0617", prix: 0, prix_imax: 8 }, { nom: "L'Arsenal Valenciennes", code: "", recherche: "Arsenal Valenciennes", prix: 5.9 }];
+S.COMPAGNONS_DEFAUT = [{ nom: "Lily", personnes: ["Lily"] }, { nom: "Etienne Frère", personnes: ["Etienne Frère"] },
+  { nom: "Soirée Coco", personnes: ["Coco", "Guillaume", "Matthieu"] }, { nom: "Soirée Antoine", personnes: ["Coco", "Guillaume", "Matthieu", "Antoine"] }];
+S.mesCinemas = () => S.reglage("cinemas", null) || S.CINEMAS_DEFAUT;
+S.mesCompagnons = () => S.reglage("compagnons", null) || S.COMPAGNONS_DEFAUT;
 S.post = (chemin, corps, brut) => api(chemin, { method: "POST", body: brut ? corps : JSON.stringify(corps || {}), headers: brut ? {} : { "Content-Type": "application/json" } });
 
 // ------------------------------------------------------------------ données
@@ -127,6 +171,9 @@ S.ICONES = {
 };
 // une note lisible : le chiffre et une jauge fine (sur 10)
 S.noteJolie = (n, grand) => n == null ? "" : `<span class="nj${grand ? " nj-g" : ""}"><b>${S.fmtNote(n)}</b><i><u style="width:${Math.max(4, n * 10)}%"></u></i></span>`;
+// priorité de watchlist : 1 avant 2 avant 3 avant rien (true = 1, ancien format)
+S.rangPrio = e => { const p = e && e.prio === true ? 1 : +((e && e.prio) || 0); return p >= 1 && p <= 3 ? p : 9; };
+S.trierWatchlist = (a, b) => S.rangPrio(a[1]) - S.rangPrio(b[1]) || (b[1].ajout || "").localeCompare(a[1].ajout || "") || (b[1].maj || 0) - (a[1].maj || 0);
 S.vignette = (cle, o = {}) => {
   const m = S.info(cle) || { t: "…" };
   const t = S.monTitre(cle);

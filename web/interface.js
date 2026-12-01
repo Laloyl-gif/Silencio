@@ -34,6 +34,30 @@ new MutationObserver(plusTard).observe(document.body, { childList: true, subtree
 window.addEventListener("resize", plusTard);
 S.ranger = ranger;
 
+// ---- ajout rapide : appui long sur une affiche (hors listes où l'appui long sélectionne) → vu aujourd'hui + note
+let appuiLong = null, appuiFait = false;
+document.addEventListener("touchstart", ev => {
+  const v = ev.target.closest('a.vignette[href^="#/titre/"]');
+  if (!v || v.closest("[data-selectionnable]") || v.closest(".modale")) return;
+  appuiFait = false;
+  appuiLong = setTimeout(() => { appuiFait = true; navigator.vibrate?.(15); ajoutRapide(v.getAttribute("href").slice(8)); }, 520);
+}, { passive: true });
+const annuler = () => clearTimeout(appuiLong);
+document.addEventListener("touchmove", annuler, { passive: true });
+document.addEventListener("touchend", ev => { annuler(); if (appuiFait) { ev.preventDefault(); setTimeout(() => { appuiFait = false; }, 60); } });
+document.addEventListener("click", ev => { if (appuiFait && ev.target.closest("a.vignette")) { ev.preventDefault(); ev.stopPropagation(); } }, true);
+// sur écran tactile, pas de menu « ouvrir le lien » par-dessus l'ajout rapide
+document.addEventListener("contextmenu", ev => { if (matchMedia("(pointer: coarse)").matches && ev.target.closest('a.vignette[href^="#/titre/"]')) ev.preventDefault(); });
+function ajoutRapide(cle) {
+  const m = S.info(cle) || {};
+  let note = null;
+  const mo = S.ouvrirModale({ titre: S.nomTitre(m) || "Vu", corps: `<p class="petit muet" style="margin-top:0">Vu aujourd'hui. Ta note :</p><div data-n></div>
+    <div class="flex" style="margin-top:14px;flex-wrap:wrap"><button class="bouton principal" data-ok>Ajouter au journal</button><button class="bouton" data-plus>Plus de détails</button></div>` });
+  $("[data-n]", mo).append(S.rangee(null, v => { note = v; }, { grande: true }));
+  $("[data-ok]", mo).onclick = async () => { await S.agir("journal", { entree: { cle, date: S.aujourdhui(), note } }, { toast: "Ajouté au journal" }); S.fermerModale(); };
+  $("[data-plus]", mo).onclick = () => { S.fermerModale(); setTimeout(() => S.ouvrirAjout(cle), 320); };
+}
+
 // ---- le menu (téléphone)
 const ENTREES = [["#/profil", "Profil"], ["#/journal", "Journal"], ["#/watchlist", "Watchlist"], ["#/listes", "Listes"], ["#/objectifs", "Filmographies à finir"], ["#/avancee", "Recherche avancée"],
   ["#/labo", "Labo"], ["#/amis", "Amis"], ["#/envois", "Historique des envois"], ["#/notifs", "Notifications"], ["#/reglages", "Réglages"]];

@@ -292,8 +292,8 @@ S.pages.stats = async (vue, args, params) => {
     chiffres: chiffres + carte("distribution", "Tes notes") + carte("severite", "Ta sévérité face à IMDb") + carte("rythme", "Ton rythme", "", true) + carte("revisionnages", "Revisionnages"),
     personnes: carte("personnes", "Personnes", "", true) + carte("decouvertes", "Découvertes") + carte("completion", "Complétion", "", true),
     gouts: carte("genres", "Genres") + carte("radar", "Radar de tes goûts") + carte("decennies", "Décennies") + carte("durees", "Durées") + carte("pays", "Pays", "", true) + carte("budget", "Budget et recettes", "", true),
-    temps: `<section class="large"><div class="raccourcis-decouvrir"><a href="#/wrapped/${(annees[0] || S.aujourdhui().slice(0, 4))}"><b>Ton année</b><span>Le récap de ${annees[0] || S.aujourdhui().slice(0, 4)}</span></a><a href="#/wrapped/${S.moisPrecedent()}"><b>Ton mois</b><span>Le récap du mois dernier</span></a></div></section>` + carte("cinema", "Au cinéma") + carte("avec", "Avec qui"),
-    amis: carte("compat", "Compatibilité", "", true),
+    temps: `<section class="large"><div class="raccourcis-decouvrir"><a href="#/wrapped/${(annees[0] || S.aujourdhui().slice(0, 4))}"><b>Ton année</b><span>Le récap de ${annees[0] || S.aujourdhui().slice(0, 4)}</span></a><a href="#/wrapped/${S.moisPrecedent()}"><b>Ton mois</b><span>Le récap du mois dernier</span></a></div></section>` + carte("courbe_moy", "La courbe de ta moyenne", "", true) + carte("comparer", "Comparer deux périodes", "", true) + carte("cinema", "Au cinéma") + carte("avec", "Avec qui"),
+    amis: carte("compat", "Compatibilité", "", true) + carte("compagnons", "Avec qui tu regardes", "", true),
     criteres: carte("crit_moy", "Tes moyennes par critère") + carte("crit_poids", "Ce qui fait ta note") + carte("crit_top", "Tes meilleurs films par critère", "", true) + carte("crit_pers", "Par équipe, critère par critère", "", true),
     cinemas: (params.c ? carte("cine_un", esc(params.c), "", true) : carte("cines", "Tes cinémas", "", true)) + carte("depenses", "Dépenses cinéma", "", true),
   };
@@ -310,8 +310,9 @@ S.pages.stats = async (vue, args, params) => {
 const BLOC = {};
 // ------------------------------------------------------------------ notes détaillées
 const critVals = (T, k) => T.map(r => ({ r, v: (r.detail || {})[k] })).filter(x => x.v > 0);
+const critPresents = T => { const ks = new Set(T.flatMap(r => Object.entries(r.detail || {}).filter(([, v]) => v > 0).map(([k]) => k))); return [...S.CRITERES_TOUS.filter(([k]) => ks.has(k)), ...[...ks].filter(k => k.startsWith("perso:")).map(k => [k, S.libCritere(k)])]; };
 BLOC.crit_moy = (b, d) => {
-  const lignes = S.CRITERES.map(([k, lib]) => { const l = critVals(d.T, k); return { lib, v: moyenne(l.map(x => x.v)) || 0, n: l.length }; }).filter(x => x.n);
+  const lignes = critPresents(d.T).map(([k, lib]) => { const l = critVals(d.T, k); return { lib, v: moyenne(l.map(x => x.v)) || 0, n: l.length }; }).filter(x => x.n);
   if (!lignes.length) { zoneDe(b).innerHTML = `<div class="vide petit">Remplis les notes détaillées d'un film (dans « Critique et notes détaillées ») pour voir tes moyennes ici.</div>`; return; }
   zoneDe(b).innerHTML = `<div data-r></div><div data-l style="margin-top:10px"></div>`;
   if (lignes.length >= 3) G.radar($("[data-r]", b), { axes: lignes.map(l => l.lib), series: [{ nom: "Moyenne", couleur: S.COULEURS[0], valeurs: lignes.map(l => l.v), bruts: lignes.map(l => `${S.fmtNote(l.v)} (${S.pluriel(l.n, "film")})`) }], max: 10, hauteur: 300 });
@@ -319,7 +320,7 @@ BLOC.crit_moy = (b, d) => {
 };
 BLOC.crit_poids = (b, d) => {
   // corrélation entre chaque critère et ta note finale : ce qui « tire » ta note
-  const lignes = S.CRITERES.map(([k, lib]) => {
+  const lignes = critPresents(d.T).map(([k, lib]) => {
     const pts = critVals(d.T, k).filter(x => x.r.note != null).map(x => [x.v, x.r.note]);
     if (pts.length < 4) return null;
     const mx = moyenne(pts.map(p => p[0])), my = moyenne(pts.map(p => p[1]));
@@ -336,7 +337,7 @@ BLOC.crit_top = (b, d) => {
     const l = critVals(d.T, k).sort((a, c) => c.v - a.v || (c.r.note ?? 0) - (a.r.note ?? 0)).slice(0, 12);
     zoneDe(b).innerHTML = l.length ? `<div class="lignes">${l.map(x => S.ligneTitre(x.r.cle, { glisse: false, droite: `<span class="note-txt">${x.v}</span><span class="mini">/10</span>` })).join("")}</div>` : `<div class="vide petit">Aucun film noté sur ce critère.</div>`;
   };
-  const s = el(`<select class="champ" style="width:auto;height:32px;font-size:12.5px">${S.CRITERES.map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select>`);
+  const s = el(`<select class="champ" style="width:auto;height:32px;font-size:12.5px">${critPresents(d.T).map(([v, l]) => `<option value="${esc(v)}">${esc(l)}</option>`).join("")}</select>`);
   s.value = k; s.onchange = () => { k = S.filtresMemo.crit_top_k = s.value; dessiner(); }; outilsDe(b).append(s);
   dessiner();
 };
@@ -673,6 +674,61 @@ BLOC.avec = (b, d) => {
   G.barresH(zoneDe(b), g.map(([v, l]) => ({ lib: S.amis[v]?.profil?.nom || v, v: l.length, sous: `moy. ${S.fmtNote(moyenne(l.map(x => x.note).filter(n => n != null)))}` })));
 };
 
+// ta moyenne mois par mois (barres légères) et ta moyenne cumulée (la ligne qui bouge lentement)
+BLOC.courbe_moy = (b, d) => {
+  const V = d.V.filter(v => v.date && !v.approx && v.note != null);
+  if (V.length < 3) { zoneDe(b).innerHTML = `<div class="vide petit">Note au moins trois visionnages datés.</div>`; return; }
+  const parMois = {};
+  V.forEach(v => (parMois[v.date.slice(0, 7)] = parMois[v.date.slice(0, 7)] || []).push(v.note));
+  let somme = 0, n = 0;
+  const cumul = V.map(v => { somme += v.note; n++; return { x: +new Date(v.date), y: Math.round(somme / n * 100) / 100, lib: `${S.nomTitre(v.m)} : ${S.fmtNote(v.note)}`, info: `<div class="l">Moyenne après ce film : ${S.fmtNote(Math.round(somme / n * 100) / 100)}</div>`, cle: v.cle }; });
+  const mois = Object.entries(parMois).sort().map(([k, l]) => ({ x: +new Date(k + "-15"), y: Math.round(moyenne(l) * 10) / 10, lib: `${S.fmtDate(k, true)} : ${S.pluriel(l.length, "note")}`, info: `<div class="l">Moyenne du mois : ${S.fmtNote(Math.round(moyenne(l) * 10) / 10)}</div>` }));
+  G.points(zoneDe(b), { series: [{ nom: "Moyenne du mois", couleur: S.COULEURS[1], relier: true, points: mois }, { nom: "Moyenne depuis le début", couleur: S.COULEURS[0], relier: true, pointsVisibles: false, points: cumul }], x: { type: "temps" }, y: { titre: "note", domaine: [0, 10] }, hauteur: 260 });
+};
+// deux périodes côte à côte : combien, quelle moyenne, où, quoi
+BLOC.comparer = (b, d, pid) => {
+  const tout = St.donnees(pid);
+  const ans = [...new Set(tout.V.map(v => v.date?.slice(0, 4)).filter(Boolean))].sort().reverse();
+  if (!ans.length) { zoneDe(b).innerHTML = `<div class="vide petit">Ton journal est vide.</div>`; return; }
+  const ici = new Date(), moisCourant = S.aujourdhui().slice(0, 7);
+  const moisPasse = (() => { const x = new Date(ici.getFullYear(), ici.getMonth() - 1, 15); return `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, "0")}`; })();
+  const options = [[moisCourant, "Ce mois-ci"], [moisPasse, "Le mois dernier"], ...ans.map(a => [a, a]), ...ans.slice(0, 2).flatMap(a => ["01", "02", "03", "04", "05", "06", "07", "08", "09", "10", "11", "12"].map(m => [`${a}-${m}`, S.fmtDate(`${a}-${m}`, true)]).filter(([k]) => k <= moisCourant).reverse())];
+  const p = memo("cmp_p", ans.length > 1 ? [ans[0], ans[1]] : [moisCourant, moisPasse]);
+  const sel = i => `<select class="champ" data-cmp="${i}" style="width:auto;height:34px;font-size:13px">${options.map(([v, l]) => `<option value="${v}" ${p[i] === v ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  outilsDe(b).innerHTML = `${sel(0)}<span class="mini discret">contre</span>${sel(1)}`;
+  $$("[data-cmp]", b).forEach(x => x.onchange = () => { p[+x.dataset.cmp] = x.value; BLOC.comparer(b, d, pid); });
+  const bilan = per => {
+    const V = tout.V.filter(v => v.date && v.date.startsWith(per));
+    const notes = V.map(v => v.note).filter(n => n != null);
+    const cine = V.filter(v => v.ou?.type === "cinema");
+    const minutes = V.reduce((s, v) => s + (v.m?.ty === "m" ? (v.m?.r || 0) : 0), 0);
+    const genres = {}; V.forEach(v => (v.m?.g || []).forEach(g => genres[g] = (genres[g] || 0) + 1));
+    const g1 = Object.entries(genres).sort((a, b) => b[1] - a[1])[0];
+    const top = V.filter(v => v.note != null).sort((a, b) => b.note - a.note)[0];
+    return { n: V.length, films: V.filter(v => v.cle[0] === "m").length, h: Math.round(minutes / 60), moy: moyenne(notes), cine: cine.length, prix: cine.reduce((s, v) => s + (v.prix || 0), 0),
+      coeurs: new Set(V.filter(v => v.coeur).map(v => v.cle)).size, revus: V.filter(v => v.revision).length, decouv: new Set(V.filter(v => !v.revision).map(v => v.cle)).size,
+      genre: g1 ? (S.GENRES[g1[0]] || g1[0]) : "–", top };
+  };
+  const [A, B] = [bilan(p[0]), bilan(p[1])];
+  const lib = per => (options.find(o => o[0] === per) || [per, per])[1];
+  const ecart = (a, b, f = x => S.fmtNombre(x)) => { if (a == null || b == null) return ""; const e = Math.round((a - b) * 10) / 10; return e ? `<em class="${e > 0 ? "plus" : "moins"}">${e > 0 ? "+" : ""}${f(e)}</em>` : ""; };
+  const L = [["Visionnages", "n"], ["Films", "films"], ["Heures", "h"], ["Moyenne", "moy", x => S.fmtNote(Math.round(x * 10) / 10)], ["Séances au cinéma", "cine"], ["Dépenses cinéma", "prix", x => S.fmtNote(Math.round(x)) + " €"], ["Découvertes", "decouv"], ["Revus", "revus"], ["Coups de cœur", "coeurs"]];
+  zoneDe(b).innerHTML = `<table class="tableau cmp"><thead><tr><th></th><th class="num">${esc(lib(p[0]))}</th><th class="num">${esc(lib(p[1]))}</th></tr></thead><tbody>
+    ${L.map(([l, k, f = x => S.fmtNombre(x)]) => `<tr><td>${l}</td><td class="num">${A[k] != null ? f(A[k]) : "–"} ${ecart(A[k], B[k], f)}</td><td class="num">${B[k] != null ? f(B[k]) : "–"}</td></tr>`).join("")}
+    <tr><td>Genre le plus vu</td><td class="num">${esc(A.genre)}</td><td class="num">${esc(B.genre)}</td></tr>
+    <tr><td>Ton meilleur</td><td class="num">${A.top ? `<a href="#/titre/${A.top.cle}">${esc(S.nomTitre(A.top.m))}</a>` : "–"}</td><td class="num">${B.top ? `<a href="#/titre/${B.top.cle}">${esc(S.nomTitre(B.top.m))}</a>` : "–"}</td></tr></tbody></table>`;
+};
+// chaque compagnon : combien de films ensemble, ta moyenne avec lui, au cinéma ou pas, le meilleur
+BLOC.compagnons = (b, d) => {
+  const g = St.grouper(d.V, "avec", 30);
+  if (!g.length) { zoneDe(b).innerHTML = `<div class="vide petit">Indique avec qui tu as vu un film (au moment de l'ajout).</div>`; return; }
+  const seul = d.V.filter(v => !(v.avec || []).length), moySeul = moyenne(seul.map(v => v.note).filter(n => n != null));
+  zoneDe(b).innerHTML = `<div class="defile-x"><table class="tableau"><thead><tr><th>Avec</th><th class="num">Vus</th><th class="num">Au ciné</th><th class="num">Moyenne</th><th>Le meilleur</th></tr></thead><tbody>
+    ${g.map(([v, l]) => { const notes = l.map(x => x.note).filter(n => n != null); const top = l.filter(x => x.note != null).sort((a, b) => b.note - a.note)[0];
+      return `<tr><td>${esc(S.amis[v]?.profil?.nom || v)}</td><td class="num">${l.length}</td><td class="num">${l.filter(x => x.ou?.type === "cinema").length}</td><td class="num">${notes.length ? S.fmtNote(Math.round(moyenne(notes) * 10) / 10) : "–"}</td><td>${top ? `<a href="#/titre/${top.cle}">${esc(S.nomTitre(top.m))}</a>` : ""}</td></tr>`; }).join("")}
+    <tr class="discret"><td>Seul</td><td class="num">${seul.length}</td><td class="num">${seul.filter(x => x.ou?.type === "cinema").length}</td><td class="num">${moySeul != null ? S.fmtNote(Math.round(moySeul * 10) / 10) : "–"}</td><td></td></tr></tbody></table></div>`;
+};
+
 // ------------------------------------------------------------------ labo
 const CFG_DEFAUT = { mode: "personnes", vue: "courbe", dim: "annee", mes: "moy_note", series: "aucune", profils: [""], personnes: [], role: "real", x: "annee", y: "note", imdb: true, filtres: {}, top: 15 };
 S.pages.labo = async (vue, args) => {
@@ -829,7 +885,7 @@ S.pages.mois = async (vue, args) => {
 // ------------------------------------------------------------------ Wrapped (ton année, ton mois), une carte par écran
 (function () {
 const S = window.Silencio, St = S.stats;
-const { $, $$, esc, ico } = S;
+const { $, $$, esc, ico, el } = S;
 const moyenne = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 const nomP = id => S.base?.pers?.[id]?.n || "";
 const photoP = id => S.base?.pers?.[id]?.ph;
@@ -841,7 +897,43 @@ function periode(code, pid) {
   const min = T.reduce((s, t) => s + (t.m?.r || 0) * (t.part ?? 1), 0);
   return { V, T, min, moy: moyenne(V.map(v => v.note).filter(n => n != null)) };
 }
-S.pages.wrapped = async (vue, args) => {
+// le récap d'un mois (ou d'une année) en une image à partager : chiffres et tes meilleurs titres
+S.recapImage = async code => {
+  if (!S.base) await S.chargerBase();
+  const annee = code.length === 4, P = periode(code, undefined);
+  const nom = annee ? code : S.fmtDate(code);
+  const top = [...P.T].filter(t => t.note != null).sort((a, b) => b.note - a.note || (b.coeur - a.coeur)).slice(0, 6);
+  const cine = P.V.filter(v => v.ou?.type === "cinema").length;
+  const W = 1080, H = 1350, m = 64;
+  const modale = S.ouvrirModale({ titre: `Ton ${annee ? "année" : "mois"} en image`, corps: `<div class="partage-apercu"><canvas data-canvas width="${W}" height="${H}"></canvas></div>
+    <div class="flex" style="margin-top:12px;flex-wrap:wrap"><button class="bouton principal" data-envoyer>Partager</button><button class="bouton" data-enregistrer>Enregistrer l'image</button></div>` });
+  const cv = $("[data-canvas]", modale), ctx = cv.getContext("2d");
+  ctx.fillStyle = "#121212"; ctx.fillRect(0, 0, W, H);
+  const fond = top[0] && await S.chargerImage(S.img(top[0].m?.fd || top[0].m?.af, "w780"));
+  if (fond) { ctx.globalAlpha = .22; const h = W * fond.height / fond.width; ctx.drawImage(fond, 0, 0, W, h); ctx.globalAlpha = 1; const g = ctx.createLinearGradient(0, 0, 0, Math.min(h, 700)); g.addColorStop(0, "rgba(18,18,18,0)"); g.addColorStop(1, "#121212"); ctx.fillStyle = g; ctx.fillRect(0, 0, W, Math.min(h, 700)); }
+  ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.font = "30px system-ui, sans-serif"; ctx.fillText(`Ton ${annee ? "année" : "mois"}`, m, 110);
+  ctx.fillStyle = "#fff"; ctx.font = "700 92px system-ui, sans-serif"; ctx.fillText(nom.charAt(0).toUpperCase() + nom.slice(1), m, 205);
+  const chiffres = [[P.T.length, "titres"], [Math.round(P.min / 60) + " h", "devant l'écran"], [P.moy != null ? S.fmtNote(Math.round(P.moy * 10) / 10) : "–", "de moyenne"], [cine, cine > 1 ? "séances" : "séance"]];
+  chiffres.forEach(([v, l], i) => { const x = m + i * ((W - 2 * m) / 4); ctx.fillStyle = "#fff"; ctx.font = "700 64px system-ui, sans-serif"; ctx.fillText(String(v), x, 330); ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.font = "26px system-ui, sans-serif"; ctx.fillText(l, x, 372); });
+  if (top.length) {
+    ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.font = "30px system-ui, sans-serif"; ctx.fillText(`Ton top ${top.length}`, m, 470);
+    const col = 3, ecart = 22, cw = (W - 2 * m - (col - 1) * ecart) / col, ch = cw * 1.5 * (top.length > 3 ? .62 : 1);
+    const imgs = await Promise.all(top.map(t => S.chargerImage(S.img(S.monTitre(t.cle).affiche || t.m?.af, "w342"))));
+    imgs.forEach((im, i) => {
+      const x = m + (i % col) * (cw + ecart), y = 500 + Math.floor(i / col) * (ch + 70);
+      if (im) { ctx.save(); ctx.beginPath(); ctx.rect(x, y, cw, ch); ctx.clip(); const hh = cw * im.height / im.width; ctx.drawImage(im, x, y - (hh - ch) / 2, cw, hh); ctx.restore(); } else { ctx.fillStyle = "#2a2a2a"; ctx.fillRect(x, y, cw, ch); }
+      ctx.fillStyle = "#fff"; ctx.font = "600 26px system-ui, sans-serif"; ctx.fillText(`${i + 1}. ${S.fmtNote(top[i].note)}`, x, y + ch + 36);
+      ctx.fillStyle = "rgba(255,255,255,.6)"; ctx.font = "22px system-ui, sans-serif";
+      let t = S.nomTitre(top[i].m) || ""; while (ctx.measureText(t).width > cw && t.length > 3) t = t.slice(0, -2); if (t !== (S.nomTitre(top[i].m) || "")) t += "…";
+      ctx.fillText(t, x, y + ch + 62);
+    });
+  }
+  ctx.fillStyle = "rgba(255,255,255,.45)"; ctx.font = "24px system-ui, sans-serif"; ctx.textAlign = "right"; ctx.fillText("Silencio", W - m, H - 40); ctx.textAlign = "left";
+  const fichier = () => new Promise(ok => cv.toBlob(b => ok(new File([b], `silencio-${code}.png`, { type: "image/png" })), "image/png"));
+  $("[data-envoyer]", modale).onclick = async () => { const f = await fichier(); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: nom }); } catch { /* annulé */ } } else S.enregistrerFichier(f); };
+  $("[data-enregistrer]", modale).onclick = async () => S.enregistrerFichier(await fichier());
+};
+S.pages.wrapped = async (vue, args, params = {}) => {
   if (!S.base) { vue.innerHTML = S.chargement(); await S.chargerBase(); }
   const code = args[0] || S.aujourdhui().slice(0, 4);
   const annee = code.length === 4;
@@ -897,6 +989,9 @@ S.pages.wrapped = async (vue, args) => {
   $(".w-prec", vue).onclick = () => montrer(i - 1);
   vue.onkeydown = null;
   montrer(0);
+  // bouton « en image » (et ouverture directe depuis la notification du récap)
+  const bi = el(`<button class="w-image">En image</button>`); $(".wrapped", vue).append(bi); bi.onclick = () => S.recapImage(code);
+  if (params.image && P.V.length) S.recapImage(code);
 };
 const sortir = () => { if (!location.hash.startsWith("#/wrapped")) document.body.classList.remove("plein-ecran"); };
 window.addEventListener("hashchange", sortir);

@@ -22,11 +22,15 @@ from stockage import SECTIONS, Stock, ecrire_json, lire_json, slug
 import compte
 import diagnostic
 import miroir
+import corrections
 import sauvegarde
+import traduction
+import amis_lb
 import seances
 from refract import Refract
 from synchro import Synchro
 from tmdb import TMDB, cle_titre, decouper
+from seances import normal as normal_titre
 
 TAILLES = {"w92", "w154", "w185", "w300", "w342", "w500", "w780", "w1280", "h632", "original"}
 URL_MONDE = os.environ.get("SILENCIO_MONDE") or "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json"
@@ -56,6 +60,7 @@ class App:
         self.refract = Refract(self.stock, self._meta)
         self.reveil_rf = threading.Event()             # réveille la boucle Refract juste après un ajout
         self.diag = diagnostic.Diagnostic(self)
+        self.demarrage = time.time()
         self.seances = seances.Seances(self.stock, self.tmdb)
         self._verif_cine = 0
 
@@ -78,6 +83,24 @@ class App:
             self.stock.action("profil", {"champs": {"reglages": {"plateformes": miennes}}})
         app["prefs_21"] = time.time()
         self.stock.sauver_appareil()
+
+    def corriger_v23(self):
+        """Une fois : les cinémas et compagnons déjà saisis sont ramenés à tes habitudes (fautes de frappe comprises)."""
+        app = self.stock.appareil
+        doc = self.stock.doc
+        if not doc or app.get("corrige_23"):
+            return 0
+        regl = (doc.get("profil") or {}).get("reglages") or {}
+        habituels = [c["nom"] for c in (regl.get("cinemas") or seances.CINEMAS_DEFAUT)]
+        groupes = regl.get("compagnons") or [{"personnes": ["Lily"]}, {"personnes": ["Etienne Frère"]},
+                                             {"personnes": ["Coco", "Guillaume", "Matthieu", "Antoine"]}]
+        connus = list(dict.fromkeys(p for g in groupes for p in g.get("personnes") or []))
+        r = corrections.corrections(doc, habituels, connus, set(self.stock.amis))
+        if r:
+            self.stock.action("corriger_journal", {"entrees": r})
+        app["corrige_23"] = time.time()
+        self.stock.sauver_appareil()
+        return len(r)
 
     def alerter_cinemas(self):
         """Films de ta watchlist dans leur dernière semaine au cinéma : une notification par film et par cinéma."""
@@ -132,6 +155,95 @@ class App:
             pass
         films.sort(key=lambda f: (not f["wl"], not f.get("ici")))
         return {"du": mer.isoformat(), "au": mar.isoformat(), "films": films}
+
+    def recap_du_mois(self):
+        """Les premiers jours du mois : une notification « ton mois en image » pour le mois qui vient de finir."""
+        auj = datetime.date.today()
+        if auj.day > 5 or not self.stock.doc:
+            return
+        prec = (auj.replace(day=1) - datetime.timedelta(days=1))
+        code = prec.strftime("%Y-%m")
+        n = sum(1 for e in _vivants(self.stock.doc.get("journal")).values() if (e.get("date") or "").startswith(code))
+        if not n:
+            return
+        mois = ["janvier", "février", "mars", "avril", "mai", "juin", "juillet", "août", "septembre", "octobre", "novembre", "décembre"]
+        self.notifs.ajouter(f"recap:{code}", "recap", f"Ton mois de {mois[prec.month - 1]} en image",
+                            f"{n} visionnage{'s' if n > 1 else ''} : ton récap est prêt à partager", f"#/wrapped/{code}?image=1")
+
+    def test_hebdo(self):
+        """Une fois par semaine, le test de la synchro tourne tout seul ; une notification seulement s'il trouve un problème."""
+        app = self.stock.appareil
+        if time.time() - app.get("test_hebdo", 0) < 7 * 86400 or time.time() - self.demarrage < 600:
+            return
+        app["test_hebdo"] = time.time()
+        self.stock.sauver_appareil()
+
+        def suivre():
+            self.diag.lancer(False)
+            for _ in range(80):                                   # 20 minutes au plus
+                time.sleep(15)
+                e = (self.diag.lire() or {}).get("etat") or {}
+                if e.get("fini"):
+                    break
+            e = (self.diag.lire() or {}).get("etat") or {}
+            sections = list(e.get("sections") or []) + list(((e.get("ext") or {}).get("sections")) or [])
+            erreurs = [l for s in sections for l in (s.get("lignes") or []) if l.get("etat") == "erreur"]
+            app.setdefault("tests_auto", []).append({"t": time.time(), "erreurs": len(erreurs), "ext": e.get("ext") is not None})
+            app["tests_auto"] = app["tests_auto"][-12:]
+            self.stock.sauver_appareil()
+            if erreurs:
+                self.notifs.ajouter(f"testhebdo:{int(time.time())}", "alerte", "Test automatique de la semaine",
+                                    f"{len(erreurs)} problème{'s' if len(erreurs) > 1 else ''} : {erreurs[0].get('texte', '')}", "#/reglages/test")
+        threading.Thread(target=suivre, daemon=True).start()
+
+    def _tmdb_de_seance(self, f):
+        """Le film TMDB d'une entrée du programme Allociné (titre, titre original, année), ou None."""
+        for q in [x for x in (f.get("original"), f.get("titre")) if x]:
+            try:
+                d = self.tmdb.get("/search/movie", ttl=7 * 86400, query=q, language="fr-FR", region="FR",
+                                  **({"year": f["annee"]} if f.get("annee") else {})) or {}
+            except Exception:  # noqa: BLE001
+                continue
+            for r in (d.get("results") or [])[:5]:
+                meta = {"t": r.get("title"), "o": r.get("original_title"), "a": int((r.get("release_date") or "0")[:4] or 0) or None}
+                if self.seances.correspond(f, meta):
+                    return r
+        return None
+
+    def ce_soir(self):
+        """Ce qui passe encore aujourd'hui dans tes cinémas : ta watchlist d'abord, puis ce que tu n'as pas vu."""
+        doc = self.stock.doc or {}
+        wl, titres = set(_vivants(doc.get("watchlist"))), doc.get("titres") or {}
+        r = []
+        for f in self.seances.ce_soir():
+            t = self._tmdb_de_seance(f)
+            c = f"m:{t['id']}" if t else ""
+            r.append({"cle": c, "t": (t or {}).get("title") or f["titre"], "o": (t or {}).get("original_title") or f["original"],
+                      "af": (t or {}).get("poster_path"), "ds": (t or {}).get("release_date") or "", "a": f.get("annee"),
+                      "wl": c in wl, "vu": bool(titres.get(c, {}).get("vu")) if c else False, "seances": f["seances"]})
+        r.sort(key=lambda x: (not x["wl"], x["vu"], x["seances"][0]["h"]))
+        return {"r": r, "heure": time.strftime("%H:%M")}
+
+    def alerter_avant_premieres(self):
+        """Une notification pour chaque avant-première à venir dans tes cinémas (une fois par séance)."""
+        try:
+            aps = self.seances.avant_premieres()
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            return
+        jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
+        titres = (self.stock.doc or {}).get("titres") or {}
+        for a in aps:
+            t = self._tmdb_de_seance(a)
+            cle = f"m:{t['id']}" if t else ""
+            if cle and titres.get(cle, {}).get("vu"):
+                continue
+            d = datetime.date.fromisoformat(a["date"])
+            quand = "aujourd'hui" if d == datetime.date.today() else f"{jours[d.weekday()]} {d.day}"
+            self.notifs.ajouter(f"ap:{cle or normal_titre(a['titre'])}:{a['cinema']}:{a['date']}:{a['h']}", "cinema",
+                                (t or {}).get("title") or a["titre"],
+                                f"Avant-première au {a['cinema']} {quand} à {a['h'].replace(':', ' h ')}{' en IMAX' if a.get('imax') else ''}{' (' + a['v'] + ')' if a.get('v') else ''}",
+                                "#/titre/" + cle if cle else "#/", (t or {}).get("poster_path"))
 
     def reparer_coeurs(self, forcer=False):
         """v19 : rétablit les coups de cœur perdus quand deux copies du profil se sont rencontrées (la plus récente
@@ -198,11 +310,15 @@ class App:
                     imdb.mettre_a_jour()
                 self.notifs.verifier()
                 self.preferences_v21()
+                self.corriger_v23()
                 if tour % 20 == 0:
                     sauvegarde.faire(self.stock)
                 if time.time() - self._verif_cine > 6 * 3600:
                     self._verif_cine = time.time()
                     threading.Thread(target=self.alerter_cinemas, daemon=True).start()
+                    threading.Thread(target=self.alerter_avant_premieres, daemon=True).start()
+                self.recap_du_mois()
+                self.test_hebdo()
                 if (vite or tour % 2 == 0) and self.refract.cle:
                     if self.refract.passage():
                         self.synchro.demander(5)
@@ -322,6 +438,14 @@ class App:
                 "mc": self.mc, "so": self.so, "manquants": manquants, "imdb": imdb.etat()}
 
     # ---- état général pour le navigateur
+    @property
+    def amis(self):
+        """Les comptes suivis sur Letterboxd (un cache par profil)."""
+        pid = self.stock.pid or "local"
+        if getattr(self, "_amis", None) is None or self._amis_pid != pid:
+            self._amis, self._amis_pid = amis_lb.AmisLb(pid), pid
+        return self._amis
+
     def etat(self):
         app = self.stock.appareil
         g = self.synchro.reglages
@@ -762,6 +886,48 @@ class App:
         return {"total": r["total"], "r": [{"titre": o.get("titre") or o["cle"], "quoi": ("Retirer : " if o["action"] == "retirer" else "")
                                             + noms.get(o["sorte"], o["sorte"])} for o in r["ops"]]}
 
+    @staticmethod
+    def expliquer(erreur):
+        """Une erreur technique en clair, avec ce qu'il faut faire."""
+        e = (erreur or "").lower()
+        for motifs, texte in [
+            (("401", "session", "connecte", "reconnecte"), "Tu n'es plus connecté sur ce site. Ouvre-le dans Firefox, connecte-toi (« rester connecté »), puis Réessayer."),
+            (("cloudflare", "vérifie le navigateur", "anti-robot"), "Le site vérifie que tu n'es pas un robot. Ouvre-le une fois dans Firefox : la synchro reprend toute seule."),
+            (("429", "ralentir"), "Le site demande de ralentir : rien à faire, la synchro réessaie un peu plus tard."),
+            (("introuvable", "absent de", "404"), "Le film n'existe pas (ou pas sous ce nom) sur ce site. Ajoute-le à la main depuis le lien, ou ignore."),
+            (("csrf", "expired", "jeton"), "Le formulaire du site a expiré. Réessayer suffit en général."),
+            (("hors ligne", "network", "injoignable", "timeout", "délai", "pas de réponse"), "Pas de connexion à ce moment-là. Rien à faire : nouvel essai automatique."),
+            (("400",), "Le site a refusé la donnée envoyée. Réessayer ; si ça revient, lance le test de la synchro et envoie le rapport."),
+            (("403", "refuse"), "Le site refuse pour l'instant. Nouvel essai automatique ; si ça dure, ouvre le site dans Firefox."),
+            (("à la main", "manuel", "toi-même"), "Cette action ne peut pas se faire automatiquement : fais-la sur le site (lien ci-dessous)."),
+        ]:
+            if any(m in e for m in motifs):
+                return texte
+        return "Erreur inattendue. Réessayer ; si elle revient, lance le test de la synchro (Réglages) et envoie le rapport."
+
+    def erreurs(self):
+        """Le journal des erreurs, en clair : ce qui coince par plateforme, les derniers échecs, les tests automatiques."""
+        app, doc = self.stock.appareil, self.stock.doc or {}
+        journal = doc.get("journal") or {}
+        groupes = []
+        for p, ech in (app.get("miroir_echecs") or {}).items():
+            l = []
+            for k, v in ech.items():
+                parts = k.split("|")
+                c = (journal.get(parts[1]) or {}).get("cle") if parts[0] in ("vu", "critique") and len(parts) > 1 else parts[-1]
+                m = (self._meta(c) or {}) if c and ":" in c else {}
+                l.append({"cle": k, "film": c if c and ":" in c else None, "titre": v.get("titre") or m.get("t") or k,
+                          "erreur": v.get("erreur") or v.get("etat") or "", "n": v.get("n") or 1, "t": v.get("t"),
+                          "lien": v.get("lien") or "", "que_faire": self.expliquer(v.get("erreur") or v.get("etat"))})
+            if l:
+                l.sort(key=lambda x: -(x.get("t") or 0))
+                groupes.append({"p": p, "nom": miroir.PLATEFORMES.get(p, p), "r": l[:80], "total": len(l)})
+        recents = [dict(e, que_faire=self.expliquer(e.get("erreur"))) for e in self.envois(400)["r"] if e.get("etat") == "echec"][:40]
+        ext = app.get("extension_info") or {}
+        return {"groupes": groupes, "recents": recents, "tests": list(reversed(app.get("tests_auto") or [])),
+                "extension": {"vue": ext.get("t"), "version": ext.get("version"), "nav": ext.get("navigateur")},
+                "refract": self.refract.etat.get("erreur") or ""}
+
     def envois(self, n=300):
         """L'historique des envois, du plus récent au plus ancien, avec le titre de chaque film."""
         doc = self.stock.doc or {}
@@ -1000,9 +1166,17 @@ class App:
                 break
         if r is None:
             return {"r": [], "imdb": im, "erreur": "anecdotes illisibles"}
+        r = r[:15]
+        try:                                       # traduites en français (le texte d'origine reste disponible)
+            fr = traduction.traduire([a["texte"] for a in r])
+            for a, t in zip(r, fr):
+                if t != a["texte"]:
+                    a["vo"], a["texte"] = a["texte"], t
+        except Exception:  # noqa: BLE001
+            pass
         os.makedirs(os.path.dirname(f), exist_ok=True)
-        ecrire_json(f, {"t": time.time(), "r": r[:15]})
-        return {"r": r[:15], "imdb": im}
+        ecrire_json(f, {"t": time.time(), "r": r})
+        return {"r": r, "imdb": im}
 
     SIMILAIRES = {"real": ("Director",), "image": ("Director of Photography",), "musique": ("Original Music Composer", "Music"),
                   "scen": ("Screenplay", "Writer", "Novel"), "montage": ("Editor",), "decors": ("Production Design",),
@@ -1328,8 +1502,21 @@ def fabriquer_handler(app):
                                                "pseudo": app.stock.appareil.get("letterboxd_pseudo", ""),
                                                "modes": app.stock.appareil.get("modes_ext") or {"lb": "auto", "imdb": "clic"},
                                                "modif": app.stock.appareil.get("derniere_modif", 0),
-                                               "a_faire": app.a_faire_ext(), "diagnostic": app.diag.demande_ext()})
+                                               "a_faire": app.a_faire_ext(), "diagnostic": app.diag.demande_ext(),
+                                               "amis": app.amis.a_faire() if app.stock.appareil.get("letterboxd_pseudo") else {}})
                 return self._envoyer(404, {"erreur": "inconnu"})
+            if r.startswith("amis-lb/") or r == "amis-lb-fil":
+                ext = app.stock.appareil.get("extension_info", {}).get("t", 0)
+                pseudo = app.stock.appareil.get("letterboxd_pseudo", "")
+                base = {"pseudo": pseudo, "extension": time.time() - ext < 3 * 86400}
+                if not pseudo or not base["extension"]:
+                    return self._envoyer(200, {**base, "indispo": True})
+                if r == "amis-lb-fil":
+                    return self._envoyer(200, {**base, **app.amis.fil_amis()})
+                cle = r.split("/", 1)[1]
+                if not re.fullmatch(r"m:\d+", cle):
+                    return self._envoyer(200, {**base, "indispo": True})
+                return self._envoyer(200, {**base, **app.amis.film(cle, q.get("forcer") == "1")})
             if r == "etat":
                 return self._envoyer(200, app.etat())
             if r == "version":
@@ -1411,12 +1598,16 @@ def fabriquer_handler(app):
                 return self._envoyer(200, app.envoi_titre(urllib.parse.unquote(r[6:])))
             if r == "envois":
                 return self._envoyer(200, app.envois())
+            if r == "erreurs":
+                return self._envoyer(200, app.erreurs())
             if r == "diagnostic":
                 return self._envoyer(200, app.diag.lire())
             if r == "seances":
                 return self._envoyer(200, {"cinemas": app.seances.du_film(app._meta(q.get("cle", "")) or {})})
             if r == "cinemas/chercher":
                 return self._envoyer(200, {"r": app.seances.chercher(q.get("q", ""))})
+            if r == "cesoir":
+                return self._envoyer(200, app.ce_soir())
             if r == "semaine":
                 return self._envoyer(200, app.sorties_semaine())
             if r == "sauvegardes":
@@ -1471,6 +1662,9 @@ def fabriquer_handler(app):
             elif nom == "silencio.json":
                 corps, type_, fichier = json.dumps(doc, ensure_ascii=False, indent=1), "application/json", \
                     f"silencio-{app.stock.pid}-{date}.json"
+            elif nom == "complet.zip":
+                noms = {i: (d.get("profil") or {}).get("nom") or i for i, d in app.stock.amis.items()}
+                corps, type_, fichier = imports.export_complet(doc, metas, noms), "application/zip", f"silencio-complet-{date}.zip"
             else:
                 return self._envoyer(404, {"erreur": "export inconnu"})
             self._envoyer(200, corps, type_ + "; charset=utf-8",
@@ -1497,9 +1691,13 @@ def fabriquer_handler(app):
                     return self._envoyer(200, app.ext_resultats(self._json()))
                 if r == "ext/diagnostic":
                     return self._envoyer(200, app.diag.resultat_ext(self._json()))
+                if r == "ext/amis":
+                    return self._envoyer(200, app.amis.recevoir(self._json()))
                 return self._envoyer(404, {"erreur": "inconnu"})
             if r == "diagnostic":
                 return self._envoyer(200, app.diag.lancer(bool(self._json().get("complet"))))
+            if r == "traduire":
+                return self._envoyer(200, {"r": traduction.traduire([str(x)[:500] for x in (self._json().get("textes") or [])][:40])})
             if r == "sauvegardes/faire":
                 return self._envoyer(200, {"nom": sauvegarde.faire(app.stock, forcer=True)})
             if r == "sauvegardes/restaurer":

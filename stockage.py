@@ -196,6 +196,16 @@ def dechiffrer(enveloppe, phrase, pid):
 
 
 # ---------------------------------------------------------------- le stock
+def _prio(v):
+    """Priorité de watchlist : True (ancien format) = 1 ; sinon un entier de 0 à 3."""
+    if v is True:
+        return 1
+    try:
+        return max(0, min(3, int(v or 0)))
+    except (TypeError, ValueError):
+        return 0
+
+
 class Stock:
     """Ton profil, celui de tes amis et les réglages de cet appareil. Toutes les modifications passent par action()."""
 
@@ -512,11 +522,11 @@ class Stock:
         return "Watchlist"
 
     def _a_watchlist_prio(self, trace, tmdb, d):
-        """Marque un titre de la watchlist « à voir en premier » (toujours en tête)."""
+        """Priorité d'un titre de la watchlist : 1 (à voir en premier), 2, 3, ou 0 (aucune)."""
         w = self.doc["watchlist"].get(d["cle"])
         if not w or w.get("x"):
             return ""
-        self._poser(trace, "watchlist", d["cle"], dict({k: v for k, v in w.items() if k != "maj"}, prio=bool(d.get("val"))))
+        self._poser(trace, "watchlist", d["cle"], dict({k: v for k, v in w.items() if k != "maj"}, prio=_prio(d.get("val"))))
         return "Priorité"
 
     def _a_liste(self, trace, tmdb, d):
@@ -627,6 +637,18 @@ class Stock:
                                               "role": d.get("role") or "real", "annee": int(d.get("annee") or time.strftime("%Y")),
                                               "tout": bool(d.get("tout")), "cree": time.strftime("%Y-%m-%d")})
         return f"Filmographie de {d.get('nom') or ''} à finir en {d.get('annee')}"
+
+    def _a_corriger_journal(self, trace, tmdb, d):
+        """Corrige des champs de plusieurs visionnages d'un coup (noms de cinémas, compagnons…)."""
+        n = 0
+        for jid, champs in (d.get("entrees") or {}).items():
+            e = self.doc["journal"].get(jid)
+            if not e or e.get("x"):
+                continue
+            champs = {k: v for k, v in champs.items() if k in CHAMPS_JOURNAL}
+            self._poser(trace, "journal", jid, dict({k: v for k, v in e.items() if k != "maj"}, **champs))
+            n += 1
+        return f"{n} visionnage{'s' if n > 1 else ''} corrigé{'s' if n > 1 else ''}"
 
     def _a_duels(self, trace, tmdb, d):
         """Progression du classement par duels d'une liste (comparaisons faites), reprise à tout moment."""

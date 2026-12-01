@@ -40,7 +40,7 @@ class Faux(BaseHTTPRequestHandler):
         self.wfile.write(b)
 
     def do_GET(self):
-        p = self.path
+        p = self.path.split("?", 1)[0]                    # le journal est relu avec ?_=… (jamais de copie en cache)
         if p == "/":
             return self.envoyer(200, "<html><body>letterboxd</body></html>", "text/html")
         m = re.fullmatch(r"/tmdb/(\d+)/", p)
@@ -61,6 +61,25 @@ class Faux(BaseHTTPRequestHandler):
             return self.envoyer(200, page, "text/html", {"x-letterboxd-identifier": lid})
         if p == "/etienne/film/blue-velvet/diary/" and "v42" not in SUPPRIMES:
             return self.envoyer(200, '<table class="diary-table"><tr class="diary-entry-row" data-viewing-id="v42"><td><a href="/etienne/films/diary/for/2024/03/01/">1</a></td></tr></table>', "text/html")
+        # lecture seule : les comptes suivis (page d'un film, critiques, liste des suivis, flux RSS)
+        if p == "/etienne/friends/film/blue-velvet/":
+            return self.envoyer(200, """<table class="person-table"><tbody>
+<tr><td class="table-person"><a class="avatar" href="/lily/"><img src="https://a.ltrbxd.com/lily.jpg" alt="Lily"></a><a class="name" href="/lily/">Lily</a></td><td><span class="rating rated-9">★★★★½</span></td><td><span class="icon-liked"></span></td></tr>
+<tr><td class="table-person"><a class="avatar" href="/coco/"><img src="x.jpg" alt="Coco"></a><a class="name" href="/coco/">Coco</a></td><td></td><td></td></tr>
+<tr><td><a href="/etienne/">Moi</a><span class="rated-4"></span></td></tr></tbody></table>""", "text/html")
+        if p == "/etienne/friends/film/blue-velvet/reviews/":
+            return self.envoyer(200, """<ul><li class="film-detail"><a class="avatar" href="/lily/"><img alt="Lily" src="l.jpg"></a><a class="context" href="/lily/film/blue-velvet/"><strong class="name">Lily</strong></a>
+<span class="rating rated-9"></span><div class="body-text -prose"><p>Lynch au sommet.</p><p>Inoubliable.</p></div><time datetime="2026-11-20T10:00:00Z"></time></li></ul>""", "text/html")
+        if p == "/etienne/following/":
+            return self.envoyer(200, """<table class="person-table"><tbody><tr><td class="table-person"><a class="name" href="/lily/">Lily</a></td></tr>
+<tr><td class="table-person"><a class="name" href="/coco/">Coco</a></td></tr></tbody></table>""", "text/html")
+        if p in ("/lily/rss/", "/coco/rss/"):
+            u = p.split("/")[1]
+            return self.envoyer(200, f"""<?xml version="1.0"?><rss xmlns:letterboxd="https://letterboxd.com" xmlns:tmdb="https://themoviedb.org"><channel><title>Letterboxd - {u}</title>
+<item><title>Blue Velvet, 1986</title><link>https://letterboxd.com/{u}/film/blue-velvet/</link><letterboxd:watchedDate>2026-11-2{1 if u == "lily" else 5}</letterboxd:watchedDate>
+<letterboxd:filmTitle>Blue Velvet</letterboxd:filmTitle><letterboxd:filmYear>1986</letterboxd:filmYear><letterboxd:memberRating>4.5</letterboxd:memberRating><letterboxd:memberLike>Yes</letterboxd:memberLike>
+<tmdb:movieId>793</tmdb:movieId><description><![CDATA[<p><img src="https://a.ltrbxd.com/bv.jpg"/></p><p>Superbe.</p>]]></description></item>
+<item><title>Une liste</title><link>https://letterboxd.com/{u}/list/x/</link><description>liste</description></item></channel></rss>""", "application/rss+xml")
         if p.startswith("/etienne/film/"):
             return self.envoyer(404, "", "text/html")
         self.envoyer(404, {})
@@ -273,6 +292,21 @@ def main():
         verifier(all(x["etat"] == "ok" for x in rep3["resultats"]) and len(fond) == 2 and fond[0]["type"] == "imdb-gql",
                  "IMDb : NetworkError dans la page, l'extension fait l'appel elle-même")
         verifier(gql[0][1].get("x-amzn-sessionid") == "123-456", "IMDb : identifiant de session transmis")
+        # les comptes que tu suis (lecture seule)
+        pg4 = nav.new_page()
+        pg4.add_init_script(SHIM)
+        pg4.goto(f"http://127.0.0.1:{PORT}/")
+        pg4.add_script_tag(path=os.path.join(EXT, "lb.js"))
+        af = pg4.evaluate("""async () => await window.__ecoutes[0]({ type: "silencio-amis-film", ctx: { pseudo: "etienne" }, tmdb: 793 })""")
+        amis = {a["u"]: a for a in af.get("amis") or []}
+        verifier(af.get("slug") == "blue-velvet" and set(amis) == {"lily", "coco"} and amis["lily"]["note"] == 4.5 and amis["lily"]["coeur"]
+                 and amis["coco"]["note"] is None and amis["lily"]["nom"] == "Lily", f"amis Letterboxd : qui a vu le film, sa note, son cœur ({af})")
+        cr = (af.get("critiques") or [{}])[0]
+        verifier(cr.get("u") == "lily" and "Inoubliable" in cr.get("texte", "") and cr.get("date") == "2026-11-20", f"amis Letterboxd : critiques lues ({af.get('critiques')})")
+        fil = pg4.evaluate("""async () => await window.__ecoutes[0]({ type: "silencio-fil-amis", ctx: { pseudo: "etienne" } })""")
+        it = fil.get("items") or []
+        verifier(len(it) == 2 and {x["u"] for x in it} == {"lily", "coco"} and it[0]["tmdb"] == "793" and it[0]["note"] == 4.5 and it[0]["coeur"]
+                 and it[0]["critique"] == "Superbe." and it[0]["affiche"].endswith("bv.jpg"), f"fil des amis : dernières notes lues dans leurs flux ({fil})")
         nav.close()
     s.shutdown()
     # les scripts chargés dans l'extension elle-même (sans onglet) : pas de variable oubliée, session jointe

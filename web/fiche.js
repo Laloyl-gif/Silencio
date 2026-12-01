@@ -9,7 +9,11 @@ S.ficheEnrichie = (vue, cle, d, m, equipe, o) => {
   if (!o.tv) seances($("[data-seances]", vue), cle, o);
   bandeOriginale($("[data-bo]", vue), d, m, equipe);
   anecdotes($("[data-anecdotes]", vue), cle);
+  if (!o.tv) amisLb($("[data-amis-lb]", vue), cle, o.t);
   similaires($("[data-similaires]", vue), cle, equipe, o.tv);
+  // les thèmes (mots-clés TMDB, en anglais) traduits en français ; chacun ouvre les films qui le partagent
+  const mcs = $$(".ff-tags .mc", vue);
+  if (mcs.length) S.post("/api/traduire", { textes: mcs.map(a => a.textContent) }).then(r => mcs.forEach((a, i) => { if (r.r[i]) { a.title = a.textContent; a.textContent = r.r[i].toLowerCase(); } })).catch(() => {});
   const aff = $(".ff-affiche", vue); if (aff) { aff.title = "Choisir une autre affiche"; aff.style.cursor = "pointer"; aff.onclick = () => choisirAffiche(cle); }
 };
 
@@ -62,6 +66,7 @@ S.palmaresFilm = r => {
 S.ICONE_STATUETTE = etat => `<svg class="statuette ${etat}" viewBox="0 0 12 24" aria-hidden="true"><circle cx="6" cy="3" r="2.4"/><path d="M4 6h4l-.6 7h-.8l.4 6H5l.4-6h-.8z"/><rect x="2.5" y="19.5" width="7" height="3" rx=".5"/></svg>`;
 // une statuette sur les personnes du casting et de l'équipe primées (dorée) ou nommées (contour) pour ce film
 S.statuettes = (vue, personnes) => {
+  const leg = $("[data-legende]", vue); if (leg && Object.keys(personnes).length) leg.hidden = false;
   for (const [id, e] of Object.entries(personnes)) {
     const etat = e.gagnes.length ? "gagne" : e.nominations.length ? "nomme" : ""; if (!etat) continue;
     const texte = [...e.gagnes.map(x => `${x.prix}${x.annee ? " " + x.annee : ""}`), ...e.nominations.map(x => `Nommé : ${x.prix}${x.annee ? " " + x.annee : ""}`)].join("\n");
@@ -114,7 +119,7 @@ async function anecdotes(z, cle) {
   z.hidden = false;
   const peindre = tout => {
     z.innerHTML = `<h2>Anecdotes</h2><ul class="anec">${r.r.slice(0, tout ? 15 : 4).map(a => `<li>${esc(a.texte)}</li>`).join("")}</ul>
-      <p class="mini discret">D'après IMDb (en anglais, sans divulgâchage).${r.r.length > 4 && !tout ? ` <button class="lien" data-plus>Voir les ${r.r.length}</button>` : ""}</p>`;
+      <p class="mini discret">D'après IMDb${r.r.some(a => a.vo) ? ", traduit automatiquement" : ""} (sans divulgâchage).${r.r.length > 4 && !tout ? ` <button class="lien" data-plus>Voir les ${r.r.length}</button>` : ""}</p>`;
     const b = $("[data-plus]", z); if (b) b.onclick = () => peindre(true);
   };
   peindre(false);
@@ -175,6 +180,15 @@ S.partagerFilm = (cle, d, m, o) => {
   }
 };
 
+S.chargerImage = src => chargerImage(src);
+S.enregistrerFichier = f => enregistrerFichier(f);
+function enregistrerFichier(f) {
+  const url = URL.createObjectURL(f);
+  const a = Object.assign(document.createElement("a"), { href: url, download: f.name });
+  document.body.append(a); a.click(); a.remove();
+  S.toast("Image enregistrée (sinon : appui long sur l'aperçu)");
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
 function chargerImage(src) {
   return new Promise(ok => { if (!src) return ok(null); const i = new Image(); i.onload = () => ok(i); i.onerror = () => ok(null); i.src = src; });
 }
@@ -230,5 +244,41 @@ async function dessinerCarte(cv, x) {
     lignes(ctx, x.critique, W - 2 * 110, max).forEach((l, i) => ctx.fillText(l, 110, cy2 + i * 50));
   }
   ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.font = `600 26px ${police}`; ctx.fillText("Silencio", 72, H - 56);
+}
+
+// ------------------------------------------------------------------ les comptes que tu suis sur Letterboxd
+// Lu seulement quand tu ouvres la page : Silencio le demande à l'extension Silencio Sync, qui va lire Letterboxd.
+S.etoilesLb = n => n ? "★".repeat(Math.floor(n)) + (n % 1 ? "½" : "") : "";
+function amisLb(z, cle, t) {
+  if (!z) return;
+  let essais = 0;
+  const ligneAmi = a => `<div class="lb-ami"><a class="lb-qui" href="https://letterboxd.com/${esc(a.u)}/" target="_blank" rel="noopener">${a.avatar ? `<img src="${esc(a.avatar)}" alt="" loading="lazy">` : `<span class="lb-ini">${esc((a.nom || "?")[0])}</span>`}<span>${esc(a.nom)}</span></a><span class="lb-note">${a.note ? S.etoilesLb(a.note) : `<em>vu</em>`}${a.coeur ? ` <span class="lb-coeur" title="Aimé">♥</span>` : ""}${a.revu ? ` <span class="lb-revu" title="Revu">↻</span>` : ""}</span></div>`;
+  const peindre = r => {
+    const amis = r.amis || [], crit = r.critiques || [];
+    if (!amis.length && !crit.length) {
+      if (r.attente) { z.hidden = false; z.innerHTML = `<h2>Tes amis Letterboxd</h2><p class="mini discret">Lecture de Letterboxd par l'extension…</p>`; return; }
+      z.hidden = true; return;
+    }
+    const notes = amis.map(a => a.note).filter(Boolean);
+    const moy = notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null;
+    const tienne = t && t.note != null ? t.note / 2 : null;
+    z.hidden = false;
+    z.innerHTML = `<h2>Tes amis Letterboxd</h2>
+      <p class="mini discret">${S.pluriel(amis.length, "compte suivi", "comptes suivis")} l'${amis.length > 1 ? "ont" : "a"} vu${moy != null ? ` · moyenne ${S.etoilesLb(Math.round(moy * 2) / 2)} (${S.fmtNote(Math.round(moy * 20) / 10)} sur 10)${tienne != null ? `, toi ${S.fmtNote(t.note)}` : ""}` : ""}</p>
+      <div class="lb-amis">${amis.map(ligneAmi).join("")}</div>
+      ${crit.length ? `<div class="lb-critiques">${crit.map((c, i) => `<article class="lb-critique"><header>${ligneAmi(c)}${c.date ? `<span class="mini discret">${S.fmtDate(c.date)}</span>` : ""}</header>${c.spoiler ? `<button type="button" class="lien" data-spoiler="${i}">Contient des révélations : afficher</button><p class="cache" data-texte="${i}">${esc(c.texte).replace(/\n/g, "<br>")}</p>` : `<p data-texte="${i}" class="${c.texte.length > 420 ? "lb-court" : ""}">${esc(c.texte).replace(/\n/g, "<br>")}</p>${c.texte.length > 420 ? `<button type="button" class="lien" data-tout="${i}">Lire la suite</button>` : ""}`}</article>`).join("")}</div>` : ""}
+      ${r.slug ? `<a class="lien-souligne" href="https://letterboxd.com/film/${esc(r.slug)}/" target="_blank" rel="noopener">Voir sur Letterboxd</a>` : ""}`;
+    $$("[data-spoiler]", z).forEach(b => b.onclick = () => { $(`[data-texte="${b.dataset.spoiler}"]`, z).classList.remove("cache"); b.remove(); });
+    $$("[data-tout]", z).forEach(b => b.onclick = () => { $(`[data-texte="${b.dataset.tout}"]`, z).classList.remove("lb-court"); b.remove(); });
+  };
+  const demander = () => S.api("/api/amis-lb/" + cle).then(r => {
+    if (r.indispo || !z.isConnected) { if (r.indispo) z.hidden = true; return; }
+    peindre(r);
+    if (r.attente && essais++ < 30) {
+      if (essais === 1) window.dispatchEvent(new Event("silencio-amis"));        // l'extension de ce Firefox, tout de suite
+      setTimeout(demander, essais < 6 ? 3000 : 6000);
+    }
+  }).catch(() => {});
+  demander();
 }
 })();

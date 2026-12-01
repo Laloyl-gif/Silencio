@@ -547,5 +547,47 @@ verifier(sv.doc["titres"]["m:603"]["note"] == 9 and sv.doc["titres"]["m:238"].ge
 f = fusionner(autre, sv.doc)
 verifier(f["titres"]["m:603"]["note"] == 9 and f["titres"]["m:238"].get("x"), "la restauration gagne sur les autres appareils")
 
+# ---- v23 : corrections des lieux et compagnons (fautes de frappe), priorités, amis Letterboxd, séances
+import corrections  # noqa: E402
+verifier(corrections.cinema("pathe valencienne", ["Pathé Valenciennes", "L'Arsenal Valenciennes"]) == "Pathé Valenciennes", "cinéma corrigé malgré la faute")
+verifier(corrections.cinema("Arsenal", ["Pathé Valenciennes", "L'Arsenal Valenciennes"]) == "L'Arsenal Valenciennes", "cinéma retrouvé par un mot")
+verifier(corrections.personne("Guilaume", ["Guillaume", "Matthieu"]) == "Guillaume", "compagnon corrigé (faute de frappe)")
+verifier(corrections.personne("Paul", ["Guillaume", "Matthieu"]) in (None, "Paul"), "nom inconnu laissé tel quel")
+import stockage as _stk  # noqa: E402
+verifier([_stk._prio(x) for x in (True, False, 2, "3", 9, None, "x")] == [1, 0, 2, 3, 3, 0, 0], "priorités de watchlist : 1, 2, 3 (ancien format accepté)")
+import amis_lb  # noqa: E402
+amis_lb.config.CACHE = DOSSIER
+al = amis_lb.AmisLb("t")
+r = al.film("m:603")
+verifier(r["attente"] and al.a_faire()["films"] == [{"cle": "m:603", "tmdb": "603"}], "page d'un film : lecture demandée à l'extension")
+al.recevoir({"films": {"m:603": {"slug": "the-matrix", "amis": [{"u": "lily", "nom": "Lily", "note": 4.5, "coeur": True}, {"u": "x", "note": 9}],
+                                  "critiques": [{"u": "lily", "texte": "Culte.", "spoiler": False}]}}})
+r = al.film("m:603")
+verifier(not r["attente"] and r["amis"][0]["note"] == 4.5 and r["amis"][1]["note"] is None and r["critiques"][0]["texte"] == "Culte.", "notes des amis reçues (note hors 0-5 ignorée)")
+verifier(not al.a_faire()["films"], "rien à relire tant que c'est frais")
+al.fil_amis()
+al.recevoir({"fil": [{"u": "a", "titre": "Vieux", "tmdb": "1", "quand": "2026-01-02"}, {"u": "b", "titre": "Récent", "tmdb": "x", "quand": "2026-11-30"}]})
+f = al.fil_amis()
+verifier(f["items"][0]["titre"] == "Récent" and f["items"][0]["cle"] == "" and f["items"][1]["cle"] == "m:1" and not f["attente"], "fil des amis : du plus récent au plus ancien")
+verifier(amis_lb.AmisLb("t").films["m:603"]["slug"] == "the-matrix", "cache des amis gardé sur le disque")
+# avant-première : séance avant la sortie du film
+fa = seances.Seances._film({"movie": {"title": "Film", "originalTitle": "Film", "releases": [{"releaseDate": {"date": "2026-12-10"}}]},
+                             "showtimes": {"original": [{"startsAt": "2026-12-03T20:00:00"}], "dubbed": [{"startsAt": "2026-12-12T14:00:00"}]}})
+verifier([x.get("ap", False) for x in fa["seances"]] == [False, True] or [x.get("ap", False) for x in sorted(fa["seances"], key=lambda x: x["h"])] == [False, True], "avant-première repérée (séance avant la sortie)")
+sc2 = seances.Seances(ms, None)
+sc2.cinemas = lambda: [{"nom": "Pathé", "code": "P0617"}, {"nom": "Arsenal", "code": "C1"}]
+sc2.jour = lambda code, date: [{"titre": "Dune", "original": "Dune", "annee": 2026, "seances": [{"h": "10:00", "v": "VF", "imax": False}, {"h": "21:00", "v": "VO", "imax": code == "P0617"}]}]
+cs = sc2.ce_soir("18:00")
+verifier(len(cs) == 1 and [x["cinema"] for x in cs[0]["seances"]] == ["Pathé", "Arsenal"] and cs[0]["seances"][0]["imax"], "ce soir au ciné : séances restantes, tous cinémas réunis")
+# export complet : une archive avec les tableaux et la sauvegarde
+import imports, zipfile, io as _io  # noqa: E402,E401
+dz = {"journal": {"j1": {"cle": "m:603", "date": "2026-11-01", "note": 8.5, "ou": {"type": "cinema", "cinema": "Pathé"}, "avec": ["Lily"], "imax": True}},
+      "titres": {"m:603": {"note": 8.5, "vu": True, "detail": {"scenario": 9}}}, "watchlist": {"m:1": {"ajout": "2026-10-01", "prio": 2}}, "listes": {}}
+zz = zipfile.ZipFile(_io.BytesIO(imports.export_complet(dz, {"m:603": {"t": "Matrix", "a": 1999}})))
+j = zz.read("journal.csv").decode("utf-8-sig")
+verifier({"journal.csv", "titres.csv", "watchlist.csv", "listes.csv", "silencio.json"} <= set(zz.namelist()) and "Matrix" in j and "8,5" in j and "Pathé" in j and "Lily" in j,
+         "export complet : tableaux lisibles (Excel) et sauvegarde")
+verifier("scenario" in zz.read("titres.csv").decode("utf-8-sig").splitlines()[0], "export complet : notes détaillées en colonnes")
+
 print(f"{OK} vérifications réussies")
 shutil.rmtree(DOSSIER, ignore_errors=True)

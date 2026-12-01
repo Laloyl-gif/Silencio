@@ -1563,3 +1563,81 @@ body.avec-barre-film #principal { padding-bottom: calc(var(--barre-bas) + 96px +
 .choix-images button { padding: 0; border: 2px solid transparent; border-radius: 2px; background: #1c1c1c; cursor: pointer; }
 .choix-images button.actif { border-color: #fff; }
 .choix-images img { width: 100%; display: block; }
+/* habitudes : cinémas et compagnons */
+.hab-l { display: grid; gap: 6px; }
+.hab { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; padding: 8px 0; border-top: 1px solid rgba(255,255,255,.06); }
+.hab b { flex: 1 1 160px; font-weight: 600; }
+.hab label { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texte-2); }
+.hab label .champ { width: 64px; height: 34px; }
+.hab > .champ { flex: 2 1 200px; height: 36px; }
+/* téléphone : pas de zoom au double appui, texte jamais agrandi par le système */
+html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+/* critères : ajout, moyenne détaillée */
+.crit-ajout { margin-top: 10px; }
+.crit-ajout .aj-tags { margin-top: 8px; }
+.crit-ajout button.suggere { border-color: rgba(255,255,255,.4); }
+.det-moy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 14px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.1); border-radius: 2px; font-size: 13.5px; }
+.det-moy span { color: var(--texte-2); }
+.det-moy b { font-size: 18px; margin-right: 8px; }
+.det-moy em { font-style: normal; color: var(--texte-2); }
+.ff-argent-l { display: flex; gap: 18px; flex-wrap: wrap; }
+.ff-argent-l > div { display: grid; gap: 2px; }
+.statuettes-legende { display: inline-flex; align-items: center; gap: 4px; margin-left: 12px; font-size: 12px; font-weight: 400; color: var(--texte-2); }
+/* frise d'une personne : ses films vus, dans l'ordre, avec ta note */
+.frise { display: grid; grid-template-columns: repeat(auto-fill, minmax(78px, 1fr)); gap: 12px 8px; margin: 14px 0; }
+.frise-film { display: grid; gap: 4px; text-align: center; }
+.frise-an { font-size: 12px; color: var(--texte-3); }
+.prix-ligne .statuette { flex: none; margin: 0 4px; }
+/* comptes suivis sur Letterboxd */
+.lb-amis { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr)); gap: 6px 18px; margin: 10px 0; }
+.lb-ami { display: flex; align-items: center; justify-content: space-between; gap: 10px; min-width: 0; }
+.lb-qui { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.lb-qui span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-qui img, .lb-ini { width: 26px; height: 26px; border-radius: 50%; flex: none; object-fit: cover; background: #2a2a2a; display: grid; place-items: center; font-size: 12px; }
+.lb-note { white-space: nowrap; color: #00c030; letter-spacing: 1px; }
+.lb-note em { color: var(--texte-3); font-style: normal; letter-spacing: 0; font-size: 12px; }
+.lb-coeur { color: #ff8000; }
+.lb-revu { color: var(--texte-2); }
+.lb-critiques { display: grid; gap: 14px; margin: 14px 0; }
+.lb-critique { border-top: 1px solid rgba(255,255,255,.08); padding-top: 10px; }
+.lb-critique header { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.lb-critique header .lb-ami { flex: 1; }
+.lb-critique p { margin: 8px 0 4px; line-height: 1.55; overflow-wrap: anywhere; }
+.lb-court { display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; overflow: hidden; }
+.tableau.cmp em { font-style: normal; font-size: 12px; margin-left: 4px; }
+.tableau.cmp em.plus { color: #6fcf7f; }
+.tableau.cmp em.moins { color: #f0505f; }
+.tableau tr.discret td { color: var(--texte-2); }
+/* listes : filtres, résumé, années */
+.filtres-liste { flex-wrap: wrap; gap: 8px; }
+.filtres-liste select.champ { width: auto; height: 34px; font-size: 13px; }
+.resume-liste { margin: 4px 0 14px; font-size: 14px; color: var(--texte-2); }
+.resume-liste b { color: var(--texte); font-weight: 600; }
+.ligne-sous { padding-left: 28px; }
+.ligne-sous .affiche { width: 36px; }
+/* watchlist : « J'ai X minutes », priorités 1-2-3 */
+.j-ai { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texte-2); }
+.j-ai input.champ { width: 74px; height: 34px; font-size: 14px; text-align: center; padding: 0 6px; }
+.carte-wl.prio-1 .prio-bouton { background: #fff; color: #121212; }
+.carte-wl.prio-2 .prio-bouton { border-color: rgba(255,255,255,.7); color: #fff; }
+.carte-wl.prio-3 .prio-bouton { border-color: rgba(255,255,255,.4); }
+.w-image { position: absolute; left: 16px; bottom: calc(16px + env(safe-area-inset-bottom)); z-index: 5; padding: 8px 14px; border: 1px solid rgba(255,255,255,.35); border-radius: 2px; background: rgba(18,18,18,.6); color: #fff; font-size: 13px; }
+/* journal des erreurs */
+.erreur-groupe h3, .erreur-ok b { margin: 0; }
+.erreur-groupe .flex { gap: 10px; flex-wrap: wrap; align-items: center; }
+.erreur-cause { margin-top: 12px; }
+.que-faire { margin: 6px 0; padding: 8px 10px; border-left: 2px solid rgba(255,255,255,.5); background: rgba(255,255,255,.04); font-size: 13.5px; line-height: 1.5; }
+.ligne .que-faire { display: block; margin-top: 4px; }
+/* ton année en direct (profil) */
+.annee-direct { display: block; margin: 16px 0 6px; padding: 14px 16px; border: 1px solid rgba(255,255,255,.14); border-radius: 2px; }
+.ad-tete { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; flex-wrap: wrap; }
+.ad-tete span { font-size: 13px; color: var(--texte-2); }
+.ad-chiffres { display: flex; flex-wrap: wrap; gap: 6px 18px; margin-top: 10px; color: var(--texte-2); font-size: 14px; }
+.ad-chiffres b { color: var(--texte); font-size: 20px; margin-right: 3px; }
+.ad-rythme { margin-top: 8px; font-size: 14px; color: var(--texte-2); }
+.ad-rythme b { color: var(--texte); }
+.ad-top { display: flex; gap: 10px; margin-top: 12px; }
+.ad-top span { width: 52px; display: grid; gap: 3px; text-align: center; font-size: 12px; }
+.ad-top em { font-style: normal; color: var(--texte-2); }
+.recentes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+.recentes .mini { width: 100%; }

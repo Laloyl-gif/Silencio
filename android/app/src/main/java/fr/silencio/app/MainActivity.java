@@ -79,6 +79,11 @@ public class MainActivity extends Activity {
         s.setJavaScriptEnabled(true);
         s.setDomStorageEnabled(true);
         s.setCacheMode(WebSettings.LOAD_DEFAULT);
+        // pas de zoom ni de texte agrandi par le système : la page tient toujours dans la largeur de l'écran
+        s.setSupportZoom(false);
+        s.setBuiltInZoomControls(false);
+        s.setDisplayZoomControls(false);
+        s.setTextZoom(100);
         s.setUserAgentString(s.getUserAgentString() + " SilencioApp/" + BuildConfig.VERSION_CODE);
         web.setBackgroundColor(FOND);
         web.setWebChromeClient(new WebChromeClient() {

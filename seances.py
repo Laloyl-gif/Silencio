@@ -15,8 +15,8 @@ from reseau import ErreurHTTP, HorsLigne, requete
 from stockage import ecrire_json, lire_json
 
 SITE = os.environ.get("SILENCIO_ALLOCINE") or "https://www.allocine.fr"
-CINEMAS_DEFAUT = [{"nom": "Pathé Valenciennes", "code": "P0617"},
-                  {"nom": "L'Arsenal", "code": "", "recherche": "Arsenal Valenciennes"}]
+CINEMAS_DEFAUT = [{"nom": "Pathé Valenciennes", "code": "P0617", "prix": 0, "prix_imax": 8},
+                  {"nom": "L'Arsenal Valenciennes", "code": "", "recherche": "Arsenal Valenciennes", "prix": 5.9}]
 AGENT = "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0"
 
 
@@ -54,6 +54,8 @@ class Seances:
     def _code(self, c):
         if c.get("code"):
             return c["code"]
+        if c.get("seances") is False:
+            return ""
         memo = self.stock.appareil.setdefault("codes_cinemas", {})
         q = c.get("recherche") or c.get("nom") or ""
         if q in memo and time.time() - memo[q].get("t", 0) < 7 * 86400:
@@ -126,11 +128,11 @@ class Seances:
     @staticmethod
     def _film(res):
         m = res.get("movie") or res.get("onShow", {}).get("movie") or {}
-        annee = None
+        annee, sortie = None, ""
         for rel in m.get("releases") or []:
             d = ((rel or {}).get("releaseDate") or {}).get("date") or ""
             if d[:4].isdigit():
-                annee = int(d[:4])
+                annee, sortie = int(d[:4]), d[:10]
                 break
         st = res.get("showtimes") or {}
         seances = []
@@ -143,9 +145,12 @@ class Seances:
                 v = {"original": "VO", "dubbed": "VF", "local": "VF", "multiple": ""}.get(version, "")
                 if "VOST" in brut or "ORIGINAL" in brut:
                     v = "VO"
-                seances.append({"h": h, "v": v, "imax": "IMAX" in brut})
+                jour = (s.get("startsAt") or s.get("startDate") or "")[:10]
+                # avant-première : marquée comme telle par Allociné, ou séance avant la sortie du film
+                ap = "AVANT-PREMI" in brut or "PREVIEW" in brut or bool(sortie and jour and jour < sortie)
+                seances.append({"h": h, "v": v, "imax": "IMAX" in brut, **({"ap": True} if ap else {})})
         seances.sort(key=lambda x: x["h"])
-        return {"titre": m.get("title") or "", "original": m.get("originalTitle") or "", "annee": annee,
+        return {"titre": m.get("title") or "", "original": m.get("originalTitle") or "", "annee": annee, "sortie": sortie,
                 "id": m.get("internalId") or m.get("id"), "seances": seances}
 
     @staticmethod
@@ -178,6 +183,52 @@ class Seances:
                 r.append({"nom": c["nom"], "erreur": "programme indisponible" if not isinstance(e, HorsLigne) else "hors ligne"})
                 continue
             r.append({"nom": c["nom"], "code": code, "jours": js})
+        return r
+
+    # ------------------------------------------------------------------ ce soir, et les avant-premières à venir
+    def ce_soir(self, apres=None):
+        """[{titre, original, annee, seances: [{cinema, h, v, imax, ap}]}] : les séances restantes aujourd'hui dans
+        tes cinémas (à partir de l'heure `apres`, HH:MM)."""
+        apres = apres or time.strftime("%H:%M")
+        auj = datetime.date.today().isoformat()
+        films = {}
+        for c in self.cinemas():
+            code = self._code(c)
+            if not code:
+                continue
+            try:
+                prog = self.jour(code, auj)
+            except (HorsLigne, ErreurHTTP, ValueError):
+                continue
+            for f in prog:
+                st = [dict(x, cinema=c["nom"]) for x in f["seances"] if x["h"] >= apres]
+                if not st:
+                    continue
+                k = normal(f["original"] or f["titre"]) + str(f.get("annee") or "")
+                e = films.setdefault(k, {"titre": f["titre"], "original": f["original"], "annee": f.get("annee"), "seances": []})
+                e["seances"].extend(st)
+        for e in films.values():
+            e["seances"].sort(key=lambda x: x["h"])
+        return sorted(films.values(), key=lambda e: e["seances"][0]["h"])
+
+    def avant_premieres(self, jours=21):
+        """[{cinema, titre, original, annee, date, h, v}] : les avant-premières à venir dans tes cinémas."""
+        r = []
+        for c in self.cinemas():
+            code = self._code(c)
+            if not code:
+                continue
+            for i in range(jours):
+                d = (datetime.date.today() + datetime.timedelta(days=i)).isoformat()
+                try:
+                    prog = self.jour(code, d)
+                except (HorsLigne, ErreurHTTP, ValueError):
+                    break
+                for f in prog:
+                    for x in f["seances"]:
+                        if x.get("ap"):
+                            r.append({"cinema": c["nom"], "titre": f["titre"], "original": f["original"], "annee": f.get("annee"),
+                                      "sortie": f.get("sortie", ""), "date": d, "h": x["h"], "v": x["v"], "imax": x["imax"]})
         return r
 
     # ------------------------------------------------------------------ dernière semaine des films de ta watchlist

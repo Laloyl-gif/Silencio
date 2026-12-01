@@ -20,13 +20,29 @@ P.profil = async (vue, args, params) => {
   const ban = doc.profil?.banniere;
   const compat = pid ? St.compat("", pid) : null;
   const base = `#/profil${pid ? "/" + encodeURIComponent(pid) : ""}`;
-  const ONGLETS = [["films", "Films"], ["journal", "Journal"], ["watchlist", "Watchlist"], ["listes", "Listes"], ["critiques", "Critiques"], ["citations", "Citations"], ["collection", "Collection"], ["seances", "Séances"]];
+  const ONGLETS = [["films", "Films"], ["journal", "Journal"], ["watchlist", "Watchlist"], ["listes", "Listes"], ["critiques", "Critiques"], ["citations", "Citations"], ["collection", "Collection"], ["seances", "Séances"], ["etiquettes", "Étiquettes"]];
+  // ton année en direct : où tu en es, et à ce rythme où tu finiras
+  const an = S.aujourdhui().slice(0, 4);
+  const Va = V.filter(v => v.date?.startsWith(an) && !v.approx);
+  const anneeDirect = (() => {
+    if (pid || !Va.length) return "";
+    const debut = new Date(+an, 0, 1), fin = new Date(+an + 1, 0, 1), maintenant = new Date();
+    const part = Math.max(.02, (maintenant - debut) / (fin - debut));
+    const titresAn = [...new Set(Va.map(v => v.cle))];
+    const notes = Va.map(v => v.note).filter(n => n != null);
+    const top = titresAn.map(c => [c, S.monTitre(c).note]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]).slice(0, 3);
+    const min = titresAn.reduce((s2, c) => s2 + ((S.info(c) || {}).ty === "m" ? ((S.info(c) || {}).r || 0) : 0), 0);
+    return `<a class="annee-direct" href="#/wrapped/${an}"><div class="ad-tete"><b>${an}, en direct</b><span>Ton année complète →</span></div>
+      <div class="ad-chiffres"><span><b>${titresAn.length}</b> titres</span><span><b>${S.fmtNombre(Math.round(min / 60))}</b> h</span><span><b>${notes.length ? S.fmtNote(Math.round(notes.reduce((a, b) => a + b, 0) / notes.length * 10) / 10) : "–"}</b> de moyenne</span><span><b>${Va.filter(v => v.ou?.type === "cinema").length}</b> au ciné</span></div>
+      <div class="ad-rythme">À ce rythme : environ <b>${Math.round(titresAn.length / part)}</b> titres d'ici le 31 décembre</div>
+      ${top.length ? `<div class="ad-top">${top.map(([c, n]) => `<span>${S.affiche(S.info(c) || {}, { taille: "w92" })}<em>${S.fmtNote(n)}</em></span>`).join("")}</div>` : ""}</a>`;
+  })();
   vue.innerHTML = `
     <div class="banniere">${ban?.image ? `<img src="${S.img(ban.image, "w1280")}" alt="">` : ""}</div>
     <div class="profil-tete">${S.avatar(pid || S.etat.appareil.profil, nom)}<div class="espace" style="min-width:0"><h1>${esc(nom)}</h1>${doc.profil?.bio ? `<div class="muet petit">${esc(doc.profil.bio)}</div>` : ""}${compat?.n ? `<div class="petit" style="color:var(--accent)">${compat.accord} % d'accord avec toi</div>` : ""}</div>
       ${pid ? "" : `<nav class="liens-tete"><button data-editer>Modifier</button><a href="#/reglages" class="tel">Réglages</a></nav>`}</div>
     <div class="chiffres-ligne"><span><b>${S.fmtNombre(T.filter(t => t.m?.ty !== "t").length)}</b> films</span><span><b>${S.fmtNombre(T.filter(t => t.m?.ty === "t").length)}</b> séries</span><span><b>${S.fmtNombre(heures)}</b> h</span><span><b>${S.fmtNote(moyenne(T.map(t => t.note).filter(n => n != null)))}</b> moy.</span></div>
-    ${pid ? "" : `<a class="bouton principal bouton-wrapped" href="#/wrapped/${S.aujourdhui().slice(0, 4)}">Ton année ${S.aujourdhui().slice(0, 4)}</a>`}
+    ${pid ? "" : anneeDirect || `<a class="bouton principal bouton-wrapped" href="#/wrapped/${an}">Ton année ${an}</a>`}
     <div class="onglets">${ONGLETS.map(([k, l]) => `<a href="${base}?o=${k}"><button class="${onglet === k ? "actif" : ""}">${l}</button></a>`).join("")}</div>
     <div data-contenu></div>`;
   const z = $("[data-contenu]", vue);
@@ -36,6 +52,10 @@ P.profil = async (vue, args, params) => {
     personnes: () => { const f = Object.entries(S.vivants(doc.favoris)); z.innerHTML = f.length ? `<div class="grille">${f.map(([id, p]) => `<a class="personne-v" style="width:auto" href="#/personne/${id}">${S.portrait(p.photo, p.nom)}${esc(p.nom)}<span>${esc(S.METIERS[p.metier] || "")}</span></a>`).join("")}</div>` : S.vide("Aucune personne favorite", "Le cœur sur la page d'un réalisateur, d'un acteur, d'un chef op…"); },
     collection: () => { const c = Object.entries(S.vivants(doc.titres)).filter(([, t]) => t.collection); const fmts = [...new Set(c.map(([, t]) => t.collection.format))]; z.innerHTML = c.length ? `<div class="puces" style="margin-bottom:12px">${fmts.map(f => `<span class="puce">${esc(f)}, ${c.filter(([, t]) => t.collection.format === f).length}</span>`).join("")}</div><div class="grille">${c.map(([k, t]) => S.vignette(k, { sous: [t.collection.format, t.collection.edition].filter(Boolean).join(", ") })).join("")}</div>` : S.vide("Ta collection est vide", "Bouton « Collection » sur la page d'un film (Blu-ray, DVD, 4K…)."); },
     seances: () => seances(z, V), annees: () => annees(z, V),
+    etiquettes: () => { const par = {}; T.forEach(t => (t.etiquettes || []).forEach(e => (par[e] = par[e] || []).push(t)));
+      const l = Object.entries(par).sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]));
+      z.innerHTML = l.length ? `<div class="lignes">${l.map(([e, ts]) => { const n = ts.map(t => t.note).filter(x => x != null); return `<a class="ligne ligne-liste" href="#/etiquette/${encodeURIComponent(e)}${pid ? "?p=" + encodeURIComponent(pid) : ""}">${S.affiche(ts[0].m || {}, { taille: "w92" })}<div class="corps"><b>${esc(e)}</b><span>${S.pluriel(ts.length, "titre")}${n.length ? `, moyenne ${S.fmtNote(Math.round(n.reduce((a, b) => a + b, 0) / n.length * 10) / 10)}` : ""}</span></div></a>`; }).join("")}</div>`
+        : S.vide("Aucune étiquette", "Ajoute des étiquettes depuis la page d'un film (« Toi » → Étiquettes)."); },
   }[onglet] || (() => {}))();
 };
 
@@ -167,6 +187,19 @@ P.journal = (vue) => {
   $("[data-selection]", vue).onclick = () => sel.commencer();
 };
 
+// ------------------------------------------------------------------ page d'une étiquette
+P.etiquette = (vue, args, params) => {
+  const e = decodeURIComponent(args[0] || ""), pid = params.p || "";
+  const doc = S.docDe(pid);
+  const cles = Object.entries(S.vivants(doc?.titres)).filter(([, t]) => (t.etiquettes || []).includes(e)).sort((a, b) => (b[1].note ?? -1) - (a[1].note ?? -1)).map(([c]) => c);
+  vue.innerHTML = `<a class="fil" href="#/profil${pid ? "/" + encodeURIComponent(pid) : ""}?o=etiquettes">Étiquettes</a><div class="entete"><div><h1>${esc(e)}</h1><div class="mini discret">Étiquette${pid ? ` de ${esc(S.nomDe(pid))}` : ""}</div></div><span class="espace"></span><nav class="liens-tete"><button data-mosaique>Mosaïque</button></nav></div><div data-filtres></div><div data-g></div>`;
+  let vis = cles;
+  const g = $("[data-g]", vue);
+  const rendre = l => { vis = l; g.innerHTML = l.length ? `<div class="grille">${l.map(c => S.vignette(c, pid ? { note: doc.titres[c]?.note } : {})).join("")}</div>` : S.vide("Aucun titre"); };
+  if (!pid && cles.length) S.filtresListe($("[data-filtres]", vue), cles, "fl_et_" + e, rendre); else rendre(cles);
+  $("[data-mosaique]", vue).onclick = () => S.mosaique(vis, e);
+};
+
 // ------------------------------------------------------------------ listes
 function collage(cles) { return `<div class="collage">${cles.slice(0, 4).map(c => S.affiche(S.info(c) || {}, { taille: "w185" })).join("")}</div>`; }
 function cartesListes(z, doc, pid) {
@@ -179,6 +212,7 @@ function cartesListes(z, doc, pid) {
 // listes toujours à jour, calculées depuis ton journal
 S.LISTES_AUTO = [
   ["cinema", "Vus au cinéma", j => j.ou?.type === "cinema"],
+  ["imax", "Vus en IMAX", j => j.imax],
   ["watchlist", "Watchlist", null],
   ["coeur", "Coups de cœur", null],
   ["vo", "Vus en VO", j => j.version === "VO"],
@@ -189,6 +223,14 @@ S.LISTES_AUTO = [
   ["neuf", "Tes 9 et plus", null],
   ["collection", "Ta collection", null],
 ];
+// listes par année : « Vus en 2026 » (tout ce que tu as vu cette année-là) et « Vus en salle en 2026 »
+S.defListeAuto = id => {
+  let m = /^an:(\d{4})$/.exec(id || "");
+  if (m) return [id, `Vus en ${m[1]}`, j => (j.date || "").startsWith(m[1])];
+  m = /^salle:(\d{4})$/.exec(id || "");
+  if (m) return [id, `Vus en salle en ${m[1]}`, j => (j.date || "").startsWith(m[1]) && j.ou?.type === "cinema"];
+  return S.LISTES_AUTO.find(x => x[0] === id);
+};
 S.listeAuto = id => {
   const journal = Object.values(S.vivants(S.moi.journal)).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
   const titres = S.vivants(S.moi.titres);
@@ -196,21 +238,26 @@ S.listeAuto = id => {
   if (id === "coeur") return [...new Set([...journal.filter(j => titres[j.cle]?.coeur).map(j => j.cle), ...Object.keys(titres).filter(c => titres[c].coeur)])];
   if (id === "neuf") return Object.keys(titres).filter(c => (titres[c].note ?? 0) >= 9).sort((a, b) => titres[b].note - titres[a].note);
   if (id === "collection") return Object.keys(titres).filter(c => titres[c].collection);
-  const def = S.LISTES_AUTO.find(x => x[0] === id);
+  const def = S.defListeAuto(id);
   return def && def[2] ? [...new Set(journal.filter(def[2]).map(j => j.cle))] : [];
 };
 
 P.listes = (vue, args = []) => {
   if (args[0] === "auto") {
-    const def = S.LISTES_AUTO.find(x => x[0] === args[1]);
+    const def = S.defListeAuto(args[1]);
     const items = def ? S.listeAuto(def[0]) : [];
     const vraie = Object.entries(S.vivants(S.moi.listes)).find(([, l]) => l.auto === args[1]);
-    vue.innerHTML = `<a class="fil" href="#/listes">Listes</a><div class="entete"><div><h1>${esc(def ? def[1] : "Liste")}</h1><div class="mini discret">${S.pluriel(items.length, "titre")}, liste automatique</div></div><span class="espace"></span>
-      <button class="lien" data-selection style="margin-right:16px">Sélectionner</button>${vraie ? `<a class="lien" href="#/liste/${vraie[0]}">Voir la vraie liste</a>` : `<button class="lien" data-vraie>En faire une vraie liste</button>`}</div>
+    const an = /:(\d{4})$/.exec(args[1] || "");
+    vue.innerHTML = `<a class="fil" href="#/listes">Listes</a><div class="entete"><div><h1>${esc(def ? def[1] : "Liste")}</h1><div class="mini discret">Liste automatique, à jour avec ton journal</div></div><span class="espace"></span>
+      <nav class="liens-tete"><button data-mosaique>Mosaïque</button><button data-selection>Sélectionner</button>${an ? `<a href="#/annee/${an[1]}">Stats de ${an[1]}</a>` : ""}${vraie ? `<a href="#/liste/${vraie[0]}">Voir la vraie liste</a>` : `<button data-vraie>En faire une vraie liste</button>`}</nav></div>
       ${vraie ? "" : `<p class="mini discret" style="margin-top:-6px">Une vraie liste part sur tes plateformes (IMDb, TMDB…) et reste à jour toute seule.</p>`}
-      ${items.length ? `<div class="grille">${items.map(c => S.vignette(c, { vu: S.monTitre(c).vu })).join("")}</div>` : S.vide("Rien pour l'instant", "Elle se remplit toute seule avec ton journal.")}`;
-    const grilleAuto = $(".grille", vue);
-    if (grilleAuto) { const sel = S.selectionnable(grilleAuto); $("[data-selection]", vue).onclick = () => sel.commencer(); }
+      <div data-filtres></div><div data-g></div>`;
+    let courants = items;
+    const g = $("[data-g]", vue);
+    if (items.length) S.filtresListe($("[data-filtres]", vue), items, "fl_auto_" + args[1], l => { courants = l; g.innerHTML = l.length ? `<div class="grille">${l.map(c => S.vignette(c, { vu: S.monTitre(c).vu })).join("")}</div>` : S.vide("Aucun titre avec ces filtres"); }, { journal: def && def[2] });
+    else g.innerHTML = S.vide("Rien pour l'instant", "Elle se remplit toute seule avec ton journal.");
+    const sel = S.selectionnable(g); $("[data-selection]", vue).onclick = () => sel.commencer();
+    $("[data-mosaique]", vue).onclick = () => S.mosaique(courants, def ? def[1] : "Liste");
     const bv = $("[data-vraie]", vue);
     if (bv) bv.onclick = async () => { await S.agir("liste", { liste: { nom: def[1], auto: def[0], items, privee: false } }, { toast: "Vraie liste créée : elle suivra ton journal" }); S.rafraichir(true); };
     return;
@@ -219,7 +266,7 @@ P.listes = (vue, args = []) => {
   vue.innerHTML = `<div class="entete"><h1>Listes</h1><span class="espace"></span><button class="lien" data-nouvelle>Nouvelle liste</button></div>
     <div data-z></div>
     <div class="section"><div class="section-titre"><h2>Tes listes automatiques</h2></div><div class="lignes">${S.LISTES_AUTO.map(([id, nom]) => { const l = S.listeAuto(id); return l.length ? `<a class="ligne ligne-liste" href="#/listes/auto/${id}">${S.affiche(S.info(l[0]) || {}, { taille: "w92" })}<div class="corps"><b>${nom}</b><span>${S.pluriel(l.length, "titre")}</span></div></a>` : ""; }).join("")}</div></div>
-    <div class="section"><div class="section-titre"><h2>Par année</h2></div><div class="lignes">${ans.map(a => { const c = [...new Set(Object.values(S.vivants(S.moi.journal)).filter(e => e.date?.startsWith(a)).map(e => e.cle))]; return `<a class="ligne ligne-liste" href="#/annee/${a}">${S.affiche(S.info(c[c.length - 1]) || {}, { taille: "w92" })}<div class="corps"><b>Vu en ${a}</b><span>${S.pluriel(c.length, "titre")}</span></div></a>`; }).join("")}<a class="ligne ligne-liste" href="#/decouvrir/commune"><div class="corps"><b>Watchlist commune</b><span>avec tes amis</span></div></a></div></div>`;
+    <div class="section"><div class="section-titre"><h2>Par année</h2></div><div class="lignes">${ans.map(a => { const c = S.listeAuto("an:" + a), cs = S.listeAuto("salle:" + a); return `<a class="ligne ligne-liste" href="#/listes/auto/an:${a}">${S.affiche(S.info(c[0]) || {}, { taille: "w92" })}<div class="corps"><b>Vus en ${a}</b><span>${S.pluriel(c.length, "titre")}</span></div></a>${cs.length ? `<a class="ligne ligne-liste ligne-sous" href="#/listes/auto/salle:${a}">${S.affiche(S.info(cs[0]) || {}, { taille: "w92" })}<div class="corps"><b>Vus en salle en ${a}</b><span>${S.pluriel(cs.length, "titre")}</span></div></a>` : ""}`; }).join("")}</div></div>`;
   cartesListes($("[data-z]", vue), S.moi, "");
   $("[data-nouvelle]", vue).onclick = () => editerListe();
 };
@@ -246,9 +293,11 @@ P.liste = (vue, args, params) => {
   const f = S.filtresMemo["liste_" + id] = S.filtresMemo["liste_" + id] || { vue: l.classee ? "liste" : "grille" };
   vue.innerHTML = `<div class="entete"><div style="min-width:0"><h1>${esc(l.nom)}</h1><div class="mini discret">${pid ? `par ${esc(S.nomDe(pid))}, ` : ""}${S.pluriel(items.length, "titre")}${l.classee ? ", classée" : ""}</div></div><span class="espace"></span>${moi ? `<nav class="liens-tete"><button data-selection>Sélectionner</button>${items.length >= 2 ? `<a href="#/duels/${id}">Classer par duels</a>` : ""}<button data-ajouter>Ajouter</button><button data-editer>Modifier</button></nav>` : ""}</div>
     ${l.description ? `<p class="synopsis">${esc(l.description)}</p>` : ""}
-    <div class="filtres"><div class="segments" data-vue><button data-v="grille">Grille</button><button data-v="liste">Liste</button></div><span class="mini discret">${S.pluriel(items.filter(c => S.monTitre(c).vu).length, "titre vu", "titres vus")} par toi</span></div>
-    <div data-items></div>`;
+    <div class="filtres"><div class="segments" data-vue><button data-v="grille">Grille</button><button data-v="liste">Liste</button></div><span class="mini discret">${S.pluriel(items.filter(c => S.monTitre(c).vu).length, "titre vu", "titres vus")} par toi</span><span class="espace"></span><button class="lien" data-mosaique>Mosaïque</button></div>
+    <div data-filtres></div><div data-items></div>`;
+  let vis = items;
   const peindre = () => {
+    const items = vis;
     $$("[data-vue] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === f.vue));
     const z = $("[data-items]", vue);
     if (!items.length) { z.innerHTML = S.vide("Liste vide", moi ? "Ajoute des titres avec + ou depuis la page d'un film." : ""); return; }
@@ -265,37 +314,48 @@ P.liste = (vue, args, params) => {
     }
   };
   $$("[data-vue] button", vue).forEach(b => b.onclick = () => { f.vue = b.dataset.v; peindre(); });
+  $("[data-mosaique]", vue).onclick = () => S.mosaique(vis, l.nom);
   if (moi) { $("[data-ajouter]", vue).onclick = () => S.choisirTitre(c => S.agir("liste_item", { id, cle: c, val: true }, { toast: "Ajouté à la liste" }), "Ajouter à « " + l.nom + " »"); $("[data-editer]", vue).onclick = () => editerListe(id); }
   if (moi) { const sel = S.selectionnable($("[data-items]", vue), { liste: id }); $("[data-selection]", vue).onclick = () => sel.commencer(); }
-  peindre();
+  if (moi && items.length > 3 && !l.classee) S.filtresListe($("[data-filtres]", vue), items, "fl_liste_" + id, x => { vis = x; peindre(); });
+  else peindre();
 };
 P.watchlist = (vue) => {
-  const f = S.filtresMemo.wl = S.filtresMemo.wl || { type: "", duree: 0, dispo: false };
+  const f = S.filtresMemo.wl = S.filtresMemo.wl || { type: "", minutes: 0, dispo: false, prio: 0 };
   const mesPlat = S.reglage("plateformes", []) || [];
   vue.innerHTML = `<div class="entete"><h1>Watchlist</h1><span class="espace"></span><nav class="liens-tete"><button data-selection>Sélectionner</button><button data-tirage>Au hasard</button></nav></div>
     <div class="filtres">
       <div class="segments" data-type><button data-v="">Tout</button><button data-v="m">Films</button><button data-v="t">Séries</button></div>
-      <div class="segments" data-duree><button data-v="0">Toutes durées</button><button data-v="95">≤ 1 h 35</button><button data-v="120">≤ 2 h</button></div>
+      <label class="j-ai"><span>J'ai</span><input class="champ" type="number" inputmode="numeric" min="0" step="5" placeholder="…" data-minutes value="${f.minutes || ""}"><span>minutes</span></label>
       <button class="puce ${f.dispo ? "actif" : ""}" data-dispo>Sur mes plateformes</button>
-    </div><div data-g></div>`;
+      <div class="segments" data-prio-f><button data-v="0">Toutes priorités</button><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
+    </div><p class="resume-liste" data-resume></p><div data-g></div>`;
   $("[data-tirage]", vue).onclick = () => S.tirage();
   const peindre = () => {
     $$("[data-type] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === f.type));
-    $$("[data-duree] button", vue).forEach(b => b.classList.toggle("actif", +b.dataset.v === f.duree));
+    $$("[data-prio-f] button", vue).forEach(b => b.classList.toggle("actif", +b.dataset.v === (f.prio || 0)));
     $("[data-dispo]", vue).classList.toggle("actif", f.dispo);
     const wl = Object.entries(S.vivants(S.moi.watchlist));
     const dispo = S.memo.dispo || {};
-    let l = wl.filter(([c]) => { const m = S.info(c) || {}; return (!f.type || c[0] === f.type) && (!f.duree || (m.ty === "m" && m.r && m.r <= f.duree)) && (!f.dispo || (dispo[c] || []).some(id => !mesPlat.length || mesPlat.includes(id))); });
-    l.sort((a, b) => (b[1].prio ? 1 : 0) - (a[1].prio ? 1 : 0) || (b[1].ajout || "").localeCompare(a[1].ajout || "") || (b[1].maj || 0) - (a[1].maj || 0));
+    // « J'ai X minutes » : les films qui tiennent dans ce temps (les séries : un épisode), les plus longs d'abord
+    const duree = c => { const m = S.info(c) || {}; return m.ty === "t" ? (m.dep || null) : (m.r || null); };
+    let l = wl.filter(([c, e]) => (!f.type || c[0] === f.type) && (!f.minutes || (duree(c) && duree(c) <= f.minutes)) && (!f.prio || S.rangPrio(e) === f.prio)
+      && (!f.dispo || (dispo[c] || []).some(id => !mesPlat.length || mesPlat.includes(id))));
+    l.sort((a, b) => S.trierWatchlist(a, b));
+    if (f.minutes) l.sort((a, b) => S.rangPrio(a[1]) - S.rangPrio(b[1]) || (duree(b[0]) || 0) - (duree(a[0]) || 0));
     const z = $("[data-g]", vue);
+    $("[data-resume]", vue).innerHTML = `<b>${S.pluriel(l.length, "titre")}</b>${f.minutes ? ` de ${S.duree(f.minutes)} ou moins` : ""}${l.length !== wl.length ? ` sur ${wl.length}` : ""}`;
     if (f.dispo && !S.memo.dispo) { z.innerHTML = S.chargement(); S.api("/api/dispo").then(d => { S.memo.dispo = d; peindre(); }).catch(() => z.innerHTML = S.vide("Hors ligne")); return; }
-    if (f.dispo && !mesPlat.length) z.insertAdjacentHTML("afterbegin", "");
     z.innerHTML = (f.dispo && !mesPlat.length ? `<a class="carte serree" href="#/reglages/affichage" style="display:block;margin-bottom:12px">Choisis tes abonnements dans Réglages → Affichage pour filtrer seulement les tiens.</a>` : "")
-      + (l.length ? `<div class="grille">${l.map(([c, e]) => { const m = S.info(c) || {}; const amis = Object.entries(S.amis).filter(([, a]) => S.dansWatchlist(c, a)); return `<div class="carte-wl ${e.prio ? "prio" : ""}">${S.vignette(c, { info: m.ty === "t" ? (m.dep ? `${m.dep} min / ép.` : "Série") : S.duree(m.r) })}<button class="prio-bouton" data-prio="${c}">${e.prio ? "En premier" : "Mettre en premier"}</button>${amis.length ? `<div class="amis-wl">${amis.slice(0, 3).map(([id, a]) => S.avatar(id, a.profil?.nom, 20)).join("")}</div>` : ""}</div>`; }).join("")}</div>` : S.vide("Rien ici"));
-    $$("[data-prio]", z).forEach(b => b.onclick = ev => { ev.preventDefault(); const c = b.dataset.prio; const prio = !S.vivants(S.moi.watchlist)[c]?.prio; S.agir("watchlist_prio", { cle: c, val: prio }, { toast: prio ? "En tête de liste" : "Priorité retirée" }); });
+      + (l.length ? `<div class="grille">${l.map(([c, e]) => { const m = S.info(c) || {}; const p = S.rangPrio(e); const amis = Object.entries(S.amis).filter(([, a]) => S.dansWatchlist(c, a));
+        return `<div class="carte-wl ${p < 9 ? "prio prio-" + p : ""}">${S.vignette(c, { info: m.ty === "t" ? (m.dep ? `${m.dep} min / ép.` : "Série") : S.duree(m.r) })}<button class="prio-bouton" data-prio="${c}" title="Priorité : touche pour changer (1, 2, 3, aucune)">${p < 9 ? `Priorité ${p}` : "Priorité"}</button>${amis.length ? `<div class="amis-wl">${amis.slice(0, 3).map(([id, a]) => S.avatar(id, a.profil?.nom, 20)).join("")}</div>` : ""}</div>`; }).join("")}</div>`
+        : S.vide(f.minutes ? `Rien de ${S.duree(f.minutes)} ou moins` : "Rien ici"));
+    $$("[data-prio]", z).forEach(b => b.onclick = ev => { ev.preventDefault(); const c = b.dataset.prio; const p = S.rangPrio(S.vivants(S.moi.watchlist)[c]); const n = p === 9 ? 1 : p >= 3 ? 0 : p + 1;
+      S.agir("watchlist_prio", { cle: c, val: n }, { toast: n ? `Priorité ${n}` : "Priorité retirée" }); });
   };
   $$("[data-type] button", vue).forEach(b => b.onclick = () => { f.type = b.dataset.v; peindre(); });
-  $$("[data-duree] button", vue).forEach(b => b.onclick = () => { f.duree = +b.dataset.v; peindre(); });
+  $$("[data-prio-f] button", vue).forEach(b => b.onclick = () => { f.prio = +b.dataset.v; peindre(); });
+  $("[data-minutes]", vue).oninput = S.debounce(e => { f.minutes = Math.max(0, +e.target.value || 0); peindre(); }, 250);
   $("[data-dispo]", vue).onclick = () => { f.dispo = !f.dispo; peindre(); };
   peindre();
   const selW = S.selectionnable($("[data-g]", vue), { actions: ["retirer_wl", "vu", "liste"] });
@@ -660,7 +720,7 @@ function plateformes(z, e) {
       <p class="pf-intro">Colle ce code d'appairage dans l'extension, une seule fois par appareil.</p>
       <div class="aj-lignes"><div class="aj-ligne"><span>Code</span><b class="pf-jeton" data-jeton>${esc(P.jeton || "")}</b></div>
         <div class="aj-ligne"><span>Adresse de Silencio</span><b>${esc(location.origin)}</b></div></div>
-      <div class="toi-actions"><a href="#/envois">Historique des envois</a><button data-copier>Copier le code</button><button data-nouveau-jeton>Nouveau code</button><a href="extension/LISEZMOI.html" target="_blank">Installer l'extension</a></div>
+      <div class="toi-actions"><a href="#/erreurs">Ce qui coince</a><a href="#/envois">Historique des envois</a><button data-copier>Copier le code</button><button data-nouveau-jeton>Nouveau code</button><a href="extension/LISEZMOI.html" target="_blank">Installer l'extension</a></div>
     </div>`;
   const enreg = async (corps, toast) => { try { await S.post("/api/reglages", corps); S.toast(toast); S.rafraichir(true); } catch (er) { S.toast(er.message); } };
   $("[data-rf-ok]", z).onclick = () => { const v = $("[data-rf-cle]", z).value.trim(); if (v) enreg({ refract_cle: v }, "Refract relié"); };
@@ -724,7 +784,7 @@ P.reglages = async (vue, args, params) => {
       ${(e.historique || []).length ? `<div class="lignes">${e.historique.slice(0, 12).map((h, i) => `<div class="ligne" style="padding:7px 2px"><div class="corps"><b style="font-weight:500">${esc(h.libelle)}</b><span>${new Date(h.quand * 1000).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}</span></div>${i === 0 ? `<button class="bouton petit" data-annuler>Annuler</button>` : ""}</div>`).join("")}</div>` : `<p class="mini discret">Rien à annuler depuis le lancement. (Raccourci : <b>z</b>.)</p>`}
       <p class="mini discret">Chaque modification envoyée sur GitHub est aussi gardée dans l'historique du dépôt (bouton « Historique des versions »).</p>
     </section>
-    <section class="carte" data-rub="exporter"><h3>Fichiers</h3><div class="flex" style="flex-wrap:wrap"><a class="bouton" href="/api/export/letterboxd.csv" download target="_blank">Journal au format Letterboxd</a><a class="bouton" href="/api/export/watchlist.csv" download target="_blank">Watchlist au format Letterboxd</a><a class="bouton" href="/api/export/silencio.json" download target="_blank">Tout exporter (JSON)</a></div></section>
+    <section class="carte" data-rub="exporter"><h3>Fichiers</h3><div class="flex" style="flex-wrap:wrap"><a class="bouton" href="/api/export/letterboxd.csv" download target="_blank">Journal au format Letterboxd</a><a class="bouton" href="/api/export/watchlist.csv" download target="_blank">Watchlist au format Letterboxd</a><a class="bouton" href="/api/export/silencio.json" download target="_blank">Sauvegarde Silencio (JSON)</a><a class="bouton principal" href="/api/export/complet.zip" download target="_blank">Export complet (tableaux + sauvegarde)</a></div><p class="mini discret">L'export complet est un fichier ZIP : ton journal, tes notes (avec les notes détaillées), ta watchlist et tes listes en tableaux (Excel, LibreOffice), plus la sauvegarde complète.</p></section>
     <section class="carte" data-rub="avance"><h3>Données</h3>
       <p class="petit muet">Notes IMDb : ${e.imdb.present ? `fichier du ${new Date(e.imdb.date * 1000).toLocaleDateString("fr-FR")}` : e.imdb.en_cours ? "téléchargement en cours…" : "pas encore téléchargé"}${e.imdb.erreur ? `, <span style="color:var(--rouge)">${esc(e.imdb.erreur)}</span>` : ""}</p>
       <button class="bouton petit" data-imdb>Mettre à jour les notes IMDb</button>
@@ -822,6 +882,30 @@ P.envois = async (vue, args, params) => {
   }
   $("[data-l]", vue).innerHTML = html ? `<div class="lignes">${html}</div>` : S.vide("Rien pour l'instant", "Chaque envoi vers Letterboxd, IMDb, Refract et TMDB apparaîtra ici.");
 };
+
+// ------------------------------------------------------------------ journal des erreurs, en clair
+P.erreurs = async (vue) => {
+  vue.innerHTML = `<a class="fil" href="#/reglages/plateformes">Réglages</a><div class="entete"><h1>Ce qui coince</h1><span class="espace"></span><nav class="liens-tete"><a href="#/reglages/test">Tester la synchro</a><a href="#/envois">Tous les envois</a></nav></div><div data-l>${S.chargement()}</div>`;
+  let d; try { d = await S.api("/api/erreurs"); } catch (er) { $("[data-l]", vue).innerHTML = S.vide("Indisponible", esc(er.message)); return; }
+  const quand = t => t ? new Date(t * 1000).toLocaleString("fr-FR", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }) : "";
+  const ext = d.extension || {};
+  const extVieille = !ext.vue || Date.now() / 1000 - ext.vue > 3 * 86400;
+  const html = [];
+  if (!d.groupes.length && !d.refract) html.push(`<div class="carte erreur-ok"><b>Tout va bien</b><p class="mini discret">Aucun envoi en échec sur tes plateformes.</p></div>`);
+  if (d.refract) html.push(`<div class="carte erreur-groupe"><h3>Refract</h3><p>${esc(d.refract)}</p><p class="que-faire">${esc("Vérifie ta clé Refract dans Réglages → Letterboxd, IMDb, Refract, TMDB.")}</p></div>`);
+  if (extVieille) html.push(`<div class="carte erreur-groupe"><h3>Extension Silencio Sync</h3><p>${ext.vue ? `Pas de nouvelles depuis le ${esc(quand(ext.vue))}.` : "Jamais vue sur cet appareil."}</p><p class="que-faire">Ouvre Firefox (sur ce PC ou ton téléphone) avec l'extension installée et appairée : sans elle, rien ne part sur Letterboxd ni IMDb.</p></div>`);
+  for (const g of d.groupes) {
+    // les erreurs regroupées par cause : une explication et une action par cause
+    const causes = {};
+    g.r.forEach(e => (causes[e.que_faire] = causes[e.que_faire] || []).push(e));
+    html.push(`<div class="carte erreur-groupe"><div class="flex"><h3>${esc(g.nom)}</h3><span class="espace"></span><span class="mini discret">${S.pluriel(g.total, "envoi en échec", "envois en échec")}</span><button class="bouton petit" data-reessayer="${esc(g.p)}">Tout réessayer</button></div>
+      ${Object.entries(causes).map(([qf, l]) => `<div class="erreur-cause"><p class="que-faire">${esc(qf)}</p><div class="lignes">${l.slice(0, 12).map(e => `<${e.film ? `a href="#/titre/${e.film}"` : "div"} class="ligne"><div class="corps"><b>${esc(e.titre)}</b><span>${esc(e.erreur)}${e.n > 1 ? `, ${e.n} essais` : ""}${e.t ? `, ${esc(quand(e.t))}` : ""}</span></div></${e.film ? "a" : "div"}>`).join("")}${l.length > 12 ? `<p class="mini discret">et ${l.length - 12} autre(s)</p>` : ""}</div></div>`).join("")}</div>`);
+  }
+  if (d.tests.length) html.push(`<div class="carte"><h3>Tests automatiques (chaque semaine)</h3><div class="lignes">${d.tests.slice(0, 6).map(t => `<div class="ligne"><div class="corps"><b>${esc(quand(t.t))}</b><span>${t.erreurs ? S.pluriel(t.erreurs, "problème") : "aucun problème"}${t.ext ? "" : ", extension muette"}</span></div></div>`).join("")}</div></div>`);
+  if (d.recents.length) html.push(`<div class="carte"><h3>Derniers échecs</h3><div class="lignes">${d.recents.slice(0, 15).map(e => `<${e.film ? `a href="#/titre/${e.film}"` : "div"} class="ligne"><div class="corps"><b>${esc(e.titre || e.cle)}</b><span>${esc((NOMS[e.p] || e.p) + " : " + (e.erreur || "échec"))}</span><span class="que-faire">${esc(e.que_faire)}</span></div><time>${esc(quand(e.t))}</time></${e.film ? "a" : "div"}>`).join("")}</div></div>`);
+  $("[data-l]", vue).innerHTML = html.join("");
+  S.$$("[data-reessayer]", vue).forEach(b => b.onclick = async () => { await S.post("/api/plateformes/reessayer", { plateforme: b.dataset.reessayer }); S.toast("Nouvel essai lancé"); P.erreurs(vue); });
+};
 })();
 
 // ------------------------------------------------------------------ tester la synchro
@@ -878,29 +962,41 @@ function rubriqueTest(z) {
   suivre();
 }
 
-// ------------------------------------------------------------------ tes cinémas (séances sur les fiches, rappels de dernière semaine)
+// ------------------------------------------------------------------ tes cinémas habituels (prix, séances) et tes compagnons habituels
 function rubriqueCinemas(z) {
   const S = window.Silencio, $ = (q, r = document) => r.querySelector(q);
   const esc = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const DEFAUT = [{ nom: "Pathé Valenciennes", code: "P0617" }, { nom: "L'Arsenal", code: "", recherche: "Arsenal Valenciennes" }];
-  const liste = () => (S.reglage("cinemas", null) || DEFAUT).map(c => ({ ...c }));
-  const enregistrer = l => S.agir("profil", { champs: { reglages: { cinemas: l } } }, { toast: false, sansAnnuler: true });
+  const liste = () => S.mesCinemas().map(c => ({ ...c }));
+  const groupes = () => S.mesCompagnons().map(g => ({ ...g, personnes: [...g.personnes] }));
+  const enregistrer = champs => S.agir("profil", { champs: { reglages: champs } }, { toast: false, sansAnnuler: true });
+  const euros = v => v == null || v === "" ? "" : String(v).replace(".", ",");
+  const lireEuros = v => { const x = parseFloat(String(v).replace(",", ".")); return isNaN(x) ? null : x; };
   const peindre = () => {
-    const l = liste();
-    z.innerHTML = `<h3>Tes cinémas</h3><p class="petit muet">Leurs séances s'affichent sur la fiche des films à l'affiche, et Silencio te prévient quand un film de ta watchlist vit sa dernière semaine dans l'un d'eux.</p>
-      <div class="lignes">${l.map((c, i) => `<div class="ligne"><div class="corps"><b>${esc(c.nom)}</b><span>${c.code ? `Allociné ${esc(c.code)}` : "retrouvé automatiquement sur Allociné"}</span></div><button class="lien" data-retirer="${i}">Retirer</button></div>`).join("")}</div>
-      <label class="etiquette">Ajouter un cinéma : son nom, ou l'adresse de sa page Allociné</label>
-      <div class="flex"><input class="champ" data-q placeholder="ex. Kinepolis Lomme, ou https://www.allocine.fr/seance/salle_gen_csalle=…"><button class="bouton" data-chercher>Ajouter</button></div><div data-res></div>`;
-    z.querySelectorAll("[data-retirer]").forEach(b => b.onclick = async () => { const l2 = liste(); l2.splice(+b.dataset.retirer, 1); await enregistrer(l2); peindre(); });
+    const l = liste(), g = groupes();
+    z.innerHTML = `<h3>Tes cinémas habituels</h3><p class="petit muet">Proposés en boutons quand tu ajoutes un film, avec leur prix par défaut. Leurs séances s'affichent aussi sur les fiches, et tu es prévenu de la dernière semaine d'un film de ta watchlist.</p>
+      <div class="hab-l">${l.map((c, i) => `<div class="hab"><b>${esc(c.nom)}</b>
+        <label>Prix <input class="champ" data-prix="${i}" inputmode="decimal" value="${euros(c.prix)}" placeholder="–"> €</label>
+        <label>IMAX <input class="champ" data-imax="${i}" inputmode="decimal" value="${euros(c.prix_imax)}" placeholder="–"> €</label>
+        <button class="lien" data-retirer="${i}">Retirer</button></div>`).join("")}</div>
+      <label class="etiquette">Ajouter un cinéma habituel : son nom, ou l'adresse de sa page Allociné (pour ses séances)</label>
+      <div class="flex"><input class="champ" data-q placeholder="ex. Kinepolis Lomme"><button class="bouton" data-chercher>Ajouter</button></div><div data-res></div>
+      <h3 style="margin-top:22px">Tes compagnons habituels</h3><p class="petit muet">Un bouton à l'ajout d'un film coche toutes les personnes du groupe.</p>
+      <div class="hab-l">${g.map((x, i) => `<div class="hab"><b>${esc(x.nom)}</b><input class="champ" data-pers="${i}" value="${esc(x.personnes.join(", "))}"><button class="lien" data-g-retirer="${i}">Retirer</button></div>`).join("")}</div>
+      <div class="flex" style="margin-top:8px"><input class="champ" data-g-nom placeholder="Nom du bouton (ex. Soirée Coco)"><input class="champ" data-g-pers placeholder="Personnes, séparées par des virgules"><button class="bouton" data-g-ajout>Ajouter</button></div>`;
+    z.querySelectorAll("[data-prix],[data-imax]").forEach(x => x.onchange = async () => { const l2 = liste(); const i = +(x.dataset.prix ?? x.dataset.imax); l2[i][x.dataset.prix != null ? "prix" : "prix_imax"] = lireEuros(x.value); await enregistrer({ cinemas: l2 }); S.toast("Prix enregistré"); });
+    z.querySelectorAll("[data-retirer]").forEach(b => b.onclick = async () => { const l2 = liste(); l2.splice(+b.dataset.retirer, 1); await enregistrer({ cinemas: l2 }); peindre(); });
+    z.querySelectorAll("[data-pers]").forEach(x => x.onchange = async () => { const g2 = groupes(); g2[+x.dataset.pers].personnes = x.value.split(",").map(s => s.trim()).filter(Boolean); await enregistrer({ compagnons: g2 }); S.toast("Groupe enregistré"); });
+    z.querySelectorAll("[data-g-retirer]").forEach(b => b.onclick = async () => { const g2 = groupes(); g2.splice(+b.dataset.gRetirer, 1); await enregistrer({ compagnons: g2 }); peindre(); });
+    $("[data-g-ajout]", z).onclick = async () => { const nom = $("[data-g-nom]", z).value.trim(), pers = $("[data-g-pers]", z).value.split(",").map(s => s.trim()).filter(Boolean); if (!nom) return; await enregistrer({ compagnons: [...groupes(), { nom, personnes: pers.length ? pers : [nom] }] }); peindre(); };
     $("[data-chercher]", z).onclick = async () => {
       const q = $("[data-q]", z).value.trim(); if (!q) return;
       const code = (q.match(/(?:csalle=|theater-)([A-Z]\d{4})/) || q.match(/^([A-Z]\d{4})$/) || [])[1];
-      if (code) { await enregistrer([...liste(), { nom: q.length > 6 ? "Cinéma " + code : q, code }]); return peindre(); }
+      if (code) { await enregistrer({ cinemas: [...liste(), { nom: "Cinéma " + code, code, prix: null }] }); return peindre(); }
       const res = $("[data-res]", z); res.innerHTML = S.chargement();
       let r; try { r = await S.api(`/api/cinemas/chercher?q=${encodeURIComponent(q)}`); } catch { r = { r: [] }; }
-      res.innerHTML = r.r.length ? `<div class="lignes">${r.r.map((c, i) => `<button class="ligne" data-pris="${i}"><div class="corps"><b>${esc(c.nom)}</b><span>${esc(c.ville || c.code)}</span></div></button>`).join("")}</div>`
-        : `<p class="mini discret">Rien trouvé. Sur allocine.fr, ouvre la page du cinéma et colle son adresse ici.</p>`;
-      res.querySelectorAll("[data-pris]").forEach(b => b.onclick = async () => { const c = r.r[+b.dataset.pris]; await enregistrer([...liste(), { nom: c.nom, code: c.code }]); peindre(); });
+      res.innerHTML = `<div class="lignes">${r.r.map((c, i) => `<button class="ligne" data-pris="${i}"><div class="corps"><b>${esc(c.nom)}</b><span>${esc(c.ville || c.code)}</span></div></button>`).join("")}<button class="ligne" data-sans><div class="corps"><b>${esc(q)}</b><span>sans les séances (nom seulement)</span></div></button></div>`;
+      res.querySelectorAll("[data-pris]").forEach(b => b.onclick = async () => { const c = r.r[+b.dataset.pris]; await enregistrer({ cinemas: [...liste(), { nom: c.nom, code: c.code, prix: null }] }); peindre(); });
+      $("[data-sans]", res).onclick = async () => { await enregistrer({ cinemas: [...liste(), { nom: q, code: "", seances: false, prix: null }] }); peindre(); };
     };
   };
   peindre();

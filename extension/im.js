@@ -11,8 +11,8 @@
   let vitesse = 1;                         // 1 en vrai ; les tests accélèrent
   const pause = ms => new Promise(r => setTimeout(r, ms * vitesse));
   const hasard = (a, b) => a + Math.random() * (b - a);
-  // entre deux actions : 20 à 45 s, et environ une fois sur huit une « respiration » d'une à deux minutes
-  const rythme = () => hasard(20000, 45000) + (Math.random() < 0.125 ? hasard(60000, 120000) : 0);
+  // entre deux actions : une à trois secondes (le temps que le site enregistre), sans autre contrainte
+  const rythme = () => hasard(1000, 3000);
   class Bloque extends Error {}
   let session = "";
   let parPage = false;                     // l'appel par l'extension a échoué mais celui de la page marche : on garde la page
@@ -73,7 +73,7 @@
   async function executer(ops, ctx, aBlanc) {
     session = ctx.session || "";
     vitesse = ctx.vitesse || (ctx.rapide ? 0.005 : 1);
-    if (!aBlanc) await pause(hasard(2000, 6000));
+    if (!aBlanc) await pause(hasard(500, 1500));
     const resultats = [];
     let bloque = "";
     for (let op of ops) {

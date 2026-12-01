@@ -388,9 +388,9 @@ with sync_playwright() as p:
     etat_ext = pe.evaluate("async () => await window.__msg({ type: 'etat' })")
     assert un["id"] not in [o["id"] for o in etat_ext["attente"]["imdb"]], "action envoyée d'un clic"
     api("/api/reglages", {"modes_ext": {"imdb": "auto"}})
-    for _ in range(4):
+    for i in range(4):                          # jusqu'à 40 actions par passage (v23 : plus de plafond arbitraire)
         bilan = pe.evaluate("async () => await window.__msg({ type: 'synchroniser' })")
-        assert 1 <= bilan["lb"].get("fait", 0) <= 12 and bilan["imdb"].get("fait", 0) <= 12, bilan
+        assert (i > 0 or bilan["lb"].get("fait", 0) >= 1) and bilan["lb"].get("fait", 0) <= 40 and bilan["imdb"].get("fait", 0) <= 40, bilan
     pl = api("/api/etat")["plateformes"]
     assert pl["lb"]["envoye"] >= 4 and pl["imdb"]["envoye"] >= 4 and pl["extension_vue"].get("lb"), pl["lb"]
     onglets = pe.evaluate("window.__onglets")
@@ -672,9 +672,31 @@ with sync_playwright() as p:
     pp.wait_for_selector("[data-sauvegardes] [data-rest]")
     # réglages : tes cinémas
     pp.goto(URL + "/#/reglages/affichage")
-    pp.wait_for_selector("[data-cinemas] .ligne")
+    pp.wait_for_selector("[data-cinemas] .hab")
     assert "Pathé Valenciennes" in pp.inner_text("[data-cinemas]")
     assert set(api("/api/etat")["profil"]["profil"]["reglages"]["plateformes"]) >= {8, 11, 119, 381, 337, 234}, "plateformes ajoutées au profil"
+    # v23 : listes par année filtrées (nombre et moyenne), étiquettes, erreurs en clair, stats du temps, récap en image
+    pp.goto(URL + "/#/listes/auto/an:2026")
+    pp.wait_for_selector("[data-resume] b")
+    avant = pp.inner_text("[data-resume]")
+    pp.click(".filtres-liste [data-fb=lieu]")
+    pp.wait_for_timeout(200)
+    assert "moyenne" in avant and pp.inner_text("[data-resume]") != avant, ("filtre « au cinéma » : nombre et moyenne recalculés", avant)
+    capture(pp, "40_pc_liste_annee")
+    pp.goto(URL + "/#/etiquette/lynch")
+    pp.wait_for_selector(".grille .vignette")
+    pp.goto(URL + "/#/erreurs")
+    pp.wait_for_selector(".carte")
+    capture(pp, "41_pc_erreurs")
+    pp.goto(URL + "/#/stats?o=temps")
+    pp.wait_for_selector("[data-bloc=comparer] table")
+    capture(pp, "42_pc_stats_temps", plein=True)
+    pp.goto(URL + "/#/wrapped/2026-11?image=1")
+    pp.wait_for_selector(".modale canvas")
+    pp.wait_for_timeout(800)
+    capture(pp, "43_pc_recap_image")
+    with urllib.request.urlopen(URL + "/api/export/complet.zip", timeout=30) as r:
+        assert r.read(2) == b"PK", "export complet : une archive ZIP"
     nav.close()
 
 serveur.terminate()

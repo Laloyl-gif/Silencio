@@ -153,7 +153,10 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   let coeurChoisi = false;
   const detail = Object.assign({}, t.detail || {});
   $("h2", modale).textContent = o.suite ? `Compléter, ${o.position}` : ex ? "Modifier" : "J'ai vu";
-  const mesCinemas = [...new Map(Object.values(S.vivants(S.moi.journal)).filter(j => j.ou?.type === "cinema" && j.ou.cinema).sort((a, b) => (b.date || "").localeCompare(a.date || "")).map(j => [j.ou.cinema, j.ou])).values()].slice(0, 6);
+  const habituels = S.mesCinemas();
+  const recents = [...new Map(Object.values(S.vivants(S.moi.journal)).filter(j => j.ou?.type === "cinema" && j.ou.cinema).sort((a, b) => (b.date || "").localeCompare(a.date || "")).map(j => [j.ou.cinema, j.ou])).values()]
+    .filter(c => !habituels.some(h => h.nom === c.cinema)).slice(0, 3);
+  const mesCinemas = [...habituels.map(h => ({ cinema: h.nom, habituel: h })), ...recents];
   const precisionInit = e.date.length === 4 ? "annee" : e.date.length === 7 ? "mois" : "jour";
   const moment = o.suite || o.sansDate ? "autre" : e.date === S.aujourdhui() ? "auj" : e.date === S.hier() ? "hier" : "autre";
   let cinema = e.ou?.type === "cinema" ? { nom: e.ou.cinema || "", salle: e.ou.salle || "" } : null;
@@ -166,17 +169,17 @@ function formulaire(modale, corps, cle, ex, o = {}) {
     <div class="aj-lignes">
       <div class="aj-ligne"><span>Date</span><div class="aj-choix" data-moment><button data-v="auj">Aujourd'hui</button><button data-v="hier">Hier</button><button data-v="autre">Autre</button></div></div>
       <div class="aj-ligne aj-sous-ligne cache" data-autre><span></span><div><div class="aj-choix" data-precision><button data-v="jour">Jour</button><button data-v="mois">Mois</button><button data-v="annee">Année</button></div><div data-saisie-date></div></div></div>
-      <div class="aj-ligne"><span>Version</span><div class="aj-choix" data-version><button data-v="VO">VO</button><button data-v="VF">VF</button></div></div>
+      <div class="aj-ligne"><span>Version</span><div class="aj-choix" data-version><button data-v="VO">VO</button><button data-v="VF">VF</button><button data-imax-puce class="${e.imax ? "actif" : ""}">IMAX</button></div></div>
       <div class="aj-ligne"><span>Au cinéma</span><label class="interrupteur"><input type="checkbox" data-cine ${cinema ? "checked" : ""}><span></span></label></div>
       <div class="bloc-cine ${cinema ? "" : "cache"}" data-bloc-cine>
         ${mesCinemas.length ? `<div class="aj-tags" data-mes-cines>${mesCinemas.map(c => `<button class="${cinema?.nom === c.cinema ? "actif" : ""}" data-cine-nom="${esc(c.cinema)}">${esc(c.cinema)}</button>`).join("")}</div>` : ""}
         <input class="aj-champ" data-cine-recherche placeholder="${mesCinemas.length ? "Un autre cinéma" : "Nom du cinéma"}" value="${cinema && !mesCinemas.some(c => c.cinema === cinema.nom) ? esc(cinema.nom) : ""}" autocomplete="off">
         <div class="res-recherche" data-cine-res></div>
         <label class="aj-ligne"><span>Salle</span><input class="aj-valeur" data-salle value="${esc(cinema?.salle || "")}" inputmode="numeric" placeholder="–"></label>
-        <div class="aj-ligne"><span>IMAX</span><label class="interrupteur"><input type="checkbox" data-imax ${e.imax ? "checked" : ""}><span></span></label></div>
         <label class="aj-ligne"><span>Prix payé <small class="discret">(supplément si abonné)</small></span><span class="aj-euros"><input class="aj-valeur" data-prix type="number" step="0.1" min="0" inputmode="decimal" value="${e.prix ?? ""}" placeholder="–"> €</span></label>
       </div>
-      ${Object.keys(S.amis).length ? `<div class="aj-ligne aj-avec"><span>Avec</span><div class="aj-tags">${Object.entries(S.amis).map(([id, a]) => `<button class="${(e.avec || []).includes(id) ? "actif" : ""}" data-ami="${esc(id)}">${esc((a.profil?.nom || id).split(" ")[0])}</button>`).join("")}</div></div>` : ""}
+      <div class="aj-ligne aj-avec"><span>Avec</span><div class="aj-tags">${Object.entries(S.amis).map(([id, a]) => `<button class="${(e.avec || []).includes(id) ? "actif" : ""}" data-ami="${esc(id)}">${esc((a.profil?.nom || id).split(" ")[0])}</button>`).join("")}${S.mesCompagnons().map((g, i) => `<button data-groupe="${i}">${esc(g.nom)}</button>`).join("")}</div></div>
+      <input class="aj-champ" data-avec-libre placeholder="Avec d'autres personnes, séparées par des virgules" value="${esc((e.avec || []).filter(x => !S.amis[x]).join(", "))}">
     </div>
     <div class="plus-details" data-plus>
       <button type="button" class="aj-plus">Critique et notes détaillées</button>
@@ -186,9 +189,9 @@ function formulaire(modale, corps, cle, ex, o = {}) {
           <div class="aj-ligne"><span>Critique privée</span><label class="interrupteur"><input type="checkbox" data-critique-privee ${e.critique_privee ? "checked" : ""}><span></span></label></div>
           <div class="aj-ligne"><span>Cacher ce visionnage à tes amis</span><label class="interrupteur"><input type="checkbox" data-prive ${e.prive ? "checked" : ""}><span></span></label></div>
         </div>
-        <input class="aj-champ" data-avec-libre placeholder="Avec d'autres personnes, séparées par des virgules" value="${esc((e.avec || []).filter(x => !S.amis[x]).join(", "))}">
         <p class="mini discret mini-notes-aide">Touche le nom d'un critère pour dire que tu ne le notes pas sur ce film.</p>
-        <div class="mini-notes">${S.CRITERES.map(([k, lib]) => `<button type="button" class="mn-lib ${detail[k] === 0 ? "exclu" : ""}" data-exclu="${k}" title="Noter / ne pas noter ce critère">${lib}</button><div class="points10 ${detail[k] === 0 ? "exclu" : ""}" data-detail="${k}">${Array.from({ length: 10 }, (_, i) => `<button type="button" class="${(detail[k] || 0) >= i + 1 ? "ok" : ""}" data-v="${i + 1}">${i + 1}</button>`).join("")}</div>`).join("")}</div>
+        <div class="mini-notes" data-mini-notes></div>
+        <div class="crit-ajout"><button type="button" class="lien" data-crit-ajout>+ Ajouter un critère</button><div data-crit-choix class="cache"></div></div>
       </div>
     </div>`;
   const pied = el(o.suite
@@ -228,9 +231,16 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   majVersion();
   // cinéma : tes cinémas d'abord, puis la recherche (OpenStreetMap)
   const blocCine = $("[data-bloc-cine]", corps);
-  $("[data-cine]", corps).onchange = ev => { blocCine.classList.toggle("cache", !ev.target.checked); cinema = ev.target.checked ? (cinema || { nom: mesCinemas[0]?.cinema || "", salle: "" }) : null; peindreCines(); };
+  $("[data-cine]", corps).onchange = ev => { blocCine.classList.toggle("cache", !ev.target.checked); cinema = ev.target.checked ? (cinema || { nom: mesCinemas[0]?.cinema || "", salle: "" }) : null; peindreCines(); majPrix && majPrix(); };
   const peindreCines = () => $$("[data-cine-nom]", corps).forEach(b => b.classList.toggle("actif", cinema?.nom === b.dataset.cineNom));
-  $$("[data-cine-nom]", corps).forEach(b => b.onclick = ev => { ev.preventDefault(); cinema = { nom: b.dataset.cineNom, salle: $("[data-salle]", corps).value }; $("[data-cine-recherche]", corps).value = ""; peindreCines(); });
+  // prix par défaut du cinéma habituel (prix IMAX si IMAX est coché), sauf si tu as tapé un autre prix
+  let imax = !!e.imax, prixAuto = e.prix == null;
+  const prixDe = nom => { const h = habituels.find(x => x.nom === nom); if (!h) return null; return imax && h.prix_imax != null ? h.prix_imax : h.prix ?? null; };
+  const majPrix = () => { if (!prixAuto || !cinema) return; const p = prixDe(cinema.nom); if (p != null) $("[data-prix]", corps).value = p; };
+  $("[data-prix]", corps).oninput = () => { prixAuto = $("[data-prix]", corps).value === ""; };
+  $("[data-imax-puce]", corps).onclick = ev => { ev.preventDefault(); imax = !imax; ev.currentTarget.classList.toggle("actif", imax);
+    if (imax && !$("[data-cine]", corps).checked) { $("[data-cine]", corps).checked = true; $("[data-cine]", corps).onchange({ target: $("[data-cine]", corps) }); } majPrix(); };
+  $$("[data-cine-nom]", corps).forEach(b => b.onclick = ev => { ev.preventDefault(); cinema = { nom: b.dataset.cineNom, salle: $("[data-salle]", corps).value }; $("[data-cine-recherche]", corps).value = ""; peindreCines(); majPrix(); });
   const rech = $("[data-cine-recherche]", corps), resC = $("[data-cine-res]", corps);
   rech.oninput = S.debounce(async () => {
     const q = rech.value.trim(); cinema = { nom: q, salle: $("[data-salle]", corps).value }; peindreCines();
@@ -243,16 +253,44 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   }, 350);
   if (cinema && mesCinemas.some(c => c.cinema === cinema.nom)) peindreCines();
   $$("[data-ami]", corps).forEach(b => b.onclick = () => b.classList.toggle("actif"));
+  // compagnons habituels : un bouton ajoute (ou retire) toutes ses personnes
+  const champAvec = $("[data-avec-libre]", corps);
+  const noms = () => champAvec.value.split(",").map(x => x.trim()).filter(Boolean);
+  const majGroupes = () => $$("[data-groupe]", corps).forEach(b => { const g = S.mesCompagnons()[+b.dataset.groupe]; b.classList.toggle("actif", g.personnes.every(p => noms().includes(p) || $$("[data-ami].actif", corps).some(a => (S.amis[a.dataset.ami]?.profil?.nom || "").split(" ")[0] === p))); });
+  $$("[data-groupe]", corps).forEach(b => b.onclick = ev => {
+    ev.preventDefault(); const g = S.mesCompagnons()[+b.dataset.groupe];
+    let l = noms(); const actif = b.classList.contains("actif");
+    for (const p of g.personnes) {
+      const ami = Object.entries(S.amis).find(([, a]) => (a.profil?.nom || "").split(" ")[0].toLowerCase() === p.toLowerCase());
+      if (ami) { const bb = $(`[data-ami="${CSS.escape(ami[0])}"]`, corps); if (bb) bb.classList.toggle("actif", !actif); continue; }
+      l = actif ? l.filter(x => x !== p) : (l.includes(p) ? l : [...l, p]);
+    }
+    champAvec.value = l.join(", "); majGroupes();
+  });
+  champAvec.oninput = majGroupes; majGroupes();
   const plus = $("[data-plus]", corps);
   $("button", plus).onclick = () => { plus.classList.toggle("ouvert"); $("[data-details]", plus).classList.toggle("cache"); };
   if (ex && (ex.critique || ex.prive)) $("button", plus).click();
-  const peindreCritere = k => {
-    const g = $(`[data-detail="${k}"]`, corps);
-    $$("button", g).forEach(x => x.classList.toggle("ok", !!detail[k] && +x.dataset.v <= detail[k]));
-    g.classList.toggle("exclu", detail[k] === 0); $(`[data-exclu="${k}"]`, corps).classList.toggle("exclu", detail[k] === 0);
+  // critères proposés selon le genre du film, plus ceux que tu ajoutes ; toucher un nom = « pas noté sur ce film »
+  const crit = S.criteresDe(m, detail);
+  const peindreCriteres = () => {
+    $("[data-mini-notes]", corps).innerHTML = crit.actifs.map(k => `<button type="button" class="mn-lib ${detail[k] === 0 ? "exclu" : ""}" data-exclu="${esc(k)}" title="Noter / ne pas noter ce critère">${esc(S.libCritere(k))}</button><div class="points10 ${detail[k] === 0 ? "exclu" : ""}" data-detail="${esc(k)}">${Array.from({ length: 10 }, (_, i) => `<button type="button" class="${(detail[k] || 0) >= i + 1 ? "ok" : ""}" data-v="${i + 1}">${i + 1}</button>`).join("")}</div>`).join("");
+    $$("[data-detail]", corps).forEach(g => $$("button", g).forEach(b => b.onclick = () => { const k = g.dataset.detail; const v = +b.dataset.v; detail[k] = detail[k] === v ? null : v; peindreCritere(k); }));
+    $$("[data-exclu]", corps).forEach(b => b.onclick = () => { const k = b.dataset.exclu; detail[k] = detail[k] === 0 ? null : 0; peindreCritere(k); });
   };
-  $$("[data-detail]", corps).forEach(g => $$("button", g).forEach(b => b.onclick = () => { const k = g.dataset.detail; const v = +b.dataset.v; detail[k] = detail[k] === v ? null : v; peindreCritere(k); }));
-  $$("[data-exclu]", corps).forEach(b => b.onclick = () => { const k = b.dataset.exclu; detail[k] = detail[k] === 0 ? null : 0; peindreCritere(k); });
+  $("[data-crit-ajout]", corps).onclick = () => {
+    const z = $("[data-crit-choix]", corps); z.classList.toggle("cache");
+    const dispo = [...crit.suggeres, ...S.CRITERES_TOUS.map(x => x[0]).filter(k => !crit.actifs.includes(k) && !crit.suggeres.includes(k))];
+    z.innerHTML = `<div class="aj-tags">${dispo.map(k => `<button type="button" data-crit="${k}" class="${crit.suggeres.includes(k) ? "suggere" : ""}">${esc(S.libCritere(k))}</button>`).join("")}<button type="button" data-crit-perso>Autre…</button></div>`;
+    $$("[data-crit]", z).forEach(b => b.onclick = () => { crit.actifs.push(b.dataset.crit); z.classList.add("cache"); peindreCriteres(); });
+    $("[data-crit-perso]", z).onclick = () => { const nom = (prompt("Nom du critère (ex. « Scène finale »)") || "").trim().slice(0, 40); if (!nom) return; crit.actifs.push("perso:" + nom); z.classList.add("cache"); peindreCriteres(); };
+  };
+  const peindreCritere = k => {
+    const g = $(`[data-detail="${CSS.escape(k)}"]`, corps);
+    $$("button", g).forEach(x => x.classList.toggle("ok", !!detail[k] && +x.dataset.v <= detail[k]));
+    g.classList.toggle("exclu", detail[k] === 0); $(`[data-exclu="${CSS.escape(k)}"]`, corps).classList.toggle("exclu", detail[k] === 0);
+  };
+  peindreCriteres();
   const valider = async () => {
     const ou = cinema && cinema.nom !== undefined && $("[data-cine]", corps).checked ? { type: "cinema", cinema: cinema.nom, salle: $("[data-salle]", corps).value.trim() } : (ex?.ou && ex.ou.type !== "cinema" ? ex.ou : null);
     const avec = [...$$("[data-ami].actif", corps).map(b => b.dataset.ami), ...$("[data-avec-libre]", corps).value.split(",").map(s => s.trim()).filter(Boolean)];
@@ -263,7 +301,7 @@ function formulaire(modale, corps, cle, ex, o = {}) {
       const oui = await S.demander("Critique publique", "Cette critique sera visible par tes amis et publiée sur Letterboxd et IMDb. Tu confirmes ?", "Publier", "La garder privée");
       if (!oui) { $("[data-critique-privee]", corps).checked = true; return; }
     }
-    const entree = { id: ex?.id, cle, date: (mo === "autre" ? date : mo === "hier" ? S.hier() : S.aujourdhui()), note: e.note, coeur: e.coeur, coeur_choisi: coeurChoisi, revision: rev, critique: $("[data-critique]", corps).value.trim(), critique_privee: $("[data-critique-privee]", corps).checked, prive: $("[data-prive]", corps).checked, ou, prix, avec, version, imax: ou?.type === "cinema" && $("[data-imax]", corps).checked };
+    const entree = { id: ex?.id, cle, date: (mo === "autre" ? date : mo === "hier" ? S.hier() : S.aujourdhui()), note: e.note, coeur: e.coeur, coeur_choisi: coeurChoisi, revision: rev, critique: $("[data-critique]", corps).value.trim(), critique_privee: $("[data-critique-privee]", corps).checked, prive: $("[data-prive]", corps).checked, ou, prix, avec, version, imax: ou?.type === "cinema" && imax };
     if (o.suite) entree.approx = false;
     $("[data-ok]", pied).disabled = true;
     try {
