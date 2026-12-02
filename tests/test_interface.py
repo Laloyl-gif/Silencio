@@ -460,16 +460,21 @@ with sync_playwright() as p:
     pg.goto(URL + "/#/watchlist")
     pg.reload()
     pg.wait_for_selector(".carte-wl")
-    pg.locator("[data-prio]").nth(1).click()
-    pg.wait_for_timeout(500)
-    assert any(v.get("prio") for v in api("/api/etat")["profil"]["watchlist"].values()), "priorité"
     pg.wait_for_selector(".carte-wl.depart", timeout=15000)              # v25 : « Premier Contact » quitte Netflix
     assert "Quitte Netflix" in pg.inner_text(".carte-wl.depart"), "départ du streaming signalé"
-    pg.locator("[data-raison]").first.click()
-    pg.fill(".modale [data-saisie]", "conseillé par Lily")
-    pg.click(".modale [data-oui]")
-    pg.wait_for_timeout(500)
-    assert any(v.get("note") == "conseillé par Lily" for v in api("/api/etat")["profil"]["watchlist"].values()), "raison enregistrée"
+    # v26 : une seule fenêtre pour l'humeur, la priorité, « conseillé par » et la raison
+    pg.locator("[data-modifier]").first.click()
+    pg.wait_for_selector(".modale .fwl")
+    pg.click(".modale [data-h='Chill']")
+    pg.click(".modale [data-prio] button[data-v='1']")
+    pg.locator(".modale [data-g]").first.click()
+    pg.fill(".modale [data-raison]", "pour un dimanche")
+    pg.click(".modale [data-ok]")
+    pg.wait_for_timeout(600)
+    wl = api("/api/etat")["profil"]["watchlist"]
+    assert any(v.get("humeurs") == ["Chill"] and v.get("prio") == 1 and v.get("conseil") and v.get("note") == "pour un dimanche" for v in wl.values()), wl
+    pg.wait_for_selector(".wl-bloc h2")
+    assert pg.locator(".wl-bloc h2").first.inner_text().startswith("Chill"), "watchlist rangée par humeur"
     capture(pg, "14_tel_watchlist")
     pg.click("[data-dispo]")
     pg.wait_for_timeout(800)
@@ -656,13 +661,34 @@ with sync_playwright() as p:
     assert "Lynch a écrit" in pp.inner_text("[data-anecdotes]")
     assert pp.locator("[data-similaires]").count() == 0, "films similaires retirés de la fiche"
     # notes détaillées : moyenne à côté de ta note, et modification d'un coup
-    pp.click("[data-detail-modifier]")
+    pp.click(".ff-crit-c")
     pp.wait_for_selector(".modale .points10")
     pp.locator(".modale .points10").first.locator("button").nth(5).click()
     pp.click(".modale [data-ok]")
     pp.wait_for_timeout(600)
     det = api("/api/etat")["profil"]["titres"]["m:1018"]["detail"]
     assert 6 in det.values(), ("notes détaillées modifiées depuis la fiche", det)
+    # v26 : « Modifier » à côté de Vu et Coup de cœur ouvre tout (note, séance, notes détaillées…)
+    pp.click("[data-modifier-tout]")
+    pp.wait_for_selector(".modale [data-mini-notes]", state="attached")
+    pp.keyboard.press("Escape")
+    pp.wait_for_timeout(300)
+    if pp.locator(".modale").count():
+        pp.locator(".modale .fermer, .modale [data-fermer]").first.click()
+    # cohérence des notes (écart d'au moins 0,5 avec la moyenne détaillée)
+    api("/api/action", {"type": "titre", "cle": "m:1018", "champs": {"detail": {"scenario": 6, "jeu": 6, "image": 7}}})
+    pp.goto(URL + "/#/reglages/coherence")
+    pp.reload()
+    pp.wait_for_selector("[data-coherence] [data-appliquer='m:1018']")
+    capture(pp, "48_pc_coherence")
+    pp.click("[data-coherence] [data-appliquer='m:1018']")
+    pp.wait_for_timeout(600)
+    assert api("/api/etat")["profil"]["titres"]["m:1018"]["note"] == 6.5, "note ajustée vers la moyenne détaillée"
+    # récap du mercredi : une seule notification avec les nouveautés de la semaine
+    rec = api("/api/recap-mercredi")
+    assert rec.get("texte") and "Le Film Nouveau" in rec["texte"], rec
+    pp.goto(URL + "/#/titre/m:1018")
+    pp.wait_for_selector("[data-anecdotes]:not([hidden])")
     pp.wait_for_selector("[data-detail-moy] b")
     pp.wait_for_timeout(800)
     capture(pp, "38_pc_fiche_enrichie", plein=True)

@@ -137,6 +137,36 @@ class App:
         self.stock.sauver_appareil()
         return len(r)
 
+    def corriger_v26(self):
+        """Une fois : les compagnons écrits avec ou sans accent ou majuscule (Etienne/Étienne, frère/Frère) ne font
+        plus qu'un. Le nom de tes compagnons récurrents l'emporte, sinon la graphie la plus fréquente."""
+        app, doc = self.stock.appareil, self.stock.doc
+        if not doc or app.get("corrige_26"):
+            return 0
+        regl = (doc.get("profil") or {}).get("reglages") or {}
+        recurrents = regl.get("personnes") or ["Lily", "Etienne", "Frère", "Coco", "Guillaume", "Matthieu", "Antoine"]
+        journal = _vivants(doc.get("journal"))
+        compte = {}
+        for e in journal.values():
+            for a in e.get("avec") or []:
+                compte[a] = compte.get(a, 0) + 1
+        canon = {}
+        for n in sorted(compte, key=lambda x: -compte[x]):
+            canon.setdefault(corrections.normal(n), n)
+        for n in recurrents:
+            canon[corrections.normal(n)] = n
+        r = {}
+        for jid, e in journal.items():
+            avec = e.get("avec") or []
+            nv = list(dict.fromkeys(canon.get(corrections.normal(a), a) for a in avec))
+            if nv != avec:
+                r[jid] = {"avec": nv}
+        if r:
+            self.stock.action("corriger_journal", {"entrees": r})
+        app["corrige_26"] = time.time()
+        self.stock.sauver_appareil()
+        return len(r)
+
     def alerter_cinemas(self):
         """Films de ta watchlist dans leur dernière semaine au cinéma : une notification par film et par cinéma."""
         doc = self.stock.doc
@@ -276,6 +306,43 @@ class App:
         r.sort(key=lambda x: (not x["wl"], x["vu"], -x["pop"]))
         return {"r": r}
 
+    def recap_mercredi(self, forcer=False):
+        """Le mercredi (jour des sorties) : une seule notification avec les nouveautés de la semaine dans tes cinémas
+        proches, ta watchlist en tête, et les avant-premières à venir. Remplace les alertes séance par séance."""
+        auj = datetime.date.today()
+        if not forcer and auj.weekday() != 2:
+            return None
+        semaine = auj.strftime("%G-%V")
+        app = self.stock.appareil
+        if not forcer and app.get("recap_mercredi") == semaine:
+            return None
+        doc = self.stock.doc or {}
+        wl, titres = set(_vivants(doc.get("watchlist"))), doc.get("titres") or {}
+        debut, fin = (auj - datetime.timedelta(days=1)).isoformat(), (auj + datetime.timedelta(days=6)).isoformat()
+        nouveaux, aps = [], []
+        for f in self.seances.a_laffiche():
+            t = self._tmdb_de_seance(f)
+            c = f"m:{t['id']}" if t else ""
+            nom = (t or {}).get("title") or f["titre"]
+            if c and titres.get(c, {}).get("vu"):
+                continue
+            if f.get("sortie") and debut <= f["sortie"] <= fin:
+                nouveaux.append((c in wl, nom, c, (t or {}).get("poster_path")))
+            elif f.get("ap"):
+                aps.append(nom)
+        app["recap_mercredi"] = semaine
+        self.stock.sauver_appareil()
+        if not nouveaux and not aps:
+            return None
+        nouveaux.sort(key=lambda x: not x[0])
+        noms = [("★ " if w else "") + n for w, n, _, _ in nouveaux]
+        texte = (f"{len(nouveaux)} nouveauté{'s' if len(nouveaux) > 1 else ''} : " + ", ".join(noms[:5]) + (f" et {len(noms) - 5} autres" if len(noms) > 5 else "")) if nouveaux else ""
+        if aps:
+            texte += ("\n" if texte else "") + "Avant-premières : " + ", ".join(dict.fromkeys(aps[:4]))
+        prem = nouveaux[0] if nouveaux else None
+        self.notifs.ajouter(f"mercredi:{semaine}", "cinema", "Cette semaine au cinéma", texte, "#/", prem[3] if prem else None)
+        return texte
+
     def alerter_avant_premieres(self):
         """Une notification pour chaque avant-première à venir dans tes cinémas (une fois par séance)."""
         try:
@@ -371,13 +438,14 @@ class App:
                 self.preferences_v21()
                 self.corriger_v23()
                 self.corriger_v24()
+                self.corriger_v26()
                 self.notifs.dedoublonner_cinema()
                 if tour % 20 == 0:
                     sauvegarde.faire(self.stock)
                 if time.time() - self._verif_cine > 6 * 3600:
                     self._verif_cine = time.time()
-                    threading.Thread(target=self.alerter_cinemas, daemon=True).start()
-                    threading.Thread(target=self.alerter_avant_premieres, daemon=True).start()
+                    # v26 : une seule notification cinéma par semaine, le mercredi (plus d'alertes séance par séance)
+                    threading.Thread(target=self.recap_mercredi, daemon=True).start()
                     threading.Thread(target=self.departs_streaming, kwargs={"notifier": True}, daemon=True).start()
                 self.recap_du_mois()
                 self.test_hebdo()
@@ -1707,6 +1775,8 @@ def fabriquer_handler(app):
                 return self._envoyer(200, {"r": app.seances.chercher(q.get("q", ""))})
             if r == "cesoir":
                 return self._envoyer(200, app.ce_soir())
+            if r == "recap-mercredi":
+                return self._envoyer(200, {"texte": app.recap_mercredi(forcer=True)})
             if r == "aucinema":
                 return self._envoyer(200, app.au_cinema())
             if r == "semaine":

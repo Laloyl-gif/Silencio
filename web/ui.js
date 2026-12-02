@@ -86,8 +86,9 @@ S.anneau = (valeur, onChange, o = {}) => {
   const rangee = S.rangee(v, nv => { w.dataset.touche = 1; v = nv; peindre(); onChange && onChange(nv); }, { delai: 450 });
   rangee.addEventListener("click", () => { w.classList.add("ouvert"); v = rangee.valeur(); peindre(); $(".anneau", w).classList.remove("pop"); void w.offsetWidth; $(".anneau", w).classList.add("pop"); });
   $(".zone-rangee", w).append(rangee);
-  $(".anneau", w).onclick = () => w.classList.toggle("ouvert");
+  $(".anneau", w).onclick = () => { if (!w.classList.contains("toujours")) w.classList.toggle("ouvert"); };
   w.fixer = x => { v = x; rangee.fixer(x); peindre(); };
+  if (o.ouvert) w.classList.add("ouvert", "toujours");                 // la rangée de notes visible d'emblée
   peindre(false); requestAnimationFrame(() => requestAnimationFrame(() => peindre()));
   return w;
 };
@@ -183,8 +184,8 @@ function formulaire(modale, corps, cle, ex, o = {}) {
         <label class="aj-ligne"><span>Salle</span><input class="aj-valeur" data-salle value="${esc(cinema?.salle || "")}" inputmode="numeric" placeholder="–"></label>
         <label class="aj-ligne"><span>Prix payé <small class="discret">(supplément si abonné)</small></span><span class="aj-euros"><input class="aj-valeur" data-prix type="number" step="0.1" min="0" inputmode="decimal" value="${e.prix ?? ""}" placeholder="–"> €</span></label>
       </div>
-      <div class="aj-ligne aj-avec"><span>Avec</span><div class="aj-tags">${Object.entries(S.amis).map(([id, a]) => `<button class="${(e.avec || []).includes(id) ? "actif" : ""}" data-ami="${esc(id)}">${esc((a.profil?.nom || id).split(" ")[0])}</button>`).join("")}${persos.map(p => `<button class="${(e.avec || []).includes(p) ? "actif" : ""}" data-perso="${esc(p)}">${esc(p)}</button>`).join("")}${S.mesCompagnons().map((g, i) => `<button class="groupe" data-groupe="${i}">${esc(g.nom)}</button>`).join("")}</div></div>
-      <input class="aj-champ" data-avec-libre placeholder="Quelqu'un d'autre ? Son nom (virgules entre plusieurs)" value="${esc((e.avec || []).filter(x => !S.amis[x] && !persos.includes(x)).join(", "))}">
+      <div class="aj-ligne aj-avec"><span>Avec</span><div class="aj-tags">${Object.entries(S.amis).map(([id, a]) => `<button class="${(e.avec || []).includes(id) ? "actif" : ""}" data-ami="${esc(id)}">${esc((a.profil?.nom || id).split(" ")[0])}</button>`).join("")}${persos.map(p => `<button class="${(e.avec || []).some(x => S.normNom(x) === S.normNom(p)) ? "actif" : ""}" data-perso="${esc(p)}">${esc(p)}</button>`).join("")}${S.mesCompagnons().map((g, i) => `<button class="groupe" data-groupe="${i}">${esc(g.nom)}</button>`).join("")}</div></div>
+      <input class="aj-champ" data-avec-libre placeholder="Quelqu'un d'autre ? Son nom (virgules entre plusieurs)" value="${esc((e.avec || []).filter(x => !S.amis[x] && !persos.some(p => S.normNom(p) === S.normNom(x))).join(", "))}">
     </div>
     <div class="plus-details" data-plus>
       <button type="button" class="aj-plus">Critique et notes détaillées</button>
@@ -263,7 +264,7 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   // qui était là : amis Silencio, compagnons récurrents (puces), et les autres (champ libre)
   const libres = () => champAvec.value.split(",").map(x => x.trim()).filter(Boolean);
   const noms = () => [...$$("[data-perso].actif", corps).map(b => b.dataset.perso), ...libres()];
-  const present = p => noms().some(x => x.toLowerCase() === p.toLowerCase()) || $$("[data-ami].actif", corps).some(a => (S.amis[a.dataset.ami]?.profil?.nom || "").split(" ")[0].toLowerCase() === p.toLowerCase());
+  const present = p => noms().some(x => S.normNom(x) === S.normNom(p)) || $$("[data-ami].actif", corps).some(a => (S.amis[a.dataset.ami]?.profil?.nom || "").split(" ")[0].toLowerCase() === p.toLowerCase());
   const majGroupes = () => $$("[data-groupe]", corps).forEach(b => { const g = S.mesCompagnons()[+b.dataset.groupe]; b.classList.toggle("actif", g.personnes.every(present)); });
   $$("[data-perso]", corps).forEach(b => b.onclick = ev => { ev.preventDefault(); b.classList.toggle("actif"); majGroupes(); });
   $$("[data-ami]", corps).forEach(b => b.addEventListener("click", () => setTimeout(majGroupes)));
@@ -305,7 +306,7 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   peindreCriteres();
   const valider = async () => {
     const ou = cinema && cinema.nom !== undefined && $("[data-cine]", corps).checked ? { type: "cinema", cinema: cinema.nom, salle: $("[data-salle]", corps).value.trim() } : (ex?.ou && ex.ou.type !== "cinema" ? ex.ou : null);
-    const avec = [...new Set([...$$("[data-ami].actif", corps).map(b => b.dataset.ami), ...$$("[data-perso].actif", corps).map(b => b.dataset.perso), ...$("[data-avec-libre]", corps).value.split(",").map(s => s.trim()).filter(Boolean)])];
+    const avec = [...new Set([...$$("[data-ami].actif", corps).map(b => b.dataset.ami), ...$$("[data-perso].actif", corps).map(b => b.dataset.perso), ...$("[data-avec-libre]", corps).value.split(",").map(s => S.nomCanonique(s.trim())).filter(Boolean)])];
     const prix = ou?.type === "cinema" && $("[data-prix]", corps).value !== "" ? +$("[data-prix]", corps).value : null;
     const critique = $("[data-critique]", corps).value.trim(), privee = $("[data-critique-privee]", corps).checked;
     const dejaPublique = ex && ex.critique_privee === false && (ex.critique || "").trim() === critique;

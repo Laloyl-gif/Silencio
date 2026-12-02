@@ -338,7 +338,8 @@ class H(BaseHTTPRequestHandler):
             prog = lambda t, o, d, hs: {"movie": {"title": t, "originalTitle": o, "releases": [{"releaseDate": {"date": d}}]},
                                          "showtimes": {"original": [{"startsAt": f"{jour}T{h}:00"} for h in hs]}}
             return self.envoyer(200, {"results": [prog("Premier Contact", "Arrival", "2016-11-11", ["14:00", "20:30"]),
-                                                  prog("Parasite", "Gisaengchung", "2019-06-05", ["23:58"])], "pagination": {"page": 1, "totalPages": 1}})
+                                                  prog("Parasite", "Gisaengchung", "2019-06-05", ["23:58"]),
+                                                  prog("Le Film Nouveau", "The New Film", datetime.date.today().isoformat(), ["21:00"])], "pagination": {"page": 1, "totalPages": 1}})
         time.sleep(0.01)
         if p.startswith("/img/"):
             return self.envoyer(200, image("/" + p.split("/", 3)[3], p.split("/")[2]), "image/jpeg")

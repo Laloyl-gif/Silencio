@@ -237,7 +237,9 @@ class Seances:
                     if not st:
                         continue
                     k = normal(f["original"] or f["titre"]) + str(f.get("annee") or "")
-                    e = films.setdefault(k, {"titre": f["titre"], "original": f["original"], "annee": f.get("annee"), "cinemas": [], "nb": 0, "prochaine": None})
+                    e = films.setdefault(k, {"titre": f["titre"], "original": f["original"], "annee": f.get("annee"), "sortie": f.get("sortie", ""),
+                                             "cinemas": [], "nb": 0, "prochaine": None, "ap": False})
+                    e["ap"] = e["ap"] or any(x.get("ap") for x in st)
                     if c["nom"] not in e["cinemas"]:
                         e["cinemas"].append(c["nom"])
                     e["nb"] += len(st)

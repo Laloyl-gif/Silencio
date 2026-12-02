@@ -196,6 +196,18 @@ def dechiffrer(enveloppe, phrase, pid):
 
 
 # ---------------------------------------------------------------- le stock
+def _details_wl(d):
+    """Les détails facultatifs d'un titre de watchlist : raison, humeurs, priorité, conseillé par."""
+    r = {"note": str(d.get("note") or "")[:120]}
+    if isinstance(d.get("humeurs"), list):
+        r["humeurs"] = [str(h)[:30] for h in d["humeurs"] if str(h).strip()][:8]
+    if d.get("prio") is not None:
+        r["prio"] = _prio(d["prio"])
+    if d.get("conseil") is not None:
+        r["conseil"] = str(d.get("conseil") or "")[:60]
+    return r
+
+
 def _prio(v):
     """Priorité de watchlist : True (ancien format) = 1 ; sinon un entier de 0 à 3."""
     if v is True:
@@ -515,11 +527,19 @@ class Stock:
             ancien = self.doc["watchlist"].get(cle) or {}
             if ancien and not ancien.get("x"):
                 return ""
-            self._poser(trace, "watchlist", cle, {"ajout": time.strftime("%Y-%m-%d"), "note": d.get("note", "")})
+            self._poser(trace, "watchlist", cle, {"ajout": time.strftime("%Y-%m-%d"), **_details_wl(d)})
         else:
             self._supprimer(trace, "watchlist", cle)
         tmdb.append(("watchlist", cle, bool(d.get("val", True))))
         return "Watchlist"
+
+    def _a_watchlist_details(self, trace, tmdb, d):
+        """Humeurs, priorité, raison et « conseillé par » d'un titre de ta watchlist (tout d'un coup)."""
+        w = self.doc["watchlist"].get(d["cle"])
+        if not w or w.get("x"):
+            return ""
+        self._poser(trace, "watchlist", d["cle"], dict({k: v for k, v in w.items() if k != "maj"}, **_details_wl(d)))
+        return "Watchlist modifiée"
 
     def _a_watchlist_raison(self, trace, tmdb, d):
         """Pourquoi ce titre est dans ta watchlist (« conseillé par Lily », « vu la bande-annonce »…)."""

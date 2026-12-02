@@ -97,6 +97,12 @@ S.CINEMAS_DEFAUT = [{ nom: "Pathé Valenciennes", code: "P0617", prix: 0, prix_i
 // compagnons récurrents (une puce chacun à l'ajout d'un film) et groupes (un bouton coche tout le groupe)
 S.PERSONNES_DEFAUT = ["Lily", "Etienne", "Frère", "Coco", "Guillaume", "Matthieu", "Antoine"];
 S.COMPAGNONS_DEFAUT = [{ nom: "Soirée Coco", personnes: ["Coco", "Guillaume", "Matthieu"] }, { nom: "Soirée Antoine", personnes: ["Coco", "Guillaume", "Matthieu", "Antoine"] }];
+// un nom de compagnon sans tenir compte des accents ni des majuscules (Étienne = etienne)
+S.normNom = n => String(n || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
+S.nomCanonique = n => { const k = S.normNom(n); return S.mesPersonnes().find(p => S.normNom(p) === k) || n; };
+// humeurs de la watchlist : prêtes à l'emploi, et celles que tu crées
+S.HUMEURS_DEFAUT = ["Chill", "Grande soirée", "À voir au ciné", "À plusieurs", "Classique à rattraper"];
+S.mesHumeurs = () => S.reglage("humeurs", null) || S.HUMEURS_DEFAUT;
 S.mesPersonnes = () => S.reglage("personnes", null) || [...new Set([...S.PERSONNES_DEFAUT, ...S.mesCompagnons().flatMap(g => g.personnes)])];
 S.mesCinemas = () => S.reglage("cinemas", null) || S.CINEMAS_DEFAUT;
 S.mesCompagnons = () => (S.reglage("compagnons", null) || S.COMPAGNONS_DEFAUT).filter(g => (g.personnes || []).length > 1);
@@ -187,8 +193,11 @@ S.vignette = (cle, o = {}) => {
   const bas = [note != null ? `<em>${S.fmtNote(note)}</em>` : "", coeur && note != null ? S.ICONES.coeur : "", o.info ? esc(o.info) : ""].filter(Boolean).join(" ");
   const md = o.note !== undefined && o.note !== t.note ? null : S.moyenneDetail(t.detail);
   const fmt1 = v => String(Math.round(v * 10) / 10).replace(".", ",");
-  // dans les grilles (vues en affiches) : les infos par-dessus l'affiche, en bas sur un dégradé
-  const sur = `<div class="v-sur">${o.sous ? `<span class="v-chip">${esc(o.sous)}</span>` : ""}${coeur ? `<span class="v-coeur">${S.ICONES.coeur}</span>` : ""}
+  // dans les grilles (vues en affiches) : en haut l'année et la durée (ou une alerte), en bas les notes
+  const duree = m.ty === "t" ? (m.dep ? `${m.dep} min/ép.` : "") : (m.r ? S.duree(m.r) : "");
+  const meta = [m.a, duree].filter(Boolean).join(" · ");
+  const badge = o.badge || (String(o.sous || "").startsWith("n°") ? o.sous : "");
+  const sur = `<div class="v-sur"><div class="v-haut">${o.alerte ? `<span class="v-alerte">${esc(o.alerte)}</span>` : meta ? `<span class="v-meta">${esc(meta)}</span>` : "<span></span>"}${badge ? `<span class="v-badge">${esc(badge)}</span>` : coeur ? `<span class="v-coeur">${S.ICONES.coeur}</span>` : ""}</div>
     <div class="v-bas">${o.info ? `<span class="v-info">${esc(o.info)}</span>` : ""}<div class="v-ligne">${note != null ? `<b class="v-note">${S.fmtNote(note)}</b>` : ""}${md != null ? `<span class="v-det" title="Moyenne de tes notes détaillées">◆ ${fmt1(md)}</span>` : ""}
       <span class="v-pub">${m.ir ? `<i>IMDb</i> ${fmt1(m.ir)}` : ""}${m.lb ? `${m.ir ? "<br>" : ""}<i>LB</i> ${fmt1(m.lb)}` : ""}</span></div></div></div>`;
   return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}" title="${esc(S.nomTitre(m))}${m.a ? " (" + m.a + ")" : ""}"><div class="v-img">${S.affiche(m, { vu: o.vu })}${sur}</div>${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}</div>`}</a>`;

@@ -1773,3 +1773,36 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .wl-boutons { display: flex; gap: 4px; margin-top: 6px; }
 .wl-boutons .prio-bouton { flex: 1; min-width: 0; }
 .carte-wl.depart .affiche { box-shadow: 0 0 0 2px #e3b46b; }
+/* haut de l'affiche : année et durée (ou une alerte), badge à droite */
+.grille .v-haut { position: absolute; left: 0; right: 0; top: 0; display: flex; justify-content: space-between; align-items: flex-start; gap: 4px; padding: 6px 6px 18px; background: linear-gradient(to bottom, rgba(0,0,0,.62), rgba(0,0,0,0)); border-radius: 2px 2px 0 0; }
+.grille .v-meta { font-size: 11px; color: rgba(255,255,255,.88); line-height: 1.2; font-variant-numeric: tabular-nums; }
+.grille .v-alerte { font-size: 11px; font-weight: 600; color: #121212; background: #e3b46b; padding: 2px 6px; border-radius: 2px; line-height: 1.25; }
+.grille .v-badge { flex: none; padding: 1px 6px; font-size: 11px; font-weight: 700; background: #fff; color: #121212; border-radius: 2px; }
+.grille .v-haut .v-coeur { position: static; }
+.grille .v-chip { display: none; }
+/* fenêtre de watchlist */
+.fwl h4 { margin: 16px 0 8px; font-size: 13px; font-weight: 600; color: var(--texte-2); }
+.fwl .aj-tags { justify-content: flex-start; }
+.fwl .champ { width: 100%; }
+.fwl-film { display: flex; gap: 12px; align-items: center; }
+.fwl-film .affiche { width: 44px; flex: none; }
+.fwl-film div { display: grid; gap: 2px; }
+.fwl-film span { font-size: 13px; color: var(--texte-3); }
+.wl-humeurs { justify-content: flex-start; }
+.wl-humeurs button span { color: var(--texte-3); margin-left: 3px; }
+.wl-bloc { margin: 6px 0 22px; }
+.wl-bloc h2 { font-size: 18px; margin: 0 0 10px; }
+.wl-bloc h2 span { font-size: 13px; font-weight: 400; color: var(--texte-3); margin-left: 6px; }
+.wl-modifier { text-align: left; }
+.ligne.coh { align-items: center; }
+.ligne.coh .affiche { width: 40px; }
+.ligne.coh .corps span b { color: var(--texte); }
+.coh-b { display: grid; gap: 4px; justify-items: end; flex: none; }
+/* recherche : résultats rangés */
+.res-bloc { margin: 14px 0 6px; }
+.res-bloc h3 { font-size: 13px; font-weight: 600; color: var(--texte-2); margin: 0 0 6px; }
+.res-bloc h3 span { color: var(--texte-3); font-weight: 400; margin-left: 4px; }
+.res-pers { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 12px 8px; }
+.res-pers .personne-v span { display: block; font-size: 11.5px; color: var(--texte-3); }
+.ligne .pastille-vu { order: 3; flex: none; font-size: 11px; padding: 1px 6px; border-radius: 2px; background: rgba(255,255,255,.12); color: var(--texte-2); }
+.grille .carte-wl .amis-wl { top: 34px; bottom: auto; left: auto; right: 10px; }
