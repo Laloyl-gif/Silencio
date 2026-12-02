@@ -64,8 +64,10 @@ S.duels.objectif = n => Math.max(1, Math.round(n * Math.log2(Math.max(2, n)) * .
 
 // ---- la page
 S.pages.duels = (vue, args) => {
-  const id = args[0];
-  const l = S.vivants(S.moi.listes)[id];
+  const id = decodeURIComponent(args[0] || "");
+  // une liste automatique (« auto:an:2026 », « auto:cinema »…) se classe aussi ; le résultat devient une vraie liste
+  const auto = id.startsWith("auto:") ? S.defListeAuto(id.slice(5)) : null;
+  const l = auto ? { nom: auto[1], items: S.listeAuto(auto[0]) } : S.vivants(S.moi.listes)[id];
   if (!l) { vue.innerHTML = S.vide("Liste introuvable"); return; }
   const items = [...new Set(l.items || [])];
   let comps = ((S.moi.duels || {})[id]?.c || []).filter(x => items.includes(x[0]) && items.includes(x[1]));
@@ -75,7 +77,8 @@ S.pages.duels = (vue, args) => {
     nonEnvoyes = 0;
     await S.agir("duels", { liste: id, comparaisons: comps }, { toast: false, sansRendu: true, sansAnnuler: true }).catch(() => {});
   };
-  vue.innerHTML = `<a class="fil" href="#/liste/${id}">${esc(l.nom)}</a><div class="entete"><h1>Classer par duels</h1></div>
+  const retour = auto ? `#/listes/auto/${auto[0]}` : `#/liste/${id}`;
+  vue.innerHTML = `<a class="fil" href="${retour}">${esc(l.nom)}</a><div class="entete"><h1>Classer par duels</h1></div>
     <p class="petit muet" style="margin-top:-6px">Lequel tu préfères ? Touche l'affiche. Arrête quand tu veux : ta progression est gardée.</p>
     <div class="duel-prog"><i data-barre></i></div><p class="mini discret" data-prog></p>
     <div class="duel" data-duel></div>
@@ -108,6 +111,10 @@ S.pages.duels = (vue, args) => {
   };
   $("[data-appliquer]", vue).onclick = async () => {
     await enregistrer(true);
+    if (auto) {
+      const r = await S.agir("liste", { liste: { nom: `${l.nom}, ton classement`, items: S.duels.classement(items, comps), classee: true, privee: false } }, { toast: "Classement enregistré dans une nouvelle liste", sansRendu: true });
+      location.hash = `#/liste/${r.modifs[0][1]}`; return;
+    }
     await S.agir("liste", { liste: { id, items: S.duels.classement(items, comps), classee: true } }, { toast: "Liste classée d'après tes duels" });
     location.hash = `#/liste/${id}`;
   };

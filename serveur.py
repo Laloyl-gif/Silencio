@@ -26,6 +26,7 @@ import corrections
 import sauvegarde
 import traduction
 import amis_lb
+import justwatch
 import seances
 from refract import Refract
 from synchro import Synchro
@@ -377,6 +378,7 @@ class App:
                     self._verif_cine = time.time()
                     threading.Thread(target=self.alerter_cinemas, daemon=True).start()
                     threading.Thread(target=self.alerter_avant_premieres, daemon=True).start()
+                    threading.Thread(target=self.departs_streaming, kwargs={"notifier": True}, daemon=True).start()
                 self.recap_du_mois()
                 self.test_hebdo()
                 if (vite or tour % 2 == 0) and self.refract.cle:
@@ -1422,6 +1424,27 @@ class App:
         with ThreadPoolExecutor(max_workers=6) as ex:
             return {c: l for c, l in ex.map(un, wl) if l is not None}
 
+    def departs_streaming(self, notifier=False):
+        """Les films de ta watchlist qui quittent bientôt une de tes plateformes (selon JustWatch)."""
+        doc = self.stock.doc or {}
+        plats = set((((doc.get("profil") or {}).get("reglages") or {}).get("plateformes") or []))
+        if not plats:
+            return {}
+        films = {}
+        for c in _vivants(doc.get("watchlist")):
+            if c.startswith("m:"):
+                m = self._meta(c) or {}
+                if m.get("t") or m.get("o"):
+                    films[c] = (m.get("o") or m.get("t"), m.get("a"))
+        r = justwatch.departs(films, plats)
+        if notifier:
+            for c, x in r.items():
+                m = self._meta(c) or {}
+                d = datetime.date.fromisoformat(x["jusqua"])
+                self.notifs.ajouter(f"depart:{c}:{x['jusqua']}", "streaming", m.get("t") or "Un film de ta watchlist",
+                                    f"Quitte {x['plateforme']} le {d.day}/{d.month:02d} : à voir avant", "#/titre/" + c, m.get("af"))
+        return r
+
     def monde(self):
         f = os.path.join(config.CACHE, "monde.json")
         if not os.path.exists(f):
@@ -1568,6 +1591,17 @@ def fabriquer_handler(app):
                                                "a_faire": app.a_faire_ext(), "diagnostic": app.diag.demande_ext(),
                                                "amis": app.amis.a_faire() if app.stock.appareil.get("letterboxd_pseudo") else {}})
                 return self._envoyer(404, {"erreur": "inconnu"})
+            if r == "amis-refract-fil":
+                f = os.path.join(config.CACHE, f"refract_fil_{app.stock.pid}.json")
+                c = lire_json(f, {}) or {}
+                if time.time() - c.get("t", 0) > 3600:
+                    try:
+                        c = {"t": time.time(), **app.refract.fil_amis()}
+                    except (HorsLigne, ErreurHTTP, ValueError) as e:
+                        c = {"t": time.time() - 3000, "indispo": True, "erreur": str(e)[:200]}
+                    os.makedirs(os.path.dirname(f), exist_ok=True)
+                    ecrire_json(f, c)
+                return self._envoyer(200, c)
             if r.startswith("amis-lb/") or r == "amis-lb-fil":
                 ext = app.stock.appareil.get("extension_info", {}).get("t", 0)
                 pseudo = app.stock.appareil.get("letterboxd_pseudo", "")
@@ -1615,6 +1649,8 @@ def fabriquer_handler(app):
                 return self._envoyer(200, {"r": app.cinemas(q.get("q", ""))})
             if r == "anniversaires":
                 return self._envoyer(200, {"r": app.anniversaires()})
+            if r == "departs":
+                return self._envoyer(200, {"r": app.departs_streaming()})
             if r == "dispo":
                 return self._envoyer(200, app.dispo())
             m = re.fullmatch(r"palmares/(\w+)", r)

@@ -91,6 +91,46 @@ class Refract:
             miroir.CAPS_RF.update({k: caps.get(k) for k in ("favori", "critique")})
         return caps
 
+    def _comptes_avec(self, avec):
+        """Les comptes Refract des compagnons de ce visionnage (ceux que tu as reliés dans les Réglages)."""
+        liens = (((self.stock.doc or {}).get("profil") or {}).get("reglages") or {}).get("comptes_refract") or {}
+        return [liens[a] for a in avec if liens.get(a)]
+
+    # ---- le fil de tes amis sur Refract (si l'API le propose)
+    def fil_amis(self):
+        caps = self.capacites()
+        if not self.cle or not caps.get("fil"):
+            return {"indispo": True}
+        rep = self._req("GET", caps["fil"]["chemin"], params={"limit": 50}) or {}
+        brut = rep if isinstance(rep, list) else next((rep[k] for k in ("data", "items", "results", "activities", "feed") if isinstance(rep.get(k), list)), [])
+        items = []
+        for it in brut[:80]:
+            if not isinstance(it, dict):
+                continue
+            u = it.get("user") or it.get("actor") or it.get("profile") or {}
+            film = it.get("movie") or it.get("item") or it.get("media") or it.get("title") or {}
+            if not isinstance(film, dict):
+                film = {}
+            ids = film.get("ids") or {}
+            tmdb = film.get("tmdb_id") or ids.get("tmdb") or it.get("tmdb_id")
+            rev = it.get("review")
+            critique = rev if isinstance(rev, str) else ((rev or {}).get("text") or (rev or {}).get("body") or "") if isinstance(rev, dict) else ""
+            note = it.get("rating") if it.get("rating") is not None else it.get("score")
+            if note is None and isinstance(rev, dict):
+                note = rev.get("rating")
+            if isinstance(note, dict):
+                note = note.get("value") or note.get("rating")
+            try:
+                note10 = float(note) if note is not None else None          # Refract note sur 10
+            except (TypeError, ValueError):
+                note10 = None
+            items.append({"u": str(u.get("username") or u.get("id") or ""), "nom": u.get("name") or u.get("username") or "",
+                          "titre": film.get("title") or "", "annee": str(film.get("year") or (film.get("release_date") or "")[:4]),
+                          "tmdb": str(tmdb or ""), "note": note10 / 2 if note10 else None, "note10": note10, "coeur": bool(it.get("liked") or it.get("favorite")),
+                          "critique": (critique or "")[:600], "quand": str(it.get("created_at") or it.get("watched_at") or it.get("date") or "")[:10],
+                          "source": "refract"})
+        return {"items": [x for x in items if x["titre"]]}
+
     # ---- identifiants Refract (mis en cache sur l'appareil)
     def identifiant(self, cle):
         cache = self.stock.appareil.setdefault("refract_ids", {})
@@ -156,7 +196,13 @@ class Refract:
                 quand = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 60))
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", d):
                 return "introuvable", None                   # date illisible : rien à envoyer
-            rep = self._req("POST", "history/movies", {"movie_id": rid, "watched_at": quand}, idem=idem) or {}
+            corps = {"movie_id": rid, "watched_at": quand}
+            # « vu avec » : tes compagnons reliés à un compte Refract (Réglages → Cinémas et compagnons), si l'API le permet
+            avec = self._comptes_avec(e.get("avec") or [])
+            caps = self.stock.appareil.get("refract_caps2") or {}
+            if avec and caps.get("avec"):
+                corps[caps["avec"]["champ"]] = avec
+            rep = self._req("POST", "history/movies", corps, idem=idem) or {}
             return "ok", _id_visionnage(rep)
         if s == "wl":
             rid = self.identifiant(cle_titre)
@@ -333,8 +379,43 @@ def _id_visionnage(rep):
     return None
 
 
+CHAMPS_AVEC = ("watched_with", "with", "companions", "co_watchers", "cowatchers", "with_users", "friends", "people", "watched_with_user_ids", "with_user_ids")
+
+
 def lire_capacites(doc):
-    """Cherche dans la description OpenAPI de Refract l'envoi d'un coup de cœur et d'une critique."""
+    """Cherche dans la description OpenAPI de Refract l'envoi d'un coup de cœur et d'une critique, et (v25) ce
+    qui touche à tes amis : un fil d'activité de tes abonnements, et « vu avec » sur un visionnage."""
+    r = _capacites_base(doc)
+    comps = ((doc or {}).get("components") or {}).get("schemas") or {}
+
+    def resoudre(sch, n=0):
+        while isinstance(sch, dict) and "$ref" in sch and n < 10:
+            sch = comps.get(sch["$ref"].split("/")[-1]) or {}
+            n += 1
+        return sch or {}
+    chemins = []
+    for chemin, ops in ((doc or {}).get("paths") or {}).items():
+        bas = chemin.lower()
+        ch = re.sub(r"^/?v1", "", chemin)
+        for m in ("get", "post", "put", "patch", "delete"):
+            if m in (ops or {}):
+                chemins.append(f"{m.upper()} {chemin}")
+        # le fil de tes abonnements : « feed », « activity » des amis ou des comptes suivis
+        if "get" in (ops or {}) and not r.get("fil") and re.search(r"feed|activit|friends|following|social", bas) and "{" not in ch.split("/")[-1]:
+            r["fil"] = {"chemin": ch}
+        # « vu avec » : un champ de compagnons dans l'ajout d'un visionnage de film
+        if re.search(r"history/movies|watches|viewings|diary", bas) and "post" in (ops or {}) and not r.get("avec"):
+            sch = resoudre((((ops["post"].get("requestBody") or {}).get("content") or {}).get("application/json") or {}).get("schema") or {})
+            props = sch.get("properties") or {}
+            champ = next((k for k in CHAMPS_AVEC if k in props), None)
+            if champ:
+                r["avec"] = {"chemin": ch, "champ": champ}
+    r["chemins"] = chemins[:200]
+    return r
+
+
+def _capacites_base(doc):
+    """Coups de cœur et critiques (voir lire_capacites)."""
     comps = ((doc or {}).get("components") or {}).get("schemas") or {}
 
     def resoudre(sch, n=0):

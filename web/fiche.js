@@ -55,9 +55,9 @@ S.resumePrix = gagnes => {
 };
 S.palmaresFilm = r => {
   const groupe = l => { const g = {}; for (const p of l) (g[p.ceremonie] = g[p.ceremonie] || []).push(p); return g; };
-  const bloc = (titre, l) => !l.length ? "" : `<h3 class="palm-t">${titre}</h3>${Object.entries(groupe(l)).map(([c, ps]) => `<div class="palm-c"><b>${esc(c)}</b>${ps.map(p => `<div>${esc(p.prix)}${p.annee ? ` <em>${p.annee}</em>` : ""}</div>`).join("")}</div>`).join("")}`;
+  const bloc = (titre, l, etat) => !l.length ? "" : `<h3 class="palm-t">${titre}</h3>${Object.entries(groupe(l)).map(([c, ps]) => `<div class="palm-c"><b>${esc(c)}</b>${ps.map(p => `<div class="palm-l">${S.ICONE_STATUETTE(etat)}<span>${esc(p.prix)}${p.annee ? ` <em>${p.annee}</em>` : ""}</span></div>`).join("")}</div>`).join("")}`;
   const pers = Object.entries(r.personnes || {});
-  return bloc("Récompenses", r.gagnes) + bloc("Nominations", r.nominations) + (pers.length ? `<h3 class="palm-t">Pour ce film</h3>${pers.map(([id, e]) => {
+  return bloc("Récompenses", r.gagnes, "gagne") + bloc("Nominations", r.nominations, "nomme") + (pers.length ? `<h3 class="palm-t">Pour ce film</h3>${pers.map(([id, e]) => {
     const p = S.base?.pers?.[id]; const nom = p?.n || document.querySelector(`.ff a[href="#/personne/${id}"] b, .ff a[href="#/personne/${id}"]`)?.textContent || "?";
     return `<div class="palm-c"><b><a href="#/personne/${id}">${esc(nom)}</a></b>${e.gagnes.map(x => `<div>${S.ICONE_STATUETTE("gagne")} ${esc(x.prix)}${x.annee ? ` <em>${x.annee}</em>` : ""}</div>`).join("")}${e.nominations.map(x => `<div>${S.ICONE_STATUETTE("nomme")} nommé : ${esc(x.prix)}${x.annee ? ` <em>${x.annee}</em>` : ""}</div>`).join("")}</div>`;
   }).join("")}` : "");

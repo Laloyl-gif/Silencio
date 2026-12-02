@@ -389,6 +389,10 @@ class Diagnostic:
             caps = rf.capacites(forcer=True)
             self._ligne(s, "info", "Coups de cœur : " + ("acceptés par l'API" if caps.get("favori") else "pas encore proposés par l'API") +
                         " ; critiques : " + ("acceptées" if caps.get("critique") else "pas encore proposées"))
+            self._ligne(s, "info", "Amis : fil d'activité " + (f"proposé ({caps['fil']['chemin']})" if caps.get("fil") else "pas proposé par l'API") +
+                        " ; « vu avec » " + (f"accepté (champ {caps['avec']['champ']})" if caps.get("avec") else "pas proposé"))
+            if caps.get("chemins"):
+                self._ligne(s, "info", f"Ce que permet l'API Refract ({len(caps['chemins'])} adresses)", " · ".join(caps["chemins"])[:400])
         except Exception as x:  # noqa: BLE001
             self._ligne(s, "attention", "Description de l'API illisible", self._erreur(x))
         t = e["temoin"]

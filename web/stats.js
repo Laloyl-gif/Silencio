@@ -266,8 +266,16 @@ S.pages.stats = async (vue, args, params) => {
       <div class="segments" data-f="type"><button data-v="">Tout</button><button data-v="m">Films</button><button data-v="t">Séries</button></div>
       ${f.pays ? `<span class="puce actif">${esc(S.pays(f.pays))} <a class="x" href="#/stats">×</a></span>` : ""}
     </div>
+    <div class="sp-champ"><input class="champ" data-sp-q placeholder="Pose ta question : « moyenne des films d'horreur entre 2000 et 2020 en courbe »" enterkeyhint="search" autocomplete="off"><div data-sp-res></div></div>
     <div data-epingles class="stats-grille" style="margin-top:14px"></div>
     <div class="stats-grille" style="margin-top:14px" data-grille></div>`;
+  // une question en phrase : la réponse s'affiche sous le champ
+  const spq = $("[data-sp-q]", vue), spr = $("[data-sp-res]", vue);
+  if (spq) {
+    const repondre = () => { const q = spq.value.trim(); S.filtresMemo.sp_q = q; if (!q) { spr.innerHTML = ""; return; }
+      const r = S.statsPhrase(q); if (r) S.afficherStatsPhrase(spr, r); else spr.innerHTML = `<p class="mini discret">Je n'ai pas compris. Essaie « moyenne des comédies par décennie », « mes 10 meilleurs films de Lynch » ou « horreur contre comédie depuis 2010 ».</p>`; };
+    spq.value = S.filtresMemo.sp_q || ""; spq.oninput = S.debounce(repondre, 350); if (spq.value) repondre();
+  }
   $$("[data-f]", vue).forEach(c => {
     const k = c.dataset.f;
     if (c.tagName === "SELECT") { c.value = f[k] || ""; c.onchange = () => { f[k] = c.value; S.rafraichir(true); }; }
@@ -302,7 +310,7 @@ S.pages.stats = async (vue, args, params) => {
   const ep = onglet === "chiffres" ? Object.entries(S.vivants(S.moi.graphiques)) : [];
   $("[data-epingles]", vue).innerHTML = ep.map(([id, g]) => `<section class="graph-carte ${g.large !== false ? "large" : ""}" data-g="${id}"><div class="flex"><h3>${esc(g.titre || "Graphique")}</h3><span class="espace"></span><a class="lien" href="#/labo/${id}">Modifier</a></div><div data-zone></div></section>`).join("");
   requestAnimationFrame(() => {
-    ep.forEach(([id, g]) => St.dessiner($(`[data-g="${id}"] [data-zone]`, vue), g));
+    ep.forEach(([id, g]) => { const z = $(`[data-g="${id}"] [data-zone]`, vue); if (g.phrase) { const r = S.statsPhrase(g.phrase); if (r) S.afficherStatsPhrase(z, r, { epingler: false }); } else St.dessiner(z, g); });
     for (const b of $$("[data-bloc]", grille)) { try { (BLOC[b.dataset.bloc] || (() => {}))(b, d, pid, f); } catch (e) { console.error(e); $("[data-zone]", b).innerHTML = `<div class="vide petit">${esc(e.message)}</div>`; } }
   });
 };

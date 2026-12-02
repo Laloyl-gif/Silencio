@@ -25,7 +25,7 @@ DONNEES = tempfile.mkdtemp(prefix="silencio_ui_")
 ENV = dict(os.environ, SILENCIO_DONNEES=DONNEES, SILENCIO_PORT=str(PS), SILENCIO_SANS_NAVIGATEUR="1",
            SILENCIO_TMDB=f"http://127.0.0.1:{PF}/tmdb/3", SILENCIO_TMDB_IMG=f"http://127.0.0.1:{PF}/img/",
            SILENCIO_GITHUB=f"http://127.0.0.1:{PF}/github", SILENCIO_WIKIDATA=f"http://127.0.0.1:{PF}/wikidata",
-           SILENCIO_IMDB=f"http://127.0.0.1:{PF}/imdb.tsv.gz", SILENCIO_REFRACT=f"http://127.0.0.1:{PF}/refract/v1", SILENCIO_ALLOCINE=f"http://127.0.0.1:{PF}/allocine", SILENCIO_IMDB_GQL=f"http://127.0.0.1:{PF}/imdbgql", SILENCIO_MONDE=f"http://127.0.0.1:{PF}/monde.json", SILENCIO_NOMINATIM=f"http://127.0.0.1:{PF}/nominatim")
+           SILENCIO_IMDB=f"http://127.0.0.1:{PF}/imdb.tsv.gz", SILENCIO_REFRACT=f"http://127.0.0.1:{PF}/refract/v1", SILENCIO_ALLOCINE=f"http://127.0.0.1:{PF}/allocine", SILENCIO_IMDB_GQL=f"http://127.0.0.1:{PF}/imdbgql", SILENCIO_MONDE=f"http://127.0.0.1:{PF}/monde.json", SILENCIO_NOMINATIM=f"http://127.0.0.1:{PF}/nominatim", SILENCIO_JUSTWATCH=f"http://127.0.0.1:{PF}/justwatch")
 os.environ.update({k: v for k, v in ENV.items() if k.startswith("SILENCIO_")})
 import faux_services  # noqa: E402
 faux_services.lancer(PF)
@@ -456,11 +456,20 @@ with sync_playwright() as p:
     pg.wait_for_selector(".profil-tete")
     pg.wait_for_timeout(600)
     capture(pg, "13_tel_profil")
+    api("/api/action", {"type": "watchlist", "cle": "m:329865", "val": True})   # « Premier Contact » quitte Netflix (faux JustWatch)
     pg.goto(URL + "/#/watchlist")
+    pg.reload()
     pg.wait_for_selector(".carte-wl")
-    pg.locator(".prio-bouton").nth(1).click()
+    pg.locator("[data-prio]").nth(1).click()
     pg.wait_for_timeout(500)
     assert any(v.get("prio") for v in api("/api/etat")["profil"]["watchlist"].values()), "priorité"
+    pg.wait_for_selector(".carte-wl.depart", timeout=15000)              # v25 : « Premier Contact » quitte Netflix
+    assert "Quitte Netflix" in pg.inner_text(".carte-wl.depart"), "départ du streaming signalé"
+    pg.locator("[data-raison]").first.click()
+    pg.fill(".modale [data-saisie]", "conseillé par Lily")
+    pg.click(".modale [data-oui]")
+    pg.wait_for_timeout(500)
+    assert any(v.get("note") == "conseillé par Lily" for v in api("/api/etat")["profil"]["watchlist"].values()), "raison enregistrée"
     capture(pg, "14_tel_watchlist")
     pg.click("[data-dispo]")
     pg.wait_for_timeout(800)
@@ -531,6 +540,27 @@ with sync_playwright() as p:
     pp.wait_for_selector("[data-bloc=pays] svg")
     pp.wait_for_timeout(1500)
     capture(pp, "23_pc_stats")
+    # v25 : les stats en une phrase (page Stats et recherche de l'accueil)
+    lu = pp.evaluate("""() => ["la moyenne des films d'horreur entre 2000 et 2020 avec une courbe", "mes 5 meilleurs films de Lynch", "horreur contre comédie depuis 2010",
+      "les réalisateurs que je note le mieux", "combien de films au cinéma en 2026", "Mulholland Drive"].map(q => { const r = Silencio.statsPhrase(q); return r && { dim: r.dim, mes: r.mesure, cl: r.classement, n: r.series.length, compris: r.compris }; })""")
+    assert lu[0]["dim"] == "annee" and "horreur" in lu[0]["compris"] and "sortis entre 2000 et 2020" in lu[0]["compris"], lu[0]
+    assert lu[1]["cl"]["cible"] == "film" and lu[1]["cl"]["n"] == 5 and any("Lynch" in c for c in lu[1]["compris"]), lu[1]
+    assert lu[2]["n"] == 2 and "sortis depuis 2010" in lu[2]["compris"], lu[2]
+    assert lu[3]["cl"]["cible"] == "real" and lu[3]["cl"]["sens"] == -1, lu[3]
+    assert lu[4]["mes"] == "nb" and "au cinéma" in lu[4]["compris"] and "vus en 2026" in lu[4]["compris"], lu[4]
+    assert lu[5] is None, "un titre de film n'est pas une question de stats"
+    pp.fill("[data-sp-q]", "moyenne des drames par décennie")
+    pp.wait_for_selector("[data-sp-res] .sp-carte .barres-h, [data-sp-res] .sp-carte svg", timeout=8000)
+    pp.click("[data-sp-res] [data-sp-epingler]")
+    pp.wait_for_timeout(500)
+    assert any(g.get("phrase") for g in api("/api/etat")["profil"]["graphiques"].values()), "graphique en phrase épinglé"
+    capture(pp, "46_pc_stats_phrase")
+    pp.goto(URL + "/#/")
+    pp.wait_for_selector("[data-recherche]")
+    pp.fill("[data-recherche]", "mes 5 meilleurs films de Lynch")
+    pp.wait_for_selector("[data-resultats] .sp-top .ligne", timeout=8000)
+    capture(pp, "47_pc_accueil_phrase")
+    pp.fill("[data-recherche]", "")
     pp.screenshot(path=os.path.join(CAPT, "23b_pc_stats_long.png"), full_page=True)
     pp.goto(URL + "/#/labo")
     pp.wait_for_selector(".labo")

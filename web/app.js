@@ -185,14 +185,13 @@ S.vignette = (cle, o = {}) => {
   const note = o.note !== undefined ? o.note : (o.sansNote ? null : t.note);
   const coeur = o.coeur ?? t.coeur;
   const bas = [note != null ? `<em>${S.fmtNote(note)}</em>` : "", coeur && note != null ? S.ICONES.coeur : "", o.info ? esc(o.info) : ""].filter(Boolean).join(" ");
-  // o.notes : sous l'affiche, la moyenne de tes notes détaillées et les notes IMDb / Letterboxd
-  let notes = "";
-  if (o.notes) {
-    const md = S.moyenneDetail(t.detail);
-    const pub = [m.ir ? `IMDb ${S.fmtNote(m.ir)}` : "", m.lb ? `LB ${String(Math.round(m.lb * 10) / 10).replace(".", ",")}` : ""].filter(Boolean).join(" · ");
-    notes = `${md != null ? `<span class="v-det" title="Moyenne de tes notes détaillées">détail ${S.fmtNote(Math.round(md * 10) / 10)}</span>` : ""}${pub ? `<span class="v-pub">${pub}</span>` : ""}`;
-  }
-  return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}">${S.affiche(m, { vu: o.vu })}${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}${notes}</div>`}</a>`;
+  const md = o.note !== undefined && o.note !== t.note ? null : S.moyenneDetail(t.detail);
+  const fmt1 = v => String(Math.round(v * 10) / 10).replace(".", ",");
+  // dans les grilles (vues en affiches) : les infos par-dessus l'affiche, en bas sur un dégradé
+  const sur = `<div class="v-sur">${o.sous ? `<span class="v-chip">${esc(o.sous)}</span>` : ""}${coeur ? `<span class="v-coeur">${S.ICONES.coeur}</span>` : ""}
+    <div class="v-bas">${o.info ? `<span class="v-info">${esc(o.info)}</span>` : ""}<div class="v-ligne">${note != null ? `<b class="v-note">${S.fmtNote(note)}</b>` : ""}${md != null ? `<span class="v-det" title="Moyenne de tes notes détaillées">◆ ${fmt1(md)}</span>` : ""}
+      <span class="v-pub">${m.ir ? `<i>IMDb</i> ${fmt1(m.ir)}` : ""}${m.lb ? `${m.ir ? "<br>" : ""}<i>LB</i> ${fmt1(m.lb)}` : ""}</span></div></div></div>`;
+  return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}" title="${esc(S.nomTitre(m))}${m.a ? " (" + m.a + ")" : ""}"><div class="v-img">${S.affiche(m, { vu: o.vu })}${sur}</div>${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}</div>`}</a>`;
 };
 S.portrait = (chemin, nom) => `<div class="portrait">${chemin ? `<img loading="lazy" src="${S.img(chemin, "w185")}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : ""}<span class="initiales" style="z-index:-1">${esc(S.initiales(nom))}</span></div>`;
 S.ligneTitre = (cle, o = {}) => {
@@ -283,6 +282,19 @@ S.demander = (titre, texte, oui = "Oui", non = "Non") => new Promise(ok => {
   m.classList.add("question");
   $("[data-oui]", m).onclick = () => { finir(true); S.fermerModale(); };
   $("[data-non]", m).onclick = () => { finir(false); S.fermerModale(); };
+});
+// une réponse courte (texte) dans une petite fenêtre : renvoie le texte, ou null si annulé
+S.saisir = (titre, valeur = "", exemple = "") => new Promise(ok => {
+  let fini = false;
+  const finir = v => { if (fini) return; fini = true; ok(v); };
+  const pied = el(`<div class="pied-question"><button class="bouton" data-non>Annuler</button><button class="bouton principal" data-oui>Enregistrer</button></div>`);
+  const m = S.ouvrirModale({ titre, corps: `<input class="champ" data-saisie value="${esc(valeur)}" placeholder="${esc(exemple)}" maxlength="120">`, pied, fermer: () => finir(null) });
+  m.classList.add("question");
+  const ch = $("[data-saisie]", m); setTimeout(() => ch.focus(), 50);
+  const ok2 = () => { finir(ch.value); S.fermerModale(); };
+  ch.onkeydown = e => { if (e.key === "Enter") ok2(); };
+  $("[data-oui]", m).onclick = ok2;
+  $("[data-non]", m).onclick = () => { finir(null); S.fermerModale(); };
 });
 let ignorerPop = false, navRetour = false;
 window.addEventListener("popstate", () => {

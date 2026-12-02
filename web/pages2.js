@@ -249,7 +249,7 @@ P.listes = (vue, args = []) => {
     const vraie = Object.entries(S.vivants(S.moi.listes)).find(([, l]) => l.auto === args[1]);
     const an = /:(\d{4})$/.exec(args[1] || "");
     vue.innerHTML = `<a class="fil" href="#/listes">Listes</a><div class="entete"><div><h1>${esc(def ? def[1] : "Liste")}</h1><div class="mini discret">Liste automatique, à jour avec ton journal</div></div><span class="espace"></span>
-      <nav class="liens-tete"><button data-mosaique>Mosaïque</button><button data-selection>Sélectionner</button>${an ? `<a href="#/annee/${an[1]}">Stats de ${an[1]}</a>` : ""}${vraie ? `<a href="#/liste/${vraie[0]}">Voir la vraie liste</a>` : `<button data-vraie>En faire une vraie liste</button>`}</nav></div>
+      <nav class="liens-tete"><button data-mosaique>Mosaïque</button>${items.length > 2 ? `<a href="#/duels/${encodeURIComponent("auto:" + args[1])}">Classer par duels</a>` : ""}<button data-selection>Sélectionner</button>${an ? `<a href="#/annee/${an[1]}">Stats de ${an[1]}</a>` : ""}${vraie ? `<a href="#/liste/${vraie[0]}">Voir la vraie liste</a>` : `<button data-vraie>En faire une vraie liste</button>`}</nav></div>
       ${vraie ? "" : `<p class="mini discret" style="margin-top:-6px">Une vraie liste part sur tes plateformes (IMDb, TMDB…) et reste à jour toute seule.</p>`}
       <div data-filtres></div><div data-g></div>`;
     let courants = items;
@@ -331,6 +331,7 @@ P.watchlist = (vue) => {
       <div class="segments" data-prio-f><button data-v="0">Toutes priorités</button><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>
     </div><p class="resume-liste" data-resume></p><div data-g></div>`;
   $("[data-tirage]", vue).onclick = () => S.tirage();
+  if (!S.memo.departs) S.api("/api/departs").then(d => { S.memo.departs = d.r || {}; if (Object.keys(S.memo.departs).length && vue.isConnected) peindre(); }).catch(() => { S.memo.departs = {}; });
   const peindre = () => {
     $$("[data-type] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === f.type));
     $$("[data-prio-f] button", vue).forEach(b => b.classList.toggle("actif", +b.dataset.v === (f.prio || 0)));
@@ -343,13 +344,21 @@ P.watchlist = (vue) => {
       && (!f.dispo || (dispo[c] || []).some(id => !mesPlat.length || mesPlat.includes(id))));
     l.sort((a, b) => S.trierWatchlist(a, b));
     if (f.minutes) l.sort((a, b) => S.rangPrio(a[1]) - S.rangPrio(b[1]) || (duree(b[0]) || 0) - (duree(a[0]) || 0));
+    // bientôt retirés de tes plateformes : en tête, le plus proche d'abord
+    const dep = S.memo.departs || {};
+    l.sort((a, b) => (dep[a[0]] ? 0 : 1) - (dep[b[0]] ? 0 : 1) || (dep[a[0]]?.jusqua || "").localeCompare(dep[b[0]]?.jusqua || ""));
     const z = $("[data-g]", vue);
     $("[data-resume]", vue).innerHTML = `<b>${S.pluriel(l.length, "titre")}</b>${f.minutes ? ` de ${S.duree(f.minutes)} ou moins` : ""}${l.length !== wl.length ? ` sur ${wl.length}` : ""}`;
     if (f.dispo && !S.memo.dispo) { z.innerHTML = S.chargement(); S.api("/api/dispo").then(d => { S.memo.dispo = d; peindre(); }).catch(() => z.innerHTML = S.vide("Hors ligne")); return; }
     z.innerHTML = (f.dispo && !mesPlat.length ? `<a class="carte serree" href="#/reglages/affichage" style="display:block;margin-bottom:12px">Choisis tes abonnements dans Réglages → Affichage pour filtrer seulement les tiens.</a>` : "")
       + (l.length ? `<div class="grille">${l.map(([c, e]) => { const m = S.info(c) || {}; const p = S.rangPrio(e); const amis = Object.entries(S.amis).filter(([, a]) => S.dansWatchlist(c, a));
-        return `<div class="carte-wl ${p < 9 ? "prio prio-" + p : ""}">${S.vignette(c, { info: m.ty === "t" ? (m.dep ? `${m.dep} min / ép.` : "Série") : S.duree(m.r) })}<button class="prio-bouton" data-prio="${c}" title="Priorité : touche pour changer (1, 2, 3, aucune)">${p < 9 ? `Priorité ${p}` : "Priorité"}</button>${amis.length ? `<div class="amis-wl">${amis.slice(0, 3).map(([id, a]) => S.avatar(id, a.profil?.nom, 20)).join("")}</div>` : ""}</div>`; }).join("")}</div>`
+        const d = dep[c], dj = d ? new Date(d.jusqua + "T12:00") : null;
+        const info = [d ? `Quitte ${d.plateforme} le ${dj.getDate()}/${String(dj.getMonth() + 1).padStart(2, "0")}` : "", e.note ? `« ${e.note} »` : "", !d && !e.note ? (m.ty === "t" ? (m.dep ? `${m.dep} min / ép.` : "Série") : S.duree(m.r)) : ""].filter(Boolean).join(" · ");
+        return `<div class="carte-wl ${p < 9 ? "prio prio-" + p : ""} ${d ? "depart" : ""}">${S.vignette(c, { info })}<div class="wl-boutons"><button class="prio-bouton" data-prio="${c}" title="Priorité : touche pour changer (1, 2, 3, aucune)">${p < 9 ? `Priorité ${p}` : "Priorité"}</button><button class="prio-bouton" data-raison="${c}" title="Pourquoi tu veux le voir">${e.note ? "Raison ✓" : "Raison"}</button></div>${amis.length ? `<div class="amis-wl">${amis.slice(0, 3).map(([id, a]) => S.avatar(id, a.profil?.nom, 20)).join("")}</div>` : ""}</div>`; }).join("")}</div>`
         : S.vide(f.minutes ? `Rien de ${S.duree(f.minutes)} ou moins` : "Rien ici"));
+    $$("[data-raison]", z).forEach(b => b.onclick = async ev => { ev.preventDefault(); const c = b.dataset.raison, ancien = S.vivants(S.moi.watchlist)[c]?.note || "";
+      const v = await S.saisir("Pourquoi tu veux le voir ?", ancien, "conseillé par Lily, vu la bande-annonce…"); if (v == null) return;
+      S.agir("watchlist_raison", { cle: c, val: v.trim() }, { toast: v.trim() ? "Raison notée" : "Raison retirée" }); });
     $$("[data-prio]", z).forEach(b => b.onclick = ev => { ev.preventDefault(); const c = b.dataset.prio; const p = S.rangPrio(S.vivants(S.moi.watchlist)[c]); const n = p === 9 ? 1 : p >= 3 ? 0 : p + 1;
       S.agir("watchlist_prio", { cle: c, val: n }, { toast: n ? `Priorité ${n}` : "Priorité retirée" }); });
   };
@@ -996,6 +1005,8 @@ function rubriqueCinemas(z) {
       <div class="reg-groupes">${grp.map((g, i) => `<div class="reg-groupe ${groupeOuvert === i ? "ouvert" : ""}"><button class="reg-g-tete" data-g-ouvrir="${i}"><b>${esc(g.nom)}</b><span>${esc(g.personnes.join(", "))}</span></button>
         ${groupeOuvert === i ? `<div class="aj-tags">${pers.map(p => `<button class="${g.personnes.includes(p) ? "actif" : ""}" data-g-membre="${i}" data-qui="${esc(p)}">${esc(p)}</button>`).join("")}</div><button class="lien" data-g-suppr="${i}">Supprimer le groupe</button>` : ""}</div>`).join("")}</div>
       <div class="flex reg-ajout"><input class="champ" data-g-nom placeholder="Nouveau groupe (ex. Soirée Coco)"><button class="bouton" data-g-ajout>Créer</button></div>
+      ${S.etat?.plateformes?.rf?.connecte ? `<h3 style="margin-top:22px">Leurs comptes Refract</h3><p class="petit muet">Relie un compagnon à son compte Refract : ses activités apparaissent dans « Dernières notes de tes amis », et « vu avec » part sur Refract si son API le permet (le test de la synchro te le dit).</p>
+      <div class="reg-refract">${pers.map(p => `<label><span>${esc(p)}</span><input class="champ" data-rf="${esc(p)}" value="${esc((S.reglage("comptes_refract", {}) || {})[p] || "")}" placeholder="pseudo Refract" autocapitalize="none" spellcheck="false"></label>`).join("")}</div>` : ""}
       <h3 style="margin-top:22px">Tes cinémas habituels</h3><p class="petit muet">Leur prix est rempli tout seul à l'ajout d'un film. Un bouton n'apparaît qu'à partir de 5 films vus dans ce cinéma.</p>
       <div class="hab-l">${cines.map((c, i) => `<div class="hab"><b>${esc(c.nom)}</b><span class="mini discret">${S.pluriel(nb[c.nom] || 0, "film")}</span>
         <label>Prix <input class="champ" data-prix="${i}" inputmode="decimal" value="${euros(c.prix)}" placeholder="–"> €</label>
@@ -1009,6 +1020,8 @@ function rubriqueCinemas(z) {
     $$("[data-p-suppr]", z).forEach(b => b.onclick = () => enregistrer({ personnes: pers.filter(p => p !== b.dataset.pSuppr) }));
     const ajP = () => { const n = $("[data-p-nom]", z).value.trim(); if (n && !pers.includes(n)) enregistrer({ personnes: [...pers, n] }, `${n} ajouté`); };
     $("[data-p-ajout]", z).onclick = ajP; $("[data-p-nom]", z).onkeydown = e => { if (e.key === "Enter") ajP(); };
+    // comptes Refract des compagnons
+    $$("[data-rf]", z).forEach(x => x.onchange = () => { const l = { ...(S.reglage("comptes_refract", {}) || {}) }; const v = x.value.trim().replace(/^@/, ""); if (v) l[x.dataset.rf] = v; else delete l[x.dataset.rf]; enregistrer({ comptes_refract: l }, "Compte Refract enregistré"); });
     // groupes
     $$("[data-g-ouvrir]", z).forEach(b => b.onclick = () => { groupeOuvert = groupeOuvert === +b.dataset.gOuvrir ? null : +b.dataset.gOuvrir; peindre(); });
     $$("[data-g-membre]", z).forEach(b => b.onclick = () => { const g = grp[+b.dataset.gMembre], q = b.dataset.qui; g.personnes = g.personnes.includes(q) ? g.personnes.filter(x => x !== q) : [...g.personnes, q]; enregistrer({ compagnons: grp, personnes: pers }); });

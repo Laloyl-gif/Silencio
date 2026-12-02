@@ -521,6 +521,14 @@ class Stock:
         tmdb.append(("watchlist", cle, bool(d.get("val", True))))
         return "Watchlist"
 
+    def _a_watchlist_raison(self, trace, tmdb, d):
+        """Pourquoi ce titre est dans ta watchlist (« conseillé par Lily », « vu la bande-annonce »…)."""
+        w = self.doc["watchlist"].get(d["cle"])
+        if not w or w.get("x"):
+            return ""
+        self._poser(trace, "watchlist", d["cle"], dict({k: v for k, v in w.items() if k != "maj"}, note=str(d.get("val") or "")[:120]))
+        return "Raison notée"
+
     def _a_watchlist_prio(self, trace, tmdb, d):
         """Priorité d'un titre de la watchlist : 1 (à voir en premier), 2, 3, ou 0 (aucune)."""
         w = self.doc["watchlist"].get(d["cle"])

@@ -4,6 +4,7 @@ python tests/faux_services.py 9911   puis lancer Silencio avec les variables SIL
 """
 import base64
 import colorsys
+import datetime
 import gzip
 import hashlib
 import io
@@ -447,6 +448,13 @@ class H(BaseHTTPRequestHandler):
 
     def do_POST(self):
         u = urllib.parse.urlsplit(self.path)
+        if u.path == "/justwatch":
+            # JustWatch : « Premier Contact » quitte Netflix dans 10 jours
+            q = (self.corps() or {}).get("variables", {}).get("q", "")
+            dans10 = (datetime.date.today() + datetime.timedelta(days=10)).isoformat()
+            edges = [{"node": {"objectType": "MOVIE", "content": {"title": "Arrival", "originalReleaseYear": 2016, "externalIds": {"tmdbId": "329865"}},
+                               "offers": [{"monetizationType": "FLATRATE", "availableToTime": dans10 + "T00:00:00Z", "package": {"packageId": 8, "clearName": "Netflix"}}]}}] if q == "Arrival" else []
+            return self.envoyer(200, {"data": {"popularTitles": {"edges": edges}}})
         if u.path == "/imdbgql":
             self.corps()
             return self.envoyer(200, {"data": {"title": {"trivia": {"edges": [

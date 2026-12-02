@@ -589,5 +589,21 @@ verifier({"journal.csv", "titres.csv", "watchlist.csv", "listes.csv", "silencio.
          "export complet : tableaux lisibles (Excel) et sauvegarde")
 verifier("scenario" in zz.read("titres.csv").decode("utf-8-sig").splitlines()[0], "export complet : notes détaillées en colonnes")
 
+# ---- v25 : Refract (amis, « vu avec »), départs du streaming, raison de la watchlist
+import refract as _rf  # noqa: E402
+caps = _rf.lire_capacites({"paths": {"/v1/feed": {"get": {}}, "/v1/history/movies": {"post": {"requestBody": {"content": {"application/json": {"schema": {"properties": {"movie_id": {}, "watched_with": {}}}}}}}}}})
+verifier(caps.get("fil", {}).get("chemin") == "/feed" and caps.get("avec", {}).get("champ") == "watched_with" and len(caps["chemins"]) == 2, ("Refract : fil des amis et « vu avec » repérés", caps))
+verifier(not _rf.lire_capacites({"paths": {"/v1/watchlist/{id}": {"put": {}}}}).get("fil"), "Refract : pas de fil inventé")
+import justwatch  # noqa: E402
+justwatch.F_CACHE = os.path.join(DOSSIER, "jw.json")
+import datetime as _dt  # noqa: E402
+dans = lambda n: (_dt.date.today() + _dt.timedelta(days=n)).isoformat()
+justwatch.offres = lambda t, a, i: [{"plateforme": "Netflix", "id": 8, "jusqua": dans(9)}, {"plateforme": "MUBI", "id": 11, "jusqua": dans(3)}] if t == "Arrival" else [{"plateforme": "Netflix", "id": 8, "jusqua": dans(90)}]
+dp = justwatch.departs({"m:329865": ("Arrival", 2016), "m:1": ("Autre", 2000)}, {8})
+verifier(dp == {"m:329865": {"plateforme": "Netflix", "jusqua": dans(9)}}, ("départs : seulement tes plateformes, dans les 30 jours", dp))
+ms.action("watchlist", {"cle": "m:77", "val": True})
+ms.action("watchlist_raison", {"cle": "m:77", "val": "conseillé par Lily"})
+verifier(ms.doc["watchlist"]["m:77"]["note"] == "conseillé par Lily", "raison de la watchlist enregistrée")
+
 print(f"{OK} vérifications réussies")
 shutil.rmtree(DOSSIER, ignore_errors=True)
