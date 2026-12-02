@@ -153,13 +153,18 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   let coeurChoisi = false;
   const detail = Object.assign({}, t.detail || {});
   $("h2", modale).textContent = o.suite ? `Compléter, ${o.position}` : ex ? "Modifier" : "J'ai vu";
+  // boutons de cinémas : seulement ceux où tu as vu au moins 5 films (les autres : par la recherche)
+  const nbCine = S.filmsParCinema(), assez = nom => (nbCine[nom] || 0) >= 5;
   const habituels = S.mesCinemas();
   const recents = [...new Map(Object.values(S.vivants(S.moi.journal)).filter(j => j.ou?.type === "cinema" && j.ou.cinema).sort((a, b) => (b.date || "").localeCompare(a.date || "")).map(j => [j.ou.cinema, j.ou])).values()]
-    .filter(c => !habituels.some(h => h.nom === c.cinema)).slice(0, 3);
-  const mesCinemas = [...habituels.map(h => ({ cinema: h.nom, habituel: h })), ...recents];
+    .filter(c => !habituels.some(h => h.nom === c.cinema) && assez(c.cinema)).slice(0, 3);
+  const mesCinemas = [...habituels.filter(h => assez(h.nom) || (e.ou?.type === "cinema" && e.ou.cinema === h.nom)).map(h => ({ cinema: h.nom, habituel: h })), ...recents];
   const precisionInit = e.date.length === 4 ? "annee" : e.date.length === 7 ? "mois" : "jour";
   const moment = o.suite || o.sansDate ? "autre" : e.date === S.aujourdhui() ? "auj" : e.date === S.hier() ? "hier" : "autre";
   let cinema = e.ou?.type === "cinema" ? { nom: e.ou.cinema || "", salle: e.ou.salle || "" } : null;
+  // compagnons récurrents (Réglages) qui ne sont pas déjà des amis Silencio
+  const prenomsAmis = Object.values(S.amis).map(a => (a.profil?.nom || "").split(" ")[0].toLowerCase());
+  const persos = S.mesPersonnes().filter(p => !prenomsAmis.includes(p.toLowerCase()));
   corps.innerHTML = `
     <div class="aj-film">${S.affiche(m, { taille: "w154" })}<div style="min-width:0"><h3>${esc(S.nomTitre(m))}</h3><div class="aj-sous">${[m.a, dejaVu && !ex ? "déjà dans ton journal" : "", o.sansDate ? "vu, sans date dans ton journal" : "", o.suite && ex?.approx ? "date approximative (importée)" : "", o.suite && !ex?.id ? "vu, sans date dans ton journal" : ""].filter(Boolean).join(", ")}</div>${!ex ? `<button class="aj-changer" data-retour>Changer de film</button>` : ""}</div></div>
     <section class="panneau aj-panneau">
@@ -178,8 +183,8 @@ function formulaire(modale, corps, cle, ex, o = {}) {
         <label class="aj-ligne"><span>Salle</span><input class="aj-valeur" data-salle value="${esc(cinema?.salle || "")}" inputmode="numeric" placeholder="–"></label>
         <label class="aj-ligne"><span>Prix payé <small class="discret">(supplément si abonné)</small></span><span class="aj-euros"><input class="aj-valeur" data-prix type="number" step="0.1" min="0" inputmode="decimal" value="${e.prix ?? ""}" placeholder="–"> €</span></label>
       </div>
-      <div class="aj-ligne aj-avec"><span>Avec</span><div class="aj-tags">${Object.entries(S.amis).map(([id, a]) => `<button class="${(e.avec || []).includes(id) ? "actif" : ""}" data-ami="${esc(id)}">${esc((a.profil?.nom || id).split(" ")[0])}</button>`).join("")}${S.mesCompagnons().map((g, i) => `<button data-groupe="${i}">${esc(g.nom)}</button>`).join("")}</div></div>
-      <input class="aj-champ" data-avec-libre placeholder="Avec d'autres personnes, séparées par des virgules" value="${esc((e.avec || []).filter(x => !S.amis[x]).join(", "))}">
+      <div class="aj-ligne aj-avec"><span>Avec</span><div class="aj-tags">${Object.entries(S.amis).map(([id, a]) => `<button class="${(e.avec || []).includes(id) ? "actif" : ""}" data-ami="${esc(id)}">${esc((a.profil?.nom || id).split(" ")[0])}</button>`).join("")}${persos.map(p => `<button class="${(e.avec || []).includes(p) ? "actif" : ""}" data-perso="${esc(p)}">${esc(p)}</button>`).join("")}${S.mesCompagnons().map((g, i) => `<button class="groupe" data-groupe="${i}">${esc(g.nom)}</button>`).join("")}</div></div>
+      <input class="aj-champ" data-avec-libre placeholder="Quelqu'un d'autre ? Son nom (virgules entre plusieurs)" value="${esc((e.avec || []).filter(x => !S.amis[x] && !persos.includes(x)).join(", "))}">
     </div>
     <div class="plus-details" data-plus>
       <button type="button" class="aj-plus">Critique et notes détaillées</button>
@@ -255,15 +260,22 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   $$("[data-ami]", corps).forEach(b => b.onclick = () => b.classList.toggle("actif"));
   // compagnons habituels : un bouton ajoute (ou retire) toutes ses personnes
   const champAvec = $("[data-avec-libre]", corps);
-  const noms = () => champAvec.value.split(",").map(x => x.trim()).filter(Boolean);
-  const majGroupes = () => $$("[data-groupe]", corps).forEach(b => { const g = S.mesCompagnons()[+b.dataset.groupe]; b.classList.toggle("actif", g.personnes.every(p => noms().includes(p) || $$("[data-ami].actif", corps).some(a => (S.amis[a.dataset.ami]?.profil?.nom || "").split(" ")[0] === p))); });
+  // qui était là : amis Silencio, compagnons récurrents (puces), et les autres (champ libre)
+  const libres = () => champAvec.value.split(",").map(x => x.trim()).filter(Boolean);
+  const noms = () => [...$$("[data-perso].actif", corps).map(b => b.dataset.perso), ...libres()];
+  const present = p => noms().some(x => x.toLowerCase() === p.toLowerCase()) || $$("[data-ami].actif", corps).some(a => (S.amis[a.dataset.ami]?.profil?.nom || "").split(" ")[0].toLowerCase() === p.toLowerCase());
+  const majGroupes = () => $$("[data-groupe]", corps).forEach(b => { const g = S.mesCompagnons()[+b.dataset.groupe]; b.classList.toggle("actif", g.personnes.every(present)); });
+  $$("[data-perso]", corps).forEach(b => b.onclick = ev => { ev.preventDefault(); b.classList.toggle("actif"); majGroupes(); });
+  $$("[data-ami]", corps).forEach(b => b.addEventListener("click", () => setTimeout(majGroupes)));
   $$("[data-groupe]", corps).forEach(b => b.onclick = ev => {
     ev.preventDefault(); const g = S.mesCompagnons()[+b.dataset.groupe];
-    let l = noms(); const actif = b.classList.contains("actif");
+    let l = libres(); const mettre = !b.classList.contains("actif");
     for (const p of g.personnes) {
       const ami = Object.entries(S.amis).find(([, a]) => (a.profil?.nom || "").split(" ")[0].toLowerCase() === p.toLowerCase());
-      if (ami) { const bb = $(`[data-ami="${CSS.escape(ami[0])}"]`, corps); if (bb) bb.classList.toggle("actif", !actif); continue; }
-      l = actif ? l.filter(x => x !== p) : (l.includes(p) ? l : [...l, p]);
+      const puce = $$("[data-perso]", corps).find(x => x.dataset.perso.toLowerCase() === p.toLowerCase());
+      if (ami) { const bb = $(`[data-ami="${CSS.escape(ami[0])}"]`, corps); if (bb) bb.classList.toggle("actif", mettre); }
+      else if (puce) puce.classList.toggle("actif", mettre);
+      else l = mettre ? (l.includes(p) ? l : [...l, p]) : l.filter(x => x !== p);
     }
     champAvec.value = l.join(", "); majGroupes();
   });
@@ -293,7 +305,7 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   peindreCriteres();
   const valider = async () => {
     const ou = cinema && cinema.nom !== undefined && $("[data-cine]", corps).checked ? { type: "cinema", cinema: cinema.nom, salle: $("[data-salle]", corps).value.trim() } : (ex?.ou && ex.ou.type !== "cinema" ? ex.ou : null);
-    const avec = [...$$("[data-ami].actif", corps).map(b => b.dataset.ami), ...$("[data-avec-libre]", corps).value.split(",").map(s => s.trim()).filter(Boolean)];
+    const avec = [...new Set([...$$("[data-ami].actif", corps).map(b => b.dataset.ami), ...$$("[data-perso].actif", corps).map(b => b.dataset.perso), ...$("[data-avec-libre]", corps).value.split(",").map(s => s.trim()).filter(Boolean)])];
     const prix = ou?.type === "cinema" && $("[data-prix]", corps).value !== "" ? +$("[data-prix]", corps).value : null;
     const critique = $("[data-critique]", corps).value.trim(), privee = $("[data-critique-privee]", corps).checked;
     const dejaPublique = ex && ex.critique_privee === false && (ex.critique || "").trim() === critique;

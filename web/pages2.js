@@ -40,7 +40,7 @@ P.profil = async (vue, args, params) => {
   vue.innerHTML = `
     <div class="banniere">${ban?.image ? `<img src="${S.img(ban.image, "w1280")}" alt="">` : ""}</div>
     <div class="profil-tete">${S.avatar(pid || S.etat.appareil.profil, nom)}<div class="espace" style="min-width:0"><h1>${esc(nom)}</h1>${doc.profil?.bio ? `<div class="muet petit">${esc(doc.profil.bio)}</div>` : ""}${compat?.n ? `<div class="petit" style="color:var(--accent)">${compat.accord} % d'accord avec toi</div>` : ""}</div>
-      ${pid ? "" : `<nav class="liens-tete"><button data-editer>Modifier</button><a href="#/reglages" class="tel">Réglages</a></nav>`}</div>
+      ${pid ? "" : `<nav class="liens-tete"><button data-editer>Modifier</button><button class="tel" data-menu>Menu</button><a href="#/reglages">Réglages</a></nav>`}</div>
     <div class="chiffres-ligne"><span><b>${S.fmtNombre(T.filter(t => t.m?.ty !== "t").length)}</b> films</span><span><b>${S.fmtNombre(T.filter(t => t.m?.ty === "t").length)}</b> séries</span><span><b>${S.fmtNombre(heures)}</b> h</span><span><b>${S.fmtNote(moyenne(T.map(t => t.note).filter(n => n != null)))}</b> moy.</span></div>
     ${pid ? "" : anneeDirect || `<a class="bouton principal bouton-wrapped" href="#/wrapped/${an}">Ton année ${an}</a>`}
     <div class="onglets">${ONGLETS.map(([k, l]) => `<a href="${base}?o=${k}"><button class="${onglet === k ? "actif" : ""}">${l}</button></a>`).join("")}</div>
@@ -122,7 +122,7 @@ function ongletFilms(z, pid, T) {
     const r = $("[data-res]", z);
     const max = S.filtresMemo["films_max_" + pid] || 240;
     const plus = l.length > max ? `<div class="centre" style="margin:16px"><button class="bouton" data-plus>Afficher plus (${l.length - max})</button></div>` : "";
-    if (f.vue === "grille") r.innerHTML = `<div class="grille">${l.slice(0, max).map(t => S.vignette(t.cle, { note: t.note, coeur: t.coeur, sous: t.m?.a || "" })).join("")}</div>` + plus;
+    if (f.vue === "grille") r.innerHTML = `<div class="grille">${l.slice(0, max).map(t => S.vignette(t.cle, { note: t.note, coeur: t.coeur, notes: !pid, sous: t.m?.a || "" })).join("")}</div>` + plus;
     else if (f.vue === "liste") { r.innerHTML = `<div class="lignes">${l.slice(0, max).map(t => S.ligneTitre(t.cle, { glisse: estMoi(pid), droite: `<span class="note-txt ${t.coeur ? "cc" : ""}">${S.fmtNote(t.note)}</span>` })).join("")}</div>` + plus; S.activerGlisse(r); }
     else {
       const cols = [["titre", "Titre"], ["annee", "Année", 1], ["note", "Note", 1], ["imdb", "IMDb", 1], ["ecart", "Écart", 1], ["duree", "Durée", 1], ["", "Réalisation"], ["vu", "Vu le", 1]];
@@ -195,7 +195,7 @@ P.etiquette = (vue, args, params) => {
   vue.innerHTML = `<a class="fil" href="#/profil${pid ? "/" + encodeURIComponent(pid) : ""}?o=etiquettes">Étiquettes</a><div class="entete"><div><h1>${esc(e)}</h1><div class="mini discret">Étiquette${pid ? ` de ${esc(S.nomDe(pid))}` : ""}</div></div><span class="espace"></span><nav class="liens-tete"><button data-mosaique>Mosaïque</button></nav></div><div data-filtres></div><div data-g></div>`;
   let vis = cles;
   const g = $("[data-g]", vue);
-  const rendre = l => { vis = l; g.innerHTML = l.length ? `<div class="grille">${l.map(c => S.vignette(c, pid ? { note: doc.titres[c]?.note } : {})).join("")}</div>` : S.vide("Aucun titre"); };
+  const rendre = l => { vis = l; g.innerHTML = l.length ? `<div class="grille">${l.map(c => S.vignette(c, pid ? { note: doc.titres[c]?.note } : { notes: true })).join("")}</div>` : S.vide("Aucun titre"); };
   if (!pid && cles.length) S.filtresListe($("[data-filtres]", vue), cles, "fl_et_" + e, rendre); else rendre(cles);
   $("[data-mosaique]", vue).onclick = () => S.mosaique(vis, e);
 };
@@ -254,7 +254,7 @@ P.listes = (vue, args = []) => {
       <div data-filtres></div><div data-g></div>`;
     let courants = items;
     const g = $("[data-g]", vue);
-    if (items.length) S.filtresListe($("[data-filtres]", vue), items, "fl_auto_" + args[1], l => { courants = l; g.innerHTML = l.length ? `<div class="grille">${l.map(c => S.vignette(c, { vu: S.monTitre(c).vu })).join("")}</div>` : S.vide("Aucun titre avec ces filtres"); }, { journal: def && def[2] });
+    if (items.length) S.filtresListe($("[data-filtres]", vue), items, "fl_auto_" + args[1], l => { courants = l; g.innerHTML = l.length ? `<div class="grille">${l.map(c => S.vignette(c, { vu: S.monTitre(c).vu, notes: true })).join("")}</div>` : S.vide("Aucun titre avec ces filtres"); }, { journal: def && def[2] });
     else g.innerHTML = S.vide("Rien pour l'instant", "Elle se remplit toute seule avec ton journal.");
     const sel = S.selectionnable(g); $("[data-selection]", vue).onclick = () => sel.commencer();
     $("[data-mosaique]", vue).onclick = () => S.mosaique(courants, def ? def[1] : "Liste");
@@ -301,7 +301,7 @@ P.liste = (vue, args, params) => {
     $$("[data-vue] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === f.vue));
     const z = $("[data-items]", vue);
     if (!items.length) { z.innerHTML = S.vide("Liste vide", moi ? "Ajoute des titres avec + ou depuis la page d'un film." : ""); return; }
-    if (f.vue === "grille") { z.innerHTML = `<div class="grille">${items.map((c, i) => S.vignette(c, { vu: S.monTitre(c).vu, sous: l.classee ? `n° ${i + 1}` : (S.info(c)?.a || "") })).join("")}</div>`; return; }
+    if (f.vue === "grille") { z.innerHTML = `<div class="grille">${items.map((c, i) => S.vignette(c, { vu: S.monTitre(c).vu, notes: true, sous: l.classee ? `n° ${i + 1}` : (S.info(c)?.a || "") })).join("")}</div>`; return; }
     z.innerHTML = `<div class="lignes ${l.classee && moi ? "classement" : ""}" data-cl>${items.map((c, i) => `<div class="ligne" data-cle="${c}">${l.classee ? `<span class="rang">${i + 1}</span>` : ""}${S.affiche(S.info(c) || {}, { taille: "w92" })}<a class="corps" href="#/titre/${c}"><b>${esc(S.nomTitre(S.info(c)))}</b><span>${S.info(c)?.a || ""}${S.monTitre(c).vu ? ", vu" : ""}</span></a>${S.monTitre(c).note != null ? `<span class="note-txt">${S.fmtNote(S.monTitre(c).note)}</span>` : ""}${moi ? `<button class="retirer-l" data-retirer="${c}">Retirer</button>${l.classee ? `<span class="poignee" aria-label="Déplacer"></span>` : ""}` : ""}</div>`).join("")}</div>`;
     $$("[data-retirer]", z).forEach(b => b.onclick = () => S.agir("liste_item", { id, cle: b.dataset.retirer, val: false }, { toast: "Retiré de la liste" }));
     const cl = $("[data-cl].classement", z);
@@ -570,14 +570,18 @@ P.notifs = async (vue) => {
 // ------------------------------------------------------------------ compléter les films importés
 // Les visionnages venus d'un import (Letterboxd, IMDb, TMDB, Twin Picks) et les films « vus » sans date : on les
 // reprend un par un pour ajouter la vraie date, le cinéma, la version… « Garder tel quel » les retire de la liste.
+// les visionnages auxquels il manque une info que toi seul peux donner : le lieu, une date précise, ta note, la
+// version (VO/VF) au cinéma ; et les films vus sans aucune date dans ton journal
 S.aCompleter = () => {
   const faits = new Set(S.reglage("completes", []) || []);
   const journal = Object.entries(S.vivants(S.moi.journal));
   const avecEntree = new Set(journal.map(([, e]) => e.cle));
-  const entrees = journal.filter(([id, e]) => !/^j/.test(id) && !e.ou && !faits.has(id))
-    .sort((a, b) => (b[1].date || "").localeCompare(a[1].date || "")).map(([id, e]) => ({ id, cle: e.cle, ex: { ...e, id } }));
+  const manques = e => [!e.ou && "lieu", (e.approx || (e.date || "").length < 10) && "date", e.note == null && S.monTitre(e.cle).note == null && "note",
+    e.ou?.type === "cinema" && !e.version && "version"].filter(Boolean);
+  const entrees = journal.filter(([id, e]) => !faits.has(id) && manques(e).length)
+    .sort((a, b) => (b[1].date || "").localeCompare(a[1].date || "")).map(([id, e]) => ({ id, cle: e.cle, ex: { ...e, id }, manque: manques(e) }));
   const sansDate = Object.entries(S.vivants(S.moi.titres)).filter(([c, t]) => t.vu && c.startsWith("m:") && !avecEntree.has(c) && !faits.has(c))
-    .map(([c]) => ({ id: c, cle: c, ex: null }));
+    .map(([c]) => ({ id: c, cle: c, ex: null, manque: ["visionnage"] }));
   return [...entrees, ...sansDate];
 };
 S.completer = (liste, i = 0) => {
@@ -596,12 +600,17 @@ S.completer = (liste, i = 0) => {
   S.ouvrirAjout(it.cle, it.ex, { suite, position: `${i + 1} sur ${liste.length}` });
 };
 function rubriqueCompleter(z) {
-  const l = S.aCompleter();
-  const n = l.filter(x => x.ex).length, nd = l.length - n;
-  z.innerHTML = l.length ? `<p class="pf-intro">${S.pluriel(n, "visionnage importé", "visionnages importés")} sans lieu ni date précise, et ${S.pluriel(nd, "film vu")} sans date dans ton journal. Reprends-les un par un pour ajouter la date, le cinéma, la version, avec qui… « Garder tel quel » le retire de cette liste.</p>
-    <div class="toi-actions" style="margin:12px 0 16px"><button class="bouton principal" data-commencer>Commencer</button></div>
-    <div class="lignes">${l.slice(0, 40).map((x, i) => { const m = S.info(x.cle) || {}; return `<div class="ligne" data-i="${i}">${S.affiche(m, { taille: "w92" })}<div class="corps"><b>${esc(S.nomTitre(m))}</b><span>${x.ex ? `${x.ex.date ? S.fmtDate(x.ex.date) : "sans date"}${x.ex.approx ? ", date approximative" : ""}` : "vu, sans date"}</span></div></div>`; }).join("")}</div>
-    ${l.length > 40 ? `<p class="mini discret">Et ${l.length - 40} autres.</p>` : ""}` : `<p class="pf-intro">Rien à compléter : tous tes visionnages ont leurs détails.</p>`;
+  const tout = S.aCompleter();
+  const f = S.filtresMemo.completer = S.filtresMemo.completer || "";
+  const LIB = { lieu: "le lieu", date: "la date précise", note: "ta note", version: "la version", visionnage: "le visionnage (aucune date)" };
+  const nb = k => tout.filter(x => x.manque.includes(k)).length;
+  const l = f ? tout.filter(x => x.manque.includes(f)) : tout;
+  z.innerHTML = tout.length ? `<p class="pf-intro">Ce qu'il manque à tes visionnages, et que toi seul peux dire. Reprends-les un par un ; « Garder tel quel » les retire de la liste.</p>
+    <div class="segments" data-cf style="margin:10px 0;flex-wrap:wrap"><button data-v="" class="${!f ? "actif" : ""}">Tout (${tout.length})</button>${Object.keys(LIB).filter(k => nb(k)).map(k => `<button data-v="${k}" class="${f === k ? "actif" : ""}">${{ lieu: "Lieu", date: "Date", note: "Note", version: "Version", visionnage: "Sans date" }[k]} (${nb(k)})</button>`).join("")}</div>
+    <div class="toi-actions" style="margin:12px 0 16px"><button class="bouton principal" data-commencer>Compléter ${S.pluriel(l.length, "visionnage")}</button></div>
+    <div class="lignes">${l.slice(0, 60).map((x, i) => { const m = S.info(x.cle) || {}; return `<div class="ligne" data-i="${i}">${S.affiche(m, { taille: "w92" })}<div class="corps"><b>${esc(S.nomTitre(m))}</b><span>${x.ex ? (x.ex.date ? S.fmtDate(x.ex.date) : "sans date") : "vu, sans date"} · manque ${x.manque.map(k => LIB[k]).join(", ")}</span></div></div>`; }).join("")}</div>
+    ${l.length > 60 ? `<p class="mini discret">Et ${l.length - 60} autres.</p>` : ""}` : `<p class="pf-intro">Rien à compléter : tous tes visionnages ont leurs détails.</p>`;
+  $$("[data-cf] button", z).forEach(b => b.onclick = () => { S.filtresMemo.completer = b.dataset.v; rubriqueCompleter(z); });
   const c = $("[data-commencer]", z); if (c) c.onclick = () => S.completer(l, 0);
   $$("[data-i]", z).forEach(x => x.onclick = () => S.completer(l, +x.dataset.i));
 }
@@ -756,7 +765,7 @@ P.reglages = async (vue, args, params) => {
       <div class="ligne-champ"><span class="libelle-champ" style="width:auto;flex:1">Sons</span><label class="interrupteur"><input type="checkbox" data-sons ${S.reglage("sons", true) !== false ? "checked" : ""}><span></span></label></div>
       <label class="etiquette">Tes abonnements (filtre « sur mes plateformes »)</label><div class="puces" data-plats>${S.chargement()}</div>
     </section>
-    <section class="carte" data-rub="affichage" data-cinemas></section>
+    <section class="carte" data-rub="cinemas" data-cinemas></section>
     <section class="carte" data-rub="completer" data-completer></section>
     <section class="carte" data-rub="tmdb"><h3>TMDB</h3><p class="muet petit">Tes notes, ta watchlist, tes coups de cœur et tes listes de films sont recopiés sur ton compte TMDB (dès qu'il y a du réseau).</p>
       ${a.tmdb.connecte ? `<div class="flex"><span class="espace">Connecté : <b>${esc(a.tmdb.nom)}</b>${e.file_tmdb.attente ? `, ${e.file_tmdb.attente} modification(s) en attente` : ""}${e.file_tmdb.erreur ? `, <span style="color:var(--rouge)">${esc(e.file_tmdb.erreur)}</span>` : ""}</span><button class="bouton petit" data-tmdb-off>Déconnecter</button></div>` : `<button class="bouton principal" data-tmdb-on>Connecter mon compte TMDB</button>`}
@@ -794,17 +803,23 @@ P.reglages = async (vue, args, params) => {
     <section class="carte" data-rub="avance"><h3>Raccourcis clavier</h3><dl class="tableau-infos petit"><dt>n</dt><dd>Ajouter un visionnage</dd><dt>/</dt><dd>Recherche</dd><dt>1 … 0, puis « . »</dt><dd>Note (dans l'ajout) : 8 puis . = 7,5</dd><dt>Entrée</dt><dd>Valider l'ajout</dd><dt>h, j, s</dt><dd>Accueil, Journal, Stats</dd><dt>z</dt><dd>Annuler la dernière action</dd><dt>Échap</dt><dd>Fermer</dd></dl></section>
     <p class="mini discret centre" data-rub="avance">Silencio ${esc(e.app)}, données TMDB (ce produit utilise l'API TMDB sans être approuvé ni certifié par TMDB), notes IMDb : datasets.imdbws.com, prix : Wikidata, plateformes : JustWatch</p>
   </div>`;
-  const RUBS = [["compte", e.compte?.connecte ? "Compte" : "Compte : se connecter ou en créer un", "moi"], ["affichage", "Affichage", "reglages"], ["plateformes", "Letterboxd, IMDb, Refract, TMDB", "sync"], ["test", "Tester la synchro", "sync"], ["tmdb", "Compte TMDB", "sync"], ["amis", "Amis et synchro", "amis"], ["importer", "Importer", "plus"], ["completer", "Compléter tes films importés", "plus"], ["exporter", "Exporter", "lien"], ["historique", "Historique", "annuler"], ["avance", "Avancé", "info"]];
-  const rub = args[0];
-  $$("[data-rub]", vue).forEach(x => x.classList.toggle("cache", x.dataset.rub !== rub));
-  if (!rub) $(".col", vue).insertAdjacentHTML("afterbegin", `<div class="lignes menu-reglages">${RUBS.map(([k, l, i]) => `<a class="ligne" href="#/reglages/${k}"><div class="corps"><b>${l}</b></div></a>`).join("")}</div>`);
+  // moins de rubriques : chacune réunit plusieurs blocs (les anciennes adresses restent valables)
+  const RUBS = [["compte", e.compte?.connecte ? "Compte et amis" : "Compte : se connecter ou en créer un", ["compte", "amis"]], ["affichage", "Affichage", ["affichage"]],
+    ["cinemas", "Cinémas et compagnons", ["cinemas"]], ["plateformes", "Synchro : Letterboxd, IMDb, Refract, TMDB", ["plateformes", "tmdb", "test"]],
+    ["completer", "Infos manquantes", ["completer"]], ["fichiers", "Importer et exporter", ["importer", "exporter"]], ["historique", "Sauvegardes et historique", ["historique"]], ["avance", "Avancé", ["avance"]]];
+  const ALIAS = { test: "plateformes", tmdb: "plateformes", amis: "compte", importer: "fichiers", exporter: "fichiers" };
+  const demande = args[0], rub = ALIAS[demande] || demande;
+  const groupe = (RUBS.find(r => r[0] === rub) || [, , []])[2];
+  $$("[data-rub]", vue).forEach(x => x.classList.toggle("cache", !groupe.includes(x.dataset.rub)));
+  if (!rub) $(".col", vue).insertAdjacentHTML("afterbegin", `<div class="lignes menu-reglages">${RUBS.map(([k, l]) => `<a class="ligne" href="#/reglages/${k}"><div class="corps"><b>${l}</b></div></a>`).join("")}<a class="ligne" href="#/erreurs"><div class="corps"><b>Ce qui coince</b><span>Les envois en échec, expliqués</span></div></a></div>`);
   else $(".entete h1", vue).insertAdjacentHTML("beforebegin", `<a class="fil" href="#/reglages">Réglages</a>`), $(".entete h1", vue).textContent = RUBS.find(r => r[0] === rub)?.[1] || "Réglages";
-  if (rub === "plateformes") plateformes($("[data-plateformes]", vue), e);
-  if (rub === "test") rubriqueTest($("[data-test]", vue));
-  if (rub === "affichage") rubriqueCinemas($("[data-cinemas]", vue));
-  if (rub === "historique") rubriqueSauvegardes($("[data-sauvegardes]", vue));
-  if (rub === "compte") rubriqueCompte($("[data-compte]", vue), e);
-  if (rub === "completer") rubriqueCompleter($("[data-completer]", vue));
+  if (groupe.includes("plateformes")) plateformes($("[data-plateformes]", vue), e);
+  if (groupe.includes("test")) rubriqueTest($("[data-test]", vue));
+  if (groupe.includes("cinemas")) rubriqueCinemas($("[data-cinemas]", vue));
+  if (groupe.includes("historique")) rubriqueSauvegardes($("[data-sauvegardes]", vue));
+  if (groupe.includes("compte")) rubriqueCompte($("[data-compte]", vue), e);
+  if (groupe.includes("completer")) rubriqueCompleter($("[data-completer]", vue));
+  if (demande !== rub) setTimeout(() => { const c = $(`[data-rub="${demande}"]`, vue); if (c) c.scrollIntoView({ block: "start" }); }, 60);
   $("[data-sons]", vue).onchange = ev => S.agir("profil", { champs: { reglages: { sons: ev.target.checked } } }, { toast: ev.target.checked ? "Sons activés" : "Sons coupés", sansAnnuler: true });
   if (rub === "affichage") S.api("/api/fournisseurs_liste").then(d => {
     const miennes = new Set(S.reglage("plateformes", []) || []);
@@ -964,40 +979,56 @@ function rubriqueTest(z) {
 
 // ------------------------------------------------------------------ tes cinémas habituels (prix, séances) et tes compagnons habituels
 function rubriqueCinemas(z) {
-  const S = window.Silencio, $ = (q, r = document) => r.querySelector(q);
+  const S = window.Silencio, $ = (q, r = document) => r.querySelector(q), $$ = (q, r = document) => [...r.querySelectorAll(q)];
   const esc = x => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
-  const liste = () => S.mesCinemas().map(c => ({ ...c }));
-  const groupes = () => S.mesCompagnons().map(g => ({ ...g, personnes: [...g.personnes] }));
-  const enregistrer = champs => S.agir("profil", { champs: { reglages: champs } }, { toast: false, sansAnnuler: true });
+  const copie = x => JSON.parse(JSON.stringify(x));
+  const enregistrer = async (champs, toast) => { await S.agir("profil", { champs: { reglages: champs } }, { toast: toast || false, sansAnnuler: true, sansRendu: true }); peindre(); };
   const euros = v => v == null || v === "" ? "" : String(v).replace(".", ",");
   const lireEuros = v => { const x = parseFloat(String(v).replace(",", ".")); return isNaN(x) ? null : x; };
+  let groupeOuvert = null;
   const peindre = () => {
-    const l = liste(), g = groupes();
-    z.innerHTML = `<h3>Tes cinémas habituels</h3><p class="petit muet">Proposés en boutons quand tu ajoutes un film, avec leur prix par défaut. Leurs séances s'affichent aussi sur les fiches, et tu es prévenu de la dernière semaine d'un film de ta watchlist.</p>
-      <div class="hab-l">${l.map((c, i) => `<div class="hab"><b>${esc(c.nom)}</b>
+    const pers = S.mesPersonnes(), grp = copie(S.reglage("compagnons", null) || S.COMPAGNONS_DEFAUT).filter(g => (g.personnes || []).length > 1);
+    const cines = copie(S.mesCinemas()), proches = copie(S.mesCinemasProches()), nb = S.filmsParCinema();
+    z.innerHTML = `<h3>Tes compagnons</h3><p class="petit muet">Une puce chacun quand tu ajoutes un film. Touche × pour en retirer un.</p>
+      <div class="aj-tags reg-puces">${pers.map(p => `<span class="reg-puce">${esc(p)}<button data-p-suppr="${esc(p)}" aria-label="Retirer">×</button></span>`).join("")}</div>
+      <div class="flex reg-ajout"><input class="champ" data-p-nom placeholder="Un prénom (ex. Lily)"><button class="bouton" data-p-ajout>Ajouter</button></div>
+      <h3 style="margin-top:22px">Tes groupes</h3><p class="petit muet">Un bouton à l'ajout d'un film coche tout le groupe. Touche un groupe pour choisir qui en fait partie.</p>
+      <div class="reg-groupes">${grp.map((g, i) => `<div class="reg-groupe ${groupeOuvert === i ? "ouvert" : ""}"><button class="reg-g-tete" data-g-ouvrir="${i}"><b>${esc(g.nom)}</b><span>${esc(g.personnes.join(", "))}</span></button>
+        ${groupeOuvert === i ? `<div class="aj-tags">${pers.map(p => `<button class="${g.personnes.includes(p) ? "actif" : ""}" data-g-membre="${i}" data-qui="${esc(p)}">${esc(p)}</button>`).join("")}</div><button class="lien" data-g-suppr="${i}">Supprimer le groupe</button>` : ""}</div>`).join("")}</div>
+      <div class="flex reg-ajout"><input class="champ" data-g-nom placeholder="Nouveau groupe (ex. Soirée Coco)"><button class="bouton" data-g-ajout>Créer</button></div>
+      <h3 style="margin-top:22px">Tes cinémas habituels</h3><p class="petit muet">Leur prix est rempli tout seul à l'ajout d'un film. Un bouton n'apparaît qu'à partir de 5 films vus dans ce cinéma.</p>
+      <div class="hab-l">${cines.map((c, i) => `<div class="hab"><b>${esc(c.nom)}</b><span class="mini discret">${S.pluriel(nb[c.nom] || 0, "film")}</span>
         <label>Prix <input class="champ" data-prix="${i}" inputmode="decimal" value="${euros(c.prix)}" placeholder="–"> €</label>
         <label>IMAX <input class="champ" data-imax="${i}" inputmode="decimal" value="${euros(c.prix_imax)}" placeholder="–"> €</label>
-        <button class="lien" data-retirer="${i}">Retirer</button></div>`).join("")}</div>
-      <label class="etiquette">Ajouter un cinéma habituel : son nom, ou l'adresse de sa page Allociné (pour ses séances)</label>
-      <div class="flex"><input class="champ" data-q placeholder="ex. Kinepolis Lomme"><button class="bouton" data-chercher>Ajouter</button></div><div data-res></div>
-      <h3 style="margin-top:22px">Tes compagnons habituels</h3><p class="petit muet">Un bouton à l'ajout d'un film coche toutes les personnes du groupe.</p>
-      <div class="hab-l">${g.map((x, i) => `<div class="hab"><b>${esc(x.nom)}</b><input class="champ" data-pers="${i}" value="${esc(x.personnes.join(", "))}"><button class="lien" data-g-retirer="${i}">Retirer</button></div>`).join("")}</div>
-      <div class="flex" style="margin-top:8px"><input class="champ" data-g-nom placeholder="Nom du bouton (ex. Soirée Coco)"><input class="champ" data-g-pers placeholder="Personnes, séparées par des virgules"><button class="bouton" data-g-ajout>Ajouter</button></div>`;
-    z.querySelectorAll("[data-prix],[data-imax]").forEach(x => x.onchange = async () => { const l2 = liste(); const i = +(x.dataset.prix ?? x.dataset.imax); l2[i][x.dataset.prix != null ? "prix" : "prix_imax"] = lireEuros(x.value); await enregistrer({ cinemas: l2 }); S.toast("Prix enregistré"); });
-    z.querySelectorAll("[data-retirer]").forEach(b => b.onclick = async () => { const l2 = liste(); l2.splice(+b.dataset.retirer, 1); await enregistrer({ cinemas: l2 }); peindre(); });
-    z.querySelectorAll("[data-pers]").forEach(x => x.onchange = async () => { const g2 = groupes(); g2[+x.dataset.pers].personnes = x.value.split(",").map(s => s.trim()).filter(Boolean); await enregistrer({ compagnons: g2 }); S.toast("Groupe enregistré"); });
-    z.querySelectorAll("[data-g-retirer]").forEach(b => b.onclick = async () => { const g2 = groupes(); g2.splice(+b.dataset.gRetirer, 1); await enregistrer({ compagnons: g2 }); peindre(); });
-    $("[data-g-ajout]", z).onclick = async () => { const nom = $("[data-g-nom]", z).value.trim(), pers = $("[data-g-pers]", z).value.split(",").map(s => s.trim()).filter(Boolean); if (!nom) return; await enregistrer({ compagnons: [...groupes(), { nom, personnes: pers.length ? pers : [nom] }] }); peindre(); };
-    $("[data-chercher]", z).onclick = async () => {
-      const q = $("[data-q]", z).value.trim(); if (!q) return;
+        <button class="lien" data-c-suppr="${i}">Retirer</button></div>`).join("")}</div>
+      <div class="flex reg-ajout"><input class="champ" data-q="cinemas" placeholder="Nom du cinéma ou adresse Allociné"><button class="bouton" data-chercher="cinemas">Ajouter</button></div><div data-res="cinemas"></div>
+      <h3 style="margin-top:22px">Cinémas proches</h3><p class="petit muet">Leurs séances de la semaine forment le bloc « Au cinéma » de l'accueil.</p>
+      <div class="aj-tags reg-puces">${proches.map((c, i) => `<span class="reg-puce">${esc(c.nom)}<button data-pr-suppr="${i}" aria-label="Retirer">×</button></span>`).join("")}</div>
+      <div class="flex reg-ajout"><input class="champ" data-q="cinemas_proches" placeholder="Nom du cinéma ou adresse Allociné"><button class="bouton" data-chercher="cinemas_proches">Ajouter</button></div><div data-res="cinemas_proches"></div>`;
+    // compagnons
+    $$("[data-p-suppr]", z).forEach(b => b.onclick = () => enregistrer({ personnes: pers.filter(p => p !== b.dataset.pSuppr) }));
+    const ajP = () => { const n = $("[data-p-nom]", z).value.trim(); if (n && !pers.includes(n)) enregistrer({ personnes: [...pers, n] }, `${n} ajouté`); };
+    $("[data-p-ajout]", z).onclick = ajP; $("[data-p-nom]", z).onkeydown = e => { if (e.key === "Enter") ajP(); };
+    // groupes
+    $$("[data-g-ouvrir]", z).forEach(b => b.onclick = () => { groupeOuvert = groupeOuvert === +b.dataset.gOuvrir ? null : +b.dataset.gOuvrir; peindre(); });
+    $$("[data-g-membre]", z).forEach(b => b.onclick = () => { const g = grp[+b.dataset.gMembre], q = b.dataset.qui; g.personnes = g.personnes.includes(q) ? g.personnes.filter(x => x !== q) : [...g.personnes, q]; enregistrer({ compagnons: grp, personnes: pers }); });
+    $$("[data-g-suppr]", z).forEach(b => b.onclick = () => { grp.splice(+b.dataset.gSuppr, 1); groupeOuvert = null; enregistrer({ compagnons: grp }); });
+    $("[data-g-ajout]", z).onclick = () => { const n = $("[data-g-nom]", z).value.trim(); if (!n) return; groupeOuvert = grp.length; enregistrer({ compagnons: [...grp, { nom: n, personnes: [] }], personnes: pers }); };
+    // cinémas
+    $$("[data-prix],[data-imax]", z).forEach(x => x.onchange = () => { const k = x.dataset.prix != null ? "prix" : "prix_imax"; cines[+(x.dataset.prix ?? x.dataset.imax)][k] = lireEuros(x.value); enregistrer({ cinemas: cines }, "Prix enregistré"); });
+    $$("[data-c-suppr]", z).forEach(b => b.onclick = () => { cines.splice(+b.dataset.cSuppr, 1); enregistrer({ cinemas: cines }); });
+    $$("[data-pr-suppr]", z).forEach(b => b.onclick = () => { proches.splice(+b.dataset.prSuppr, 1); enregistrer({ cinemas_proches: proches }); });
+    $$("[data-chercher]", z).forEach(b => b.onclick = async () => {
+      const cible = b.dataset.chercher, liste = cible === "cinemas" ? cines : proches;
+      const q = $(`[data-q="${cible}"]`, z).value.trim(); if (!q) return;
       const code = (q.match(/(?:csalle=|theater-)([A-Z]\d{4})/) || q.match(/^([A-Z]\d{4})$/) || [])[1];
-      if (code) { await enregistrer({ cinemas: [...liste(), { nom: "Cinéma " + code, code, prix: null }] }); return peindre(); }
-      const res = $("[data-res]", z); res.innerHTML = S.chargement();
+      if (code) return enregistrer({ [cible]: [...liste, { nom: "Cinéma " + code, code, prix: null }] });
+      const res = $(`[data-res="${cible}"]`, z); res.innerHTML = S.chargement();
       let r; try { r = await S.api(`/api/cinemas/chercher?q=${encodeURIComponent(q)}`); } catch { r = { r: [] }; }
-      res.innerHTML = `<div class="lignes">${r.r.map((c, i) => `<button class="ligne" data-pris="${i}"><div class="corps"><b>${esc(c.nom)}</b><span>${esc(c.ville || c.code)}</span></div></button>`).join("")}<button class="ligne" data-sans><div class="corps"><b>${esc(q)}</b><span>sans les séances (nom seulement)</span></div></button></div>`;
-      res.querySelectorAll("[data-pris]").forEach(b => b.onclick = async () => { const c = r.r[+b.dataset.pris]; await enregistrer({ cinemas: [...liste(), { nom: c.nom, code: c.code, prix: null }] }); peindre(); });
-      $("[data-sans]", res).onclick = async () => { await enregistrer({ cinemas: [...liste(), { nom: q, code: "", seances: false, prix: null }] }); peindre(); };
-    };
+      res.innerHTML = `<div class="lignes">${r.r.map((c, i) => `<button class="ligne" data-pris="${i}"><div class="corps"><b>${esc(c.nom)}</b><span>${esc(c.ville || c.code)}</span></div></button>`).join("")}${cible === "cinemas" ? `<button class="ligne" data-sans><div class="corps"><b>${esc(q)}</b><span>sans les séances (nom seulement)</span></div></button>` : ""}</div>`;
+      $$("[data-pris]", res).forEach(x => x.onclick = () => { const c = r.r[+x.dataset.pris]; enregistrer({ [cible]: [...liste, { nom: c.nom, code: c.code, prix: null }] }); });
+      const sans = $("[data-sans]", res); if (sans) sans.onclick = () => enregistrer({ cinemas: [...liste, { nom: q, code: "", seances: false, prix: null }] });
+    });
   };
   peindre();
 }

@@ -1641,3 +1641,67 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .ad-top em { font-style: normal; color: var(--texte-2); }
 .recentes { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
 .recentes .mini { width: 100%; }
+/* accueil : activité des amis (façon Letterboxd) */
+.act-amis { display: grid; gap: 0; }
+.act-ami { display: grid; grid-template-columns: 54px 1fr; gap: 12px; padding: 12px 0; border-bottom: 1px solid rgba(255,255,255,.07); }
+.act-ami.cache { display: none; }
+.act-aff .affiche { width: 54px; }
+.act-corps { min-width: 0; }
+.act-tete { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; font-size: 14px; }
+.act-tete time { margin-left: auto; font-size: 12px; color: var(--texte-3); }
+.act-titre { display: block; margin-top: 2px; font-weight: 600; font-size: 15px; }
+.act-titre span { font-weight: 400; color: var(--texte-3); }
+.act-critique { margin: 6px 0 0; font-size: 14px; line-height: 1.5; color: var(--texte-2); display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; cursor: pointer; }
+.act-critique.ouvert { -webkit-line-clamp: unset; display: block; }
+.sous-titre-bloc { margin: 4px 0 8px; font-size: 13px; color: var(--texte-3); }
+/* réglages : compagnons, groupes, cinémas */
+.reg-puces { margin: 8px 0; }
+.reg-puce { display: inline-flex; align-items: center; gap: 4px; padding: 5px 4px 5px 11px; font-size: 14px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); }
+.reg-puce button { width: 26px; height: 26px; color: var(--texte-2); font-size: 16px; }
+.reg-ajout { margin-top: 8px; gap: 8px; }
+.reg-ajout .champ { flex: 1; min-width: 0; }
+.reg-groupes { display: grid; gap: 6px; margin: 8px 0; }
+.reg-groupe { border: 1px solid rgba(255,255,255,.12); border-radius: 2px; padding: 8px 12px; }
+.reg-g-tete { display: grid; text-align: left; width: 100%; gap: 2px; }
+.reg-g-tete span { font-size: 13px; color: var(--texte-2); }
+.reg-groupe .aj-tags { margin: 10px 0 6px; }
+/* fiche : moyenne des notes détaillées à côté de ta note */
+.ff-detail-moy { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 8px; margin-top: 8px; font-size: 13px; color: var(--texte-2); }
+.ff-detail-moy b { font-size: 20px; color: var(--texte); font-weight: 600; }
+.ff-detail-moy em { font-style: normal; color: var(--texte-3); }
+.ff-detail-moy .lien { margin-left: auto; font-size: 13px; }
+.det-moy-live { margin: 12px 0 0; font-size: 14px; color: var(--texte-2); }
+.det-moy-live b { color: var(--texte); font-size: 18px; }
+/* primés pour ce film */
+.ff-primes { display: grid; gap: 6px; margin: 10px 0 4px; padding: 10px 12px; border-left: 2px solid #e3b46b; background: rgba(227,180,107,.06); }
+.ff-primes .primes-titre { font-size: 12px; color: var(--texte-3); }
+.ff-primes a { display: flex; align-items: baseline; gap: 8px; font-size: 14px; flex-wrap: wrap; }
+.ff-primes a span { color: var(--texte-2); font-size: 13px; }
+.ff-primes .statuette { align-self: center; }
+.prix-sous { display: block; margin-top: 2px; font-size: 11.5px; line-height: 1.3; font-style: normal; }
+.prix-sous.gagne { color: #e3b46b; }
+.prix-sous.nomme { color: var(--texte-3); }
+/* amis Letterboxd, façon Letterboxd */
+.lb-tete { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.lb-moy { font-size: 13px; color: var(--texte-2); }
+.lb-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: 14px 6px; margin: 12px 0 6px; }
+.lb-g { display: grid; justify-items: center; gap: 3px; text-align: center; min-width: 0; }
+.lb-av { width: 48px; height: 48px; border-radius: 50%; overflow: hidden; background: #2a2a2a; display: grid; place-items: center; box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
+.lb-av.petit { width: 32px; height: 32px; flex: none; }
+.lb-av img { width: 100%; height: 100%; object-fit: cover; }
+.lb-av .lb-ini { background: none; width: auto; height: auto; font-weight: 600; }
+.lb-g .lb-note { font-size: 12px; letter-spacing: 0; }
+.lb-icones { display: flex; gap: 4px; min-height: 14px; font-size: 11px; color: var(--texte-3); }
+.lb-g small { font-size: 11.5px; color: var(--texte-3); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lb-h3 { margin: 18px 0 4px; font-size: 15px; font-weight: 600; }
+.lb-critique header { display: flex; align-items: center; gap: 10px; }
+.lb-critique header > div { flex: 1; display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.lb-qui { font-size: 13px; color: var(--texte-3); }
+.lb-qui b { color: var(--texte); }
+.lb-critique time { font-size: 12px; color: var(--texte-3); }
+.lb-lire { font-size: 12px; color: var(--texte-3); }
+.vignette .legende .v-det, .vignette .legende .v-pub { display: block; font-size: 11.5px; color: var(--texte-3); line-height: 1.35; }
+.vignette .legende .v-det { color: var(--texte-2); }
+.reg-puces { justify-content: flex-start; }
+.aj-tags .reg-puce button { width: 26px; height: 26px; padding: 0; box-shadow: none; border: 0; background: none; color: var(--texte-3); font-size: 17px; line-height: 1; }
+.aj-tags .reg-puce button:hover { color: var(--texte); }

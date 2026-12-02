@@ -92,13 +92,47 @@ class App:
             return 0
         regl = (doc.get("profil") or {}).get("reglages") or {}
         habituels = [c["nom"] for c in (regl.get("cinemas") or seances.CINEMAS_DEFAUT)]
-        groupes = regl.get("compagnons") or [{"personnes": ["Lily"]}, {"personnes": ["Etienne Frère"]},
-                                             {"personnes": ["Coco", "Guillaume", "Matthieu", "Antoine"]}]
-        connus = list(dict.fromkeys(p for g in groupes for p in g.get("personnes") or []))
+        groupes = regl.get("compagnons") or [{"personnes": ["Coco", "Guillaume", "Matthieu", "Antoine"]}]
+        connus = list(dict.fromkeys([*(regl.get("personnes") or ["Lily", "Etienne", "Frère"]), *(p for g in groupes for p in g.get("personnes") or [])]))
         r = corrections.corrections(doc, habituels, connus, set(self.stock.amis))
         if r:
             self.stock.action("corriger_journal", {"entrees": r})
         app["corrige_23"] = time.time()
+        self.stock.sauver_appareil()
+        return len(r)
+
+    def corriger_v24(self):
+        """Une fois : « Etienne Frère » était une seule personne par erreur ; ce sont deux compagnons, Etienne et
+        Frère. Les visionnages et les groupes déjà saisis sont séparés."""
+        app = self.stock.appareil
+        doc = self.stock.doc
+        if not doc or app.get("corrige_24"):
+            return 0
+        double = lambda x: corrections.normal(x) in ("etienne frere", "etienne et frere", "etienne + frere")
+        r = {}
+        for jid, e in _vivants(doc.get("journal")).items():
+            avec = e.get("avec") or []
+            if any(double(a) for a in avec):
+                nv = []
+                for a in avec:
+                    for x in (["Etienne", "Frère"] if double(a) else [a]):
+                        if x not in nv:
+                            nv.append(x)
+                r[jid] = {"avec": nv}
+        if r:
+            self.stock.action("corriger_journal", {"entrees": r})
+        regl = (doc.get("profil") or {}).get("reglages") or {}
+        if regl.get("compagnons"):
+            groupes = []
+            for g in regl["compagnons"]:
+                pers = []
+                for x in g.get("personnes") or []:
+                    pers += ["Etienne", "Frère"] if double(x) else [x]
+                if double(g.get("nom") or "") and len(pers) == 2:
+                    continue                                   # l'ancien bouton « Etienne Frère » : deux compagnons
+                groupes.append(dict(g, personnes=list(dict.fromkeys(pers))))
+            self.stock.action("profil", {"champs": {"reglages": {"compagnons": groupes}}})
+        app["corrige_24"] = time.time()
         self.stock.sauver_appareil()
         return len(r)
 
@@ -120,14 +154,16 @@ class App:
         except Exception:  # noqa: BLE001
             traceback.print_exc()
             return
+        jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
         for cle, lieux in r.items():
+            # une seule notification par film, tous cinémas réunis
             m = metas[cle]
-            for l in lieux:
-                jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
-                d = datetime.date.fromisoformat(l["jusqua"])
-                quand = "aujourd'hui" if d == datetime.date.today() else f"{jours[d.weekday()]} {d.day}"
-                self.notifs.ajouter(f"derniere:{cle}:{l['cinema']}:{l['jusqua']}", "cinema", m.get("t") or "Un film de ta watchlist",
-                                    f"Dernière semaine au {l['cinema']} : jusqu'à {quand}", "#/titre/" + cle, m.get("af"))
+            fin = max(l["jusqua"] for l in lieux)
+            d = datetime.date.fromisoformat(fin)
+            quand = "aujourd'hui" if d == datetime.date.today() else f"{jours[d.weekday()]} {d.day}"
+            ou = ", ".join(dict.fromkeys(l["cinema"] for l in lieux))
+            self.notifs.ajouter(f"derniere:{cle}", "cinema", m.get("t") or "Un film de ta watchlist",
+                                f"Dernière semaine au cinéma ({ou}) : jusqu'à {quand}", "#/titre/" + cle, m.get("af"))
 
     def sorties_semaine(self):
         """Les sorties en salle de la semaine (mercredi → mardi), celles de ta watchlist d'abord, et où les voir."""
@@ -224,6 +260,21 @@ class App:
         r.sort(key=lambda x: (not x["wl"], x["vu"], x["seances"][0]["h"]))
         return {"r": r, "heure": time.strftime("%H:%M")}
 
+    def au_cinema(self):
+        """Ce qui passe cette semaine dans tes cinémas proches : ta watchlist d'abord, puis ce que tu n'as pas vu."""
+        doc = self.stock.doc or {}
+        wl, titres = set(_vivants(doc.get("watchlist"))), doc.get("titres") or {}
+        r = []
+        for f in self.seances.a_laffiche():
+            t = self._tmdb_de_seance(f)
+            c = f"m:{t['id']}" if t else ""
+            r.append({"cle": c, "t": (t or {}).get("title") or f["titre"], "o": (t or {}).get("original_title") or f["original"],
+                      "af": (t or {}).get("poster_path"), "ds": (t or {}).get("release_date") or "", "pop": (t or {}).get("popularity") or 0,
+                      "wl": c in wl, "vu": bool(titres.get(c, {}).get("vu")) if c else False, "cinemas": f["cinemas"],
+                      "prochaine": f["prochaine"], "nb": f["nb"]})
+        r.sort(key=lambda x: (not x["wl"], x["vu"], -x["pop"]))
+        return {"r": r}
+
     def alerter_avant_premieres(self):
         """Une notification pour chaque avant-première à venir dans tes cinémas (une fois par séance)."""
         try:
@@ -233,16 +284,23 @@ class App:
             return
         jours = ["lundi", "mardi", "mercredi", "jeudi", "vendredi", "samedi", "dimanche"]
         titres = (self.stock.doc or {}).get("titres") or {}
+        par_film = {}
         for a in aps:
             t = self._tmdb_de_seance(a)
             cle = f"m:{t['id']}" if t else ""
             if cle and titres.get(cle, {}).get("vu"):
                 continue
+            par_film.setdefault(cle or normal_titre(a["titre"]), (t, cle, []))[2].append(a)
+        for k, (t, cle, seances_) in par_film.items():
+            # une seule notification par film : la première avant-première, et combien d'autres
+            seances_.sort(key=lambda a: (a["date"], a["h"]))
+            a = seances_[0]
             d = datetime.date.fromisoformat(a["date"])
             quand = "aujourd'hui" if d == datetime.date.today() else f"{jours[d.weekday()]} {d.day}"
-            self.notifs.ajouter(f"ap:{cle or normal_titre(a['titre'])}:{a['cinema']}:{a['date']}:{a['h']}", "cinema",
-                                (t or {}).get("title") or a["titre"],
-                                f"Avant-première au {a['cinema']} {quand} à {a['h'].replace(':', ' h ')}{' en IMAX' if a.get('imax') else ''}{' (' + a['v'] + ')' if a.get('v') else ''}",
+            autres = len(seances_) - 1
+            self.notifs.ajouter(f"ap:{k}", "cinema", (t or {}).get("title") or a["titre"],
+                                f"Avant-première au {a['cinema']} {quand} à {a['h'].replace(':', ' h ')}{' en IMAX' if a.get('imax') else ''}"
+                                + (f" (et {autres} autre{'s' if autres > 1 else ''} séance{'s' if autres > 1 else ''})" if autres else ""),
                                 "#/titre/" + cle if cle else "#/", (t or {}).get("poster_path"))
 
     def reparer_coeurs(self, forcer=False):
@@ -311,6 +369,8 @@ class App:
                 self.notifs.verifier()
                 self.preferences_v21()
                 self.corriger_v23()
+                self.corriger_v24()
+                self.notifs.dedoublonner_cinema()
                 if tour % 20 == 0:
                     sauvegarde.faire(self.stock)
                 if time.time() - self._verif_cine > 6 * 3600:
@@ -428,6 +488,9 @@ class App:
             n = imdb.note(m.get("im"))
             if n:
                 m = dict(m, ir=n[0], iv=n[1])
+            lb = self._notes_lb().get(c)                    # note moyenne Letterboxd (sur 5), si connue
+            if lb:
+                m = dict(m, lb=lb[0])
             titres[c] = m
         utiles = set()
         for m in titres.values():
@@ -1608,6 +1671,8 @@ def fabriquer_handler(app):
                 return self._envoyer(200, {"r": app.seances.chercher(q.get("q", ""))})
             if r == "cesoir":
                 return self._envoyer(200, app.ce_soir())
+            if r == "aucinema":
+                return self._envoyer(200, app.au_cinema())
             if r == "semaine":
                 return self._envoyer(200, app.sorties_semaine())
             if r == "sauvegardes":

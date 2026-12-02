@@ -3,14 +3,13 @@
 (function () {
 "use strict";
 const S = window.Silencio;
-const { $, $$, esc } = S;
+const { $, $$, esc, el } = S;
 
 S.ficheEnrichie = (vue, cle, d, m, equipe, o) => {
   if (!o.tv) seances($("[data-seances]", vue), cle, o);
   bandeOriginale($("[data-bo]", vue), d, m, equipe);
   anecdotes($("[data-anecdotes]", vue), cle);
   if (!o.tv) amisLb($("[data-amis-lb]", vue), cle, o.t);
-  similaires($("[data-similaires]", vue), cle, equipe, o.tv);
   // les thèmes (mots-clés TMDB, en anglais) traduits en français ; chacun ouvre les films qui le partagent
   const mcs = $$(".ff-tags .mc", vue);
   if (mcs.length) S.post("/api/traduire", { textes: mcs.map(a => a.textContent) }).then(r => mcs.forEach((a, i) => { if (r.r[i]) { a.title = a.textContent; a.textContent = r.r[i].toLowerCase(); } })).catch(() => {});
@@ -65,18 +64,37 @@ S.palmaresFilm = r => {
 };
 S.ICONE_STATUETTE = etat => `<svg class="statuette ${etat}" viewBox="0 0 12 24" aria-hidden="true"><circle cx="6" cy="3" r="2.4"/><path d="M4 6h4l-.6 7h-.8l.4 6H5l.4-6h-.8z"/><rect x="2.5" y="19.5" width="7" height="3" rx=".5"/></svg>`;
 // une statuette sur les personnes du casting et de l'équipe primées (dorée) ou nommées (contour) pour ce film
+// qui a été primé (ou nommé) pour ce film : la statuette et le prix sous son nom, et en tête de fiche la liste des
+// récompensés (les nommés seulement s'il n'y a aucun primé)
+const prixCourt = p => String(p.prix || "").replace(/^Academy Award for /i, "Oscar : ").replace(/^Oscar (du |de la |de l'|des )/i, "Oscar $1").slice(0, 60);
 S.statuettes = (vue, personnes) => {
   const leg = $("[data-legende]", vue); if (leg && Object.keys(personnes).length) leg.hidden = false;
+  const primes = [];
   for (const [id, e] of Object.entries(personnes)) {
     const etat = e.gagnes.length ? "gagne" : e.nominations.length ? "nomme" : ""; if (!etat) continue;
     const texte = [...e.gagnes.map(x => `${x.prix}${x.annee ? " " + x.annee : ""}`), ...e.nominations.map(x => `Nommé : ${x.prix}${x.annee ? " " + x.annee : ""}`)].join("\n");
-    for (const a of $$(`.ff-cast a[href="#/personne/${id}"], .ff-equipe a[href="#/personne/${id}"]`, vue)) {
+    const liens = $$(`.ff-cast a[href="#/personne/${id}"], .ff-equipe a[href="#/personne/${id}"]`, vue);
+    for (const a of liens) {
       if (a.querySelector(".statuette-b")) continue;
       const b = document.createElement("span");
       b.className = "statuette-b"; b.title = texte; b.innerHTML = S.ICONE_STATUETTE(etat);
       b.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); S.toast(texte.replace(/\n/g, " · ")); };
       (a.querySelector(".tete-acteur") || a).append(b);
+      // le prix écrit sous le nom (casting)
+      if (a.closest(".ff-cast") && !a.querySelector(".prix-sous")) a.insertAdjacentHTML("beforeend", `<small class="prix-sous ${etat}">${esc(etat === "gagne" ? prixCourt(e.gagnes[0]) : "Nommé : " + prixCourt(e.nominations[0]))}</small>`);
+      a.classList.add("prime-" + etat);
     }
+    const nom = liens[0] ? ($("b", liens[0]) || liens[0]).textContent.trim() : "";
+    if (nom) primes.push({ id, nom, etat, prix: etat === "gagne" ? e.gagnes : e.nominations });
+  }
+  // les primés remontent en tête du casting
+  const cast = $(".ff-cast", vue);
+  if (cast) [...cast.children].filter(a => a.classList.contains("prime-gagne")).reverse().forEach(a => cast.prepend(a));
+  const z = $("[data-primes]", vue);
+  const gagnes = primes.filter(p => p.etat === "gagne"), montres = gagnes.length ? gagnes : primes;
+  if (z && montres.length) {
+    z.hidden = false;
+    z.innerHTML = `<span class="primes-titre">${gagnes.length ? "Primés pour ce film" : "Nommés pour ce film"}</span>${montres.slice(0, 8).map(p => `<a href="#/personne/${p.id}">${S.ICONE_STATUETTE(p.etat)}<b>${esc(p.nom)}</b><span>${esc(p.prix.slice(0, 2).map(prixCourt).join(", "))}</span></a>`).join("")}`;
   }
 };
 
@@ -246,13 +264,43 @@ async function dessinerCarte(cv, x) {
   ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.font = `600 26px ${police}`; ctx.fillText("Silencio", 72, H - 56);
 }
 
+// ------------------------------------------------------------------ notes détaillées, modifiables d'un coup depuis la fiche
+S.editerDetail = (cle, m) => {
+  const t = S.monTitre(cle), detail = Object.assign({}, t.detail || {});
+  const crit = S.criteresDe(m, detail);
+  const corps = el(`<div class="edit-detail"><p class="mini discret" style="margin-top:0">Touche une note pour la changer, le nom d'un critère pour ne pas le noter sur ce film.</p><div class="mini-notes" data-mn></div><p class="det-moy-live" data-moy></p>
+    <div class="crit-ajout"><button type="button" class="lien" data-ajout>+ Ajouter un critère</button><div data-choix class="cache"></div></div></div>`);
+  const mo = S.ouvrirModale({ titre: "Notes détaillées", corps, pied: `<button class="bouton principal" data-ok>Enregistrer</button>` });
+  const moy = () => { const v = S.moyenneDetail(detail); $("[data-moy]", corps).innerHTML = v != null ? `Moyenne <b>${S.fmtNote(Math.round(v * 10) / 10)}</b>${t.note != null ? ` · ta note ${S.fmtNote(t.note)}` : ""}` : ""; };
+  const peindre = () => {
+    $("[data-mn]", corps).innerHTML = crit.actifs.map(k => `<button type="button" class="mn-lib ${detail[k] === 0 ? "exclu" : ""}" data-exclu="${esc(k)}">${esc(S.libCritere(k))}</button><div class="points10 ${detail[k] === 0 ? "exclu" : ""}" data-d="${esc(k)}">${Array.from({ length: 10 }, (_, i) => `<button type="button" class="${(detail[k] || 0) >= i + 1 ? "ok" : ""}" data-v="${i + 1}">${i + 1}</button>`).join("")}</div>`).join("");
+    $$("[data-d]", corps).forEach(g => $$("button", g).forEach(b => b.onclick = () => { const k = g.dataset.d, v = +b.dataset.v; detail[k] = detail[k] === v ? null : v; peindre(); }));
+    $$("[data-exclu]", corps).forEach(b => b.onclick = () => { const k = b.dataset.exclu; detail[k] = detail[k] === 0 ? null : 0; peindre(); });
+    moy();
+  };
+  $("[data-ajout]", corps).onclick = () => {
+    const z = $("[data-choix]", corps); z.classList.toggle("cache");
+    const dispo = [...crit.suggeres, ...S.CRITERES_TOUS.map(x => x[0]).filter(k => !crit.actifs.includes(k) && !crit.suggeres.includes(k))];
+    z.innerHTML = `<div class="aj-tags">${dispo.map(k => `<button type="button" data-c="${k}">${esc(S.libCritere(k))}</button>`).join("")}<button type="button" data-perso>Autre…</button></div>`;
+    $$("[data-c]", z).forEach(b => b.onclick = () => { crit.actifs.push(b.dataset.c); z.classList.add("cache"); peindre(); });
+    $("[data-perso]", z).onclick = () => { const n = (prompt("Nom du critère (ex. « Scène finale »)") || "").trim().slice(0, 40); if (n) { crit.actifs.push("perso:" + n); z.classList.add("cache"); peindre(); } };
+  };
+  $("[data-ok]", mo).onclick = async () => {
+    const propre = Object.fromEntries(Object.entries(detail).filter(([, v]) => v != null));
+    await S.agir("titre", { cle, champs: { detail: propre } }, { toast: "Notes détaillées enregistrées" });
+    S.fermerModale();
+  };
+  peindre();
+};
+
 // ------------------------------------------------------------------ les comptes que tu suis sur Letterboxd
 // Lu seulement quand tu ouvres la page : Silencio le demande à l'extension Silencio Sync, qui va lire Letterboxd.
 S.etoilesLb = n => n ? "★".repeat(Math.floor(n)) + (n % 1 ? "½" : "") : "";
 function amisLb(z, cle, t) {
   if (!z) return;
   let essais = 0;
-  const ligneAmi = a => `<div class="lb-ami"><a class="lb-qui" href="https://letterboxd.com/${esc(a.u)}/" target="_blank" rel="noopener">${a.avatar ? `<img src="${esc(a.avatar)}" alt="" loading="lazy">` : `<span class="lb-ini">${esc((a.nom || "?")[0])}</span>`}<span>${esc(a.nom)}</span></a><span class="lb-note">${a.note ? S.etoilesLb(a.note) : `<em>vu</em>`}${a.coeur ? ` <span class="lb-coeur" title="Aimé">♥</span>` : ""}${a.revu ? ` <span class="lb-revu" title="Revu">↻</span>` : ""}</span></div>`;
+  const avatar = a => a.avatar ? `<img src="${esc(a.avatar)}" alt="" loading="lazy">` : `<span class="lb-ini">${esc((a.nom || "?")[0])}</span>`;
+  // comme sur Letterboxd : les visages en grille, la note en étoiles dessous ; puis leurs critiques
   const peindre = r => {
     const amis = r.amis || [], crit = r.critiques || [];
     if (!amis.length && !crit.length) {
@@ -261,13 +309,13 @@ function amisLb(z, cle, t) {
     }
     const notes = amis.map(a => a.note).filter(Boolean);
     const moy = notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null;
-    const tienne = t && t.note != null ? t.note / 2 : null;
+    const tri = [...amis].sort((a, b) => (b.note || 0) - (a.note || 0));
     z.hidden = false;
-    z.innerHTML = `<h2>Tes amis Letterboxd</h2>
-      <p class="mini discret">${S.pluriel(amis.length, "compte suivi", "comptes suivis")} l'${amis.length > 1 ? "ont" : "a"} vu${moy != null ? ` · moyenne ${S.etoilesLb(Math.round(moy * 2) / 2)} (${S.fmtNote(Math.round(moy * 20) / 10)} sur 10)${tienne != null ? `, toi ${S.fmtNote(t.note)}` : ""}` : ""}</p>
-      <div class="lb-amis">${amis.map(ligneAmi).join("")}</div>
-      ${crit.length ? `<div class="lb-critiques">${crit.map((c, i) => `<article class="lb-critique"><header>${ligneAmi(c)}${c.date ? `<span class="mini discret">${S.fmtDate(c.date)}</span>` : ""}</header>${c.spoiler ? `<button type="button" class="lien" data-spoiler="${i}">Contient des révélations : afficher</button><p class="cache" data-texte="${i}">${esc(c.texte).replace(/\n/g, "<br>")}</p>` : `<p data-texte="${i}" class="${c.texte.length > 420 ? "lb-court" : ""}">${esc(c.texte).replace(/\n/g, "<br>")}</p>${c.texte.length > 420 ? `<button type="button" class="lien" data-tout="${i}">Lire la suite</button>` : ""}`}</article>`).join("")}</div>` : ""}
-      ${r.slug ? `<a class="lien-souligne" href="https://letterboxd.com/film/${esc(r.slug)}/" target="_blank" rel="noopener">Voir sur Letterboxd</a>` : ""}`;
+    z.innerHTML = `<div class="lb-tete"><h2>Tes amis Letterboxd</h2>${moy != null ? `<span class="lb-moy"><span class="lb-note">${S.etoilesLb(Math.round(moy * 2) / 2)}</span> ${S.fmtNote(Math.round(moy * 20) / 10)} sur 10${t && t.note != null ? ` · toi ${S.fmtNote(t.note)}` : ""}</span>` : ""}</div>
+      <div class="lb-grille">${tri.map(a => `<a class="lb-g" href="https://letterboxd.com/${esc(a.u)}/" target="_blank" rel="noopener" title="${esc(a.nom)}"><span class="lb-av">${avatar(a)}</span><span class="lb-note">${a.note ? S.etoilesLb(a.note) : `<em>vu</em>`}</span><span class="lb-icones">${a.coeur ? `<span class="lb-coeur">♥</span>` : ""}${a.critique ? `<span title="A écrit une critique">≡</span>` : ""}${a.revu ? `<span title="Revu">↻</span>` : ""}</span><small>${esc(a.nom)}</small></a>`).join("")}</div>
+      ${crit.length ? `<h3 class="lb-h3">Leurs critiques</h3><div class="lb-critiques">${crit.map((c, i) => `<article class="lb-critique"><header><span class="lb-av petit">${avatar(c)}</span><div><span class="lb-qui">Critique de <b>${esc(c.nom)}</b></span><span class="lb-note">${S.etoilesLb(c.note)}</span>${amis.find(a => a.u === c.u)?.coeur ? ` <span class="lb-coeur">♥</span>` : ""}</div>${c.date ? `<time>${S.fmtDateP(c.date)}</time>` : ""}</header>
+        ${c.spoiler ? `<button type="button" class="lien" data-spoiler="${i}">Contient des révélations : afficher</button><p class="cache" data-texte="${i}">${esc(c.texte).replace(/\n/g, "<br>")}</p>` : `<p data-texte="${i}" class="${c.texte.length > 420 ? "lb-court" : ""}">${esc(c.texte).replace(/\n/g, "<br>")}</p>${c.texte.length > 420 ? `<button type="button" class="lien" data-tout="${i}">Lire la suite</button>` : ""}`}
+        ${c.lien ? `<a class="lb-lire" href="${esc(c.lien)}" target="_blank" rel="noopener">Sur Letterboxd</a>` : ""}</article>`).join("")}</div>` : ""}`;
     $$("[data-spoiler]", z).forEach(b => b.onclick = () => { $(`[data-texte="${b.dataset.spoiler}"]`, z).classList.remove("cache"); b.remove(); });
     $$("[data-tout]", z).forEach(b => b.onclick = () => { $(`[data-texte="${b.dataset.tout}"]`, z).classList.remove("lb-court"); b.remove(); });
   };

@@ -167,6 +167,11 @@ with sync_playwright() as p:
     pg.reload()
     pg.wait_for_selector(".bonjour")
     pg.wait_for_selector(".tdb-ligne")
+    pg.wait_for_selector("[data-au-cine]:not([hidden]) .vignette", timeout=20000)
+    # v24 : l'accueil dans l'ordre voulu (synchro, amis, anniversaires, au cinéma, watchlist, derniers vus)
+    ordre = pg.evaluate("[...document.querySelectorAll('[data-blocs] > .section:not([hidden]) h2')].map(h => h.textContent)")
+    attendu = [x for x in ["Synchro", "Dernières notes", "Anniversaires", "Au cinéma", "Watchlist", "Derniers vus"] if any(o.startswith(x) for o in ordre)]
+    assert [next(x for x in attendu if o.startswith(x)) for o in ordre if any(o.startswith(x) for x in attendu)] == attendu and "Au cinéma" in attendu, ordre
     pg.wait_for_timeout(1200)
     sans_defilement(pg, "accueil")
     capture(pg, "03_tel_accueil", plein=True)
@@ -268,7 +273,10 @@ with sync_playwright() as p:
     pg.wait_for_timeout(900)
     sans_defilement(pg, "stats")
     capture(pg, "10_tel_stats")
-    pg.click("#barre-bas [data-menu]")
+    pg.goto(URL + "/#/profil")                     # v24 : la barre du bas mène au profil, le menu est sur le profil
+    pg.wait_for_selector(".profil-tete [data-menu]")
+    assert pg.locator("#barre-bas a[href='#/profil']").count() == 1, "profil dans la barre du bas"
+    pg.click(".profil-tete [data-menu]")
     pg.wait_for_selector(".modale .menu-tel a")
     capture(pg, "10b_tel_menu")
     pg.click(".menu-tel a[href='#/journal']")
@@ -303,6 +311,9 @@ with sync_playwright() as p:
     pg.goto(URL + "/#/reglages/completer")
     pg.wait_for_selector("[data-commencer]")
     capture(pg, "12e_tel_completer")
+    pg.click("[data-cf] button[data-v=lieu]")                  # seulement les visionnages sans lieu
+    pg.wait_for_selector("[data-cf] button[data-v=lieu].actif")
+    champo_avant = sum(1 for v in api("/api/etat")["profil"]["journal"].values() if (v.get("ou") or {}).get("cinema") == "Le Champo")
     pg.click("[data-commencer]")
     pg.wait_for_selector(".modale [data-garder]")
     titre_m = pg.inner_text(".modale h2")
@@ -316,7 +327,8 @@ with sync_playwright() as p:
     pg.click(".modale [data-ok]")
     pg.wait_for_function("!document.querySelector('.modale h2') || document.querySelector('.modale h2').textContent.startsWith('Compléter, 3 sur')")
     ent = api("/api/etat")["profil"]
-    assert ent["profil"]["reglages"].get("completes") and any(v.get("ou", {}) and v.get("ou", {}).get("cinema") == "Le Champo" and k.startswith("lb") for k, v in ent["journal"].items()), "complété"
+    champo_apres = sum(1 for v in ent["journal"].values() if (v.get("ou") or {}).get("cinema") == "Le Champo")
+    assert ent["profil"]["reglages"].get("completes") and champo_apres == champo_avant + 1, "complété"
     pg.keyboard.press("Escape")
     pg.wait_for_timeout(400)
     pg.goto(URL + "/#/reglages/plateformes")
@@ -612,8 +624,16 @@ with sync_playwright() as p:
     pp.wait_for_selector("[data-anecdotes]:not([hidden]) .anec li")
     pp.wait_for_selector("[data-bo]:not([hidden]) .bo-liens a")
     assert "Lynch a écrit" in pp.inner_text("[data-anecdotes]")
-    pp.locator("[data-similaires]").scroll_into_view_if_needed()
-    pp.wait_for_selector("[data-similaires] .sim-crit button.actif")
+    assert pp.locator("[data-similaires]").count() == 0, "films similaires retirés de la fiche"
+    # notes détaillées : moyenne à côté de ta note, et modification d'un coup
+    pp.click("[data-detail-modifier]")
+    pp.wait_for_selector(".modale .points10")
+    pp.locator(".modale .points10").first.locator("button").nth(5).click()
+    pp.click(".modale [data-ok]")
+    pp.wait_for_timeout(600)
+    det = api("/api/etat")["profil"]["titres"]["m:1018"]["detail"]
+    assert 6 in det.values(), ("notes détaillées modifiées depuis la fiche", det)
+    pp.wait_for_selector("[data-detail-moy] b")
     pp.wait_for_timeout(800)
     capture(pp, "38_pc_fiche_enrichie", plein=True)
     pp.click("[data-plus-film]")
@@ -671,8 +691,13 @@ with sync_playwright() as p:
     pp.click("[data-sauvegardes] [data-faire]")
     pp.wait_for_selector("[data-sauvegardes] [data-rest]")
     # réglages : tes cinémas
-    pp.goto(URL + "/#/reglages/affichage")
+    pp.goto(URL + "/#/reglages/cinemas")
     pp.wait_for_selector("[data-cinemas] .hab")
+    pp.fill("[data-p-nom]", "Zoé")
+    pp.click("[data-p-ajout]")
+    pp.wait_for_timeout(500)
+    assert "Zoé" in (api("/api/etat")["profil"]["profil"]["reglages"].get("personnes") or []), "compagnon récurrent ajouté"
+    capture(pp, "45_pc_reglages_cinemas", plein=True)
     assert "Pathé Valenciennes" in pp.inner_text("[data-cinemas]")
     assert set(api("/api/etat")["profil"]["profil"]["reglages"]["plateformes"]) >= {8, 11, 119, 381, 337, 234}, "plateformes ajoutées au profil"
     # v23 : listes par année filtrées (nombre et moyenne), étiquettes, erreurs en clair, stats du temps, récap en image

@@ -291,8 +291,8 @@ verifier(miroir.operations(ms.doc, "lb", meta, ms.appareil["miroir_echecs"]["lb"
          len(miroir.operations(ms.doc, "lb", meta, ms.appareil["miroir_echecs"]["lb"], forcer=True)["ops"]) == 1, "un échec est mis en pause")
 ms.action("watchlist", {"cle": "m:155", "val": True})
 im = miroir.souhaite(ms.doc, "imdb")
-verifier(im["note|m:1018"] == 7 and im["note|m:793"] == 8 and im["fav|m:155"] == 1 and "fav|t:1920" not in im and f"critique|{jids['m:1018']}" in im and
-         f"critique|{jids['m:638']}" not in im, "miroir IMDb : notes entières, watchlist vers Favoris, critiques publiques seules")
+verifier(im["note|m:1018"] == 7 and im["note|m:793"] == 8 and im["fav|m:155"] == 1 and "fav|t:1920" not in im and not any(k.startswith("critique|") for k in im),
+         "miroir IMDb : notes entières, watchlist vers Favoris, aucune critique")
 o = miroir.operations(ms.doc, "imdb", meta)
 fav = next((x for x in o["ops"] if x["cle"] == "liste|_favoris"), None)
 verifier(fav and fav["valeur"].get("watchlist") and all(x.get("watchlist") and not x.get("ref") for x in o["ops"] if x["sorte"] == "fav"),

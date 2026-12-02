@@ -70,6 +70,20 @@ S.mosaique = async (cles, titre) => {
   imgs.forEach((im, i) => {
     const x = marge + (i % col) * (cw + ecart), y = haut + Math.floor(i / col) * (ch + ecart);
     if (im) ctx.drawImage(im, x, y, cw, ch); else { ctx.fillStyle = "#2a2a2a"; ctx.fillRect(x, y, cw, ch); }
+    // sur chaque affiche : ta note, la moyenne de tes notes détaillées, IMDb et Letterboxd
+    const c = l[i], t = S.monTitre(c), m = S.info(c) || {}, md = S.moyenneDetail(t.detail);
+    const morceaux = [t.note != null ? S.fmtNote(t.note) : "", md != null ? `dét. ${S.fmtNote(Math.round(md * 10) / 10)}` : "",
+      m.ir ? `IMDb ${S.fmtNote(m.ir)}` : "", m.lb ? `LB ${String(Math.round(m.lb * 10) / 10).replace(".", ",")}` : ""].filter(Boolean);
+    if (morceaux.length) {
+      const taille = Math.max(13, Math.min(22, cw / 9));
+      ctx.font = `600 ${taille}px system-ui, sans-serif`;
+      let lignes = [morceaux.join(" · ")];
+      if (ctx.measureText(lignes[0]).width > cw - 10) lignes = [morceaux.slice(0, 2).join(" · "), morceaux.slice(2).join(" · ")].filter(Boolean);
+      const hb = lignes.length * (taille + 4) + 8;
+      ctx.fillStyle = "rgba(0,0,0,.72)"; ctx.fillRect(x, y + ch - hb, cw, hb);
+      ctx.fillStyle = "#fff";
+      lignes.forEach((txt, k) => ctx.fillText(txt, x + 6, y + ch - hb + 4 + (k + 1) * (taille + 4) - 4));
+    }
   });
   const nom = `silencio-${String(titre || "liste").replace(/[^\w]+/g, "-").toLowerCase()}.png`;
   const fichier = () => new Promise(ok => cv.toBlob(b => ok(new File([b], nom, { type: "image/png" })), "image/png"));

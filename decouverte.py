@@ -170,6 +170,24 @@ class Notifications:
     def liste(self):
         return list(reversed(self.d["liste"]))
 
+    def dedoublonner_cinema(self):
+        """Une fois (v24) : les anciennes notifications d'avant-première et de dernière semaine, une par séance ou
+        par cinéma, sont ramenées à une seule par film (la plus récente)."""
+        with self.verrou:
+            if self.d.get("dedoublonne_24"):
+                return
+            vus, garde = set(), []
+            for n in reversed(self.d["liste"]):
+                if n.get("type") == "cinema" and (n.get("texte") or "").startswith(("Avant-première", "Dernière semaine")):
+                    k = (n.get("titre"), (n.get("texte") or "")[:8])
+                    if k in vus:
+                        continue
+                    vus.add(k)
+                garde.append(n)
+            self.d["liste"] = list(reversed(garde))
+            self.d["dedoublonne_24"] = True
+        self.sauver()
+
     def marquer_lues(self):
         for n in self.d["liste"]:
             n["lu"] = True

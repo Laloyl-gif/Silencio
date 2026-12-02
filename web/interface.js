@@ -59,7 +59,7 @@ function ajoutRapide(cle) {
 }
 
 // ---- le menu (téléphone)
-const ENTREES = [["#/profil", "Profil"], ["#/journal", "Journal"], ["#/watchlist", "Watchlist"], ["#/listes", "Listes"], ["#/objectifs", "Filmographies à finir"], ["#/avancee", "Recherche avancée"],
+const ENTREES = [["#/journal", "Journal"], ["#/watchlist", "Watchlist"], ["#/listes", "Listes"], ["#/objectifs", "Filmographies à finir"], ["#/avancee", "Recherche avancée"],
   ["#/labo", "Labo"], ["#/amis", "Amis"], ["#/envois", "Historique des envois"], ["#/notifs", "Notifications"], ["#/reglages", "Réglages"]];
 document.addEventListener("click", ev => {
   const b = ev.target.closest("[data-menu]"); if (!b) return;
@@ -72,6 +72,23 @@ document.addEventListener("click", ev => {
     S.fermerModale(); setTimeout(aller, 400);
   }));
 });
+
+// ---- le profil d'un geste : sur le téléphone, glisser vers la droite depuis l'accueil ouvre ton profil,
+// et glisser vers la gauche sur ton profil ramène à l'accueil
+let geste = null;
+document.addEventListener("touchstart", ev => {
+  if (ev.touches.length !== 1 || document.querySelector(".modale") || ev.target.closest("input, textarea, .classement, [data-classement], canvas, .ff-note")) { geste = null; return; }
+  geste = { x: ev.touches[0].clientX, y: ev.touches[0].clientY, t: Date.now() };
+}, { passive: true });
+document.addEventListener("touchend", ev => {
+  if (!geste) return;
+  const t = ev.changedTouches[0], dx = t.clientX - geste.x, dy = t.clientY - geste.y, dt = Date.now() - geste.t;
+  geste = null;
+  if (dt > 600 || Math.abs(dx) < 90 || Math.abs(dy) > Math.abs(dx) * 0.5) return;
+  const h = location.hash || "#/";
+  if (dx > 0 && (h === "#/" || h === "#")) location.hash = "#/profil";
+  else if (dx < 0 && h.startsWith("#/profil") && !h.startsWith("#/profil/")) location.hash = "#/";
+}, { passive: true });
 
 // ---- transitions douces : l'affiche touchée s'agrandit jusqu'à la fiche du film (navigateurs qui savent le faire),
 // sinon la nouvelle page apparaît en fondu

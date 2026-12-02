@@ -94,10 +94,15 @@ S.criteresDe = (m, detail = {}) => {
 S.moyenneDetail = detail => { const v = Object.values(detail || {}).filter(x => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
 // cinémas habituels (prix par défaut, prix IMAX) et compagnons habituels : proposés en boutons à l'ajout
 S.CINEMAS_DEFAUT = [{ nom: "Pathé Valenciennes", code: "P0617", prix: 0, prix_imax: 8 }, { nom: "L'Arsenal Valenciennes", code: "", recherche: "Arsenal Valenciennes", prix: 5.9 }];
-S.COMPAGNONS_DEFAUT = [{ nom: "Lily", personnes: ["Lily"] }, { nom: "Etienne Frère", personnes: ["Etienne Frère"] },
-  { nom: "Soirée Coco", personnes: ["Coco", "Guillaume", "Matthieu"] }, { nom: "Soirée Antoine", personnes: ["Coco", "Guillaume", "Matthieu", "Antoine"] }];
+// compagnons récurrents (une puce chacun à l'ajout d'un film) et groupes (un bouton coche tout le groupe)
+S.PERSONNES_DEFAUT = ["Lily", "Etienne", "Frère", "Coco", "Guillaume", "Matthieu", "Antoine"];
+S.COMPAGNONS_DEFAUT = [{ nom: "Soirée Coco", personnes: ["Coco", "Guillaume", "Matthieu"] }, { nom: "Soirée Antoine", personnes: ["Coco", "Guillaume", "Matthieu", "Antoine"] }];
+S.mesPersonnes = () => S.reglage("personnes", null) || [...new Set([...S.PERSONNES_DEFAUT, ...S.mesCompagnons().flatMap(g => g.personnes)])];
 S.mesCinemas = () => S.reglage("cinemas", null) || S.CINEMAS_DEFAUT;
-S.mesCompagnons = () => S.reglage("compagnons", null) || S.COMPAGNONS_DEFAUT;
+S.mesCompagnons = () => (S.reglage("compagnons", null) || S.COMPAGNONS_DEFAUT).filter(g => (g.personnes || []).length > 1);
+S.mesCinemasProches = () => S.reglage("cinemas_proches", null) || S.mesCinemas();
+// nombre de films vus dans chaque cinéma (les boutons de l'ajout ne montrent que ceux où tu es allé au moins 5 fois)
+S.filmsParCinema = () => { const n = {}; for (const j of Object.values(S.vivants(S.moi.journal))) if (j.ou?.type === "cinema" && j.ou.cinema) n[j.ou.cinema] = (n[j.ou.cinema] || 0) + 1; return n; };
 S.post = (chemin, corps, brut) => api(chemin, { method: "POST", body: brut ? corps : JSON.stringify(corps || {}), headers: brut ? {} : { "Content-Type": "application/json" } });
 
 // ------------------------------------------------------------------ données
@@ -180,7 +185,14 @@ S.vignette = (cle, o = {}) => {
   const note = o.note !== undefined ? o.note : (o.sansNote ? null : t.note);
   const coeur = o.coeur ?? t.coeur;
   const bas = [note != null ? `<em>${S.fmtNote(note)}</em>` : "", coeur && note != null ? S.ICONES.coeur : "", o.info ? esc(o.info) : ""].filter(Boolean).join(" ");
-  return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}">${S.affiche(m, { vu: o.vu })}${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}</div>`}</a>`;
+  // o.notes : sous l'affiche, la moyenne de tes notes détaillées et les notes IMDb / Letterboxd
+  let notes = "";
+  if (o.notes) {
+    const md = S.moyenneDetail(t.detail);
+    const pub = [m.ir ? `IMDb ${S.fmtNote(m.ir)}` : "", m.lb ? `LB ${String(Math.round(m.lb * 10) / 10).replace(".", ",")}` : ""].filter(Boolean).join(" · ");
+    notes = `${md != null ? `<span class="v-det" title="Moyenne de tes notes détaillées">détail ${S.fmtNote(Math.round(md * 10) / 10)}</span>` : ""}${pub ? `<span class="v-pub">${pub}</span>` : ""}`;
+  }
+  return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}">${S.affiche(m, { vu: o.vu })}${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}${notes}</div>`}</a>`;
 };
 S.portrait = (chemin, nom) => `<div class="portrait">${chemin ? `<img loading="lazy" src="${S.img(chemin, "w185")}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : ""}<span class="initiales" style="z-index:-1">${esc(S.initiales(nom))}</span></div>`;
 S.ligneTitre = (cle, o = {}) => {

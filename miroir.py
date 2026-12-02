@@ -15,7 +15,7 @@ Clés (sans le préfixe de plateforme) :
     note|<cle>        note entière de 1 à 10           8
     fav|<cle>         watchlist Silencio → watchlist IMDb            1
     liste|<lid>, item|<lid>|<cle>                      comme Letterboxd
-    critique|<jid>    critique publique (envoi manuel sur IMDb)     texte
+    critique|<jid>    critique publique (Refract seulement ; jamais sur IMDb)     texte
   Refract (rf) — par son API officielle
     vu|<jid>          film vu                           {"date"}
     wl|<cle>          watchlist                         1
@@ -99,12 +99,7 @@ def souhaite(doc, plateforme):
         for c in wl:
             if c not in caches:
                 r[f"fav|{c}"] = 1
-        for jid, e in journal.items():
-            c = e.get("cle", "")
-            if c in caches or e.get("prive") or e.get("critique_privee", True):
-                continue
-            if (e.get("critique") or "").strip():
-                r[f"critique|{jid}"] = e["critique"].strip()
+        # les critiques ne partent pas sur IMDb (choix de l'utilisateur, v24)
     elif plateforme == "rf":
         for jid, e in journal.items():
             c = e.get("cle", "")

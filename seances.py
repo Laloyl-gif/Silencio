@@ -47,8 +47,13 @@ class Seances:
         self.dossier = os.path.join(config.CACHE, "seances")
 
     # ------------------------------------------------------------------ réglages
-    def cinemas(self):
-        r = ((self.stock.doc or {}).get("profil") or {}).get("reglages", {}).get("cinemas")
+    def cinemas(self, proches=False):
+        """Tes cinémas habituels (Réglages) ; avec proches=True, ceux de « Au cinéma » sur l'accueil (par défaut :
+        les habituels)."""
+        reg = ((self.stock.doc or {}).get("profil") or {}).get("reglages", {})
+        r = reg.get("cinemas")
+        if proches and reg.get("cinemas_proches") is not None:
+            r = reg["cinemas_proches"]
         return [dict(c) for c in (r if r is not None else CINEMAS_DEFAUT)]
 
     def _code(self, c):
@@ -210,6 +215,36 @@ class Seances:
         for e in films.values():
             e["seances"].sort(key=lambda x: x["h"])
         return sorted(films.values(), key=lambda e: e["seances"][0]["h"])
+
+    def a_laffiche(self, jours=7, cinemas=None):
+        """[{titre, original, annee, cinemas, prochaine: {date, h, v, imax, cinema}, nb}] : ce qui passe dans les
+        `jours` qui viennent dans ces cinémas (par défaut tes cinémas proches)."""
+        maintenant = time.strftime("%H:%M")
+        auj = datetime.date.today()
+        films = {}
+        for c in (cinemas if cinemas is not None else self.cinemas(proches=True)):
+            code = self._code(c)
+            if not code:
+                continue
+            for i in range(jours):
+                d = (auj + datetime.timedelta(days=i)).isoformat()
+                try:
+                    prog = self.jour(code, d)
+                except (HorsLigne, ErreurHTTP, ValueError):
+                    break
+                for f in prog:
+                    st = [x for x in f["seances"] if i or x["h"] >= maintenant]
+                    if not st:
+                        continue
+                    k = normal(f["original"] or f["titre"]) + str(f.get("annee") or "")
+                    e = films.setdefault(k, {"titre": f["titre"], "original": f["original"], "annee": f.get("annee"), "cinemas": [], "nb": 0, "prochaine": None})
+                    if c["nom"] not in e["cinemas"]:
+                        e["cinemas"].append(c["nom"])
+                    e["nb"] += len(st)
+                    p = dict(st[0], date=d, cinema=c["nom"])
+                    if not e["prochaine"] or (p["date"], p["h"]) < (e["prochaine"]["date"], e["prochaine"]["h"]):
+                        e["prochaine"] = p
+        return sorted(films.values(), key=lambda e: (e["prochaine"]["date"], e["prochaine"]["h"]))
 
     def avant_premieres(self, jours=21):
         """[{cinema, titre, original, annee, date, h, v}] : les avant-premières à venir dans tes cinémas."""

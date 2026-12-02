@@ -330,7 +330,14 @@ class H(BaseHTTPRequestHandler):
         if p.startswith("/allocine/_/autocomplete/"):
             return self.envoyer(200, {"results": [{"entity_type": "theater", "entity_id": "P9999", "label": "L'Arsenal", "data": {"city": "Valenciennes"}}]})
         if p.startswith("/allocine/_/showtimes/"):
-            return self.envoyer(200, {"results": [], "pagination": {"page": 1, "totalPages": 1}})
+            # le Pathé (P0617) passe « Premier Contact » (dans la watchlist de Lily) et « Parasite » tous les jours
+            if "theater-P0617" not in p:
+                return self.envoyer(200, {"results": [], "pagination": {"page": 1, "totalPages": 1}})
+            jour = re.search(r"/d-(\d{4}-\d{2}-\d{2})/", p).group(1)
+            prog = lambda t, o, d, hs: {"movie": {"title": t, "originalTitle": o, "releases": [{"releaseDate": {"date": d}}]},
+                                         "showtimes": {"original": [{"startsAt": f"{jour}T{h}:00"} for h in hs]}}
+            return self.envoyer(200, {"results": [prog("Premier Contact", "Arrival", "2016-11-11", ["14:00", "20:30"]),
+                                                  prog("Parasite", "Gisaengchung", "2019-06-05", ["23:58"])], "pagination": {"page": 1, "totalPages": 1}})
         time.sleep(0.01)
         if p.startswith("/img/"):
             return self.envoyer(200, image("/" + p.split("/", 3)[3], p.split("/")[2]), "image/jpeg")
