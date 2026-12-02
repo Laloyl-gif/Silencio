@@ -139,6 +139,9 @@ async function chargerEtat() {
   const e = await api("/api/etat");
   S.etat = e; S.moi = e.profil; S.amis = e.amis || {}; S.version = e.version;
   majChrome();
+  // le code a été mis à jour pendant que Silencio tournait : la page est neuve mais le serveur est l'ancien
+  if (e.relancer && !document.querySelector(".bandeau-relancer")) document.body.insertAdjacentHTML("afterbegin",
+    `<div class="bandeau-relancer">Une mise à jour de Silencio est installée : ferme Silencio et relance-le pour qu'elle marche entièrement.</div>`);
   return e;
 }
 S.chargerEtat = chargerEtat;

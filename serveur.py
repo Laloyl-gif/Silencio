@@ -584,7 +584,7 @@ class App:
         app = self.stock.appareil
         g = self.synchro.reglages
         return {
-            "version": self.stock.version, "app": config.VERSION,
+            "version": self.stock.version, "app": config.VERSION, "relancer": config.version_disque() != config.VERSION,
             "profil": {k: v for k, v in self.stock.doc.items() if k != "miroirs"} if self.stock.doc else None,
             "amis": self.stock.amis,
             "appareil": {"profil": self.stock.pid, "tmdb": {"connecte": bool(self.tmdb.session),

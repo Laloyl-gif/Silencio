@@ -5,6 +5,14 @@ l'efface jamais. Sur Android, l'application donne ce dossier par la variable SIL
 """
 import os
 
+def version_disque():
+    """La version du code sur le disque (elle change quand on publie pendant que Silencio tourne)."""
+    try:
+        return open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION"), encoding="utf-8").read().strip()
+    except OSError:
+        return VERSION
+
+
 VERSION = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "VERSION"), encoding="utf-8").read().strip()
 RACINE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(RACINE, "web")
