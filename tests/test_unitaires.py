@@ -605,5 +605,18 @@ ms.action("watchlist", {"cle": "m:77", "val": True})
 ms.action("watchlist_raison", {"cle": "m:77", "val": "conseillé par Lily"})
 verifier(ms.doc["watchlist"]["m:77"]["note"] == "conseillé par Lily", "raison de la watchlist enregistrée")
 
+# ---- v27 : plusieurs « conseillé par », favoris à niveaux, fiche IMDb
+ms.action("watchlist_details", {"cle": "m:77", "conseils": ["Lily", "Étienne Frère"], "humeurs": ["À savourer"]})
+verifier(ms.doc["watchlist"]["m:77"].get("conseils") == ["Lily", "Étienne Frère"] and "Lily" in ms.doc["watchlist"]["m:77"].get("conseil", ""), ("conseillé par plusieurs personnes", ms.doc["watchlist"]["m:77"]))
+ms.action("favori", {"personne": {"id": 287, "nom": "Brad Pitt", "metier": "Acting"}, "val": True, "niveau": 1})
+fv = ms.doc["favoris"]["287"]
+verifier(fv.get("niveau") == 1 and fv.get("metier") == "Acting", ("favori à niveaux, dans son métier principal", fv))
+import imdbplus  # noqa: E402
+imdbplus.gql = lambda q, v=None: ({"title": {"aggregateRatingsBreakdown": {"histogram": {"histogramValues": [{"rating": 10, "voteCount": 5}, {"rating": 7, "voteCount": 3}]}}}} if "aggregate" in q
+    else {"title": {"technicalSpecifications": {"aspectRatios": {"items": [{"aspectRatio": "2.39 : 1"}]}, "soundMixes": {"items": []}, "colorations": {"items": []}, "cameras": {"items": []}}}} if "technical" in q
+    else {"title": {"filmingLocations": {"edges": [{"node": {"text": "Paris"}}]}}})
+fi = imdbplus.fiche("tt_test_v27")
+verifier(fi.get("histo", {}).get("10") == 5 and fi.get("ratio") == ["2.39 : 1"] and fi.get("lieux") == ["Paris"], ("fiche IMDb : répartition et fiche technique", fi))
+
 print(f"{OK} vérifications réussies")
 shutil.rmtree(DOSSIER, ignore_errors=True)

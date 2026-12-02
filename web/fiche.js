@@ -10,6 +10,8 @@ S.ficheEnrichie = (vue, cle, d, m, equipe, o) => {
   bandeOriginale($("[data-bo]", vue), d, m, equipe);
   anecdotes($("[data-anecdotes]", vue), cle);
   if (!o.tv) amisLb($("[data-amis-lb]", vue), cle, o.t);
+  if (!o.tv) { repartition($("[data-repartition]", vue), cle, o.t); ficheTechnique($("[data-tech]", vue), cle); }
+  classementFilm(vue, cle, m, o.t);
   // les thèmes (mots-clés TMDB, en anglais) traduits en français ; chacun ouvre les films qui le partagent
   const mcs = $$(".ff-tags .mc", vue);
   if (mcs.length) S.post("/api/traduire", { textes: mcs.map(a => a.textContent) }).then(r => mcs.forEach((a, i) => { if (r.r[i]) { a.title = a.textContent; a.textContent = r.r[i].toLowerCase(); } })).catch(() => {});
@@ -264,6 +266,68 @@ async function dessinerCarte(cv, x) {
   ctx.fillStyle = "rgba(255,255,255,.4)"; ctx.font = `600 26px ${police}`; ctx.fillText("Silencio", 72, H - 56);
 }
 
+// ------------------------------------------------------------------ notes du public, fiche technique, ton classement
+// la répartition des notes du public, comme sur Letterboxd : IMDb (1 à 10) et Letterboxd (½ à 5), ta note marquée
+let ficheImdb = {};
+const chargerFicheImdb = cle => ficheImdb[cle] || (ficheImdb[cle] = S.api("/api/fiche-imdb/" + cle).catch(() => ({})));
+function histo(valeurs, libelles, marque, titre, total) {
+  const max = Math.max(...valeurs, 1);
+  return `<div class="histo"><div class="histo-tete"><b>${titre}</b><span>${S.fmtNombre(total)} notes</span></div><div class="histo-barres">${valeurs.map((v, i) => `<i class="${i === marque ? "toi" : ""}" style="height:${Math.max(2, Math.round(v / max * 100))}%" title="${esc(libelles[i])} : ${S.fmtNombre(v)}"></i>`).join("")}</div>
+    <div class="histo-axe"><span>${libelles[0]}</span><span>${libelles[libelles.length - 1]}</span></div></div>`;
+}
+S.histoLb = null;
+function repartition(z, cle, t) {
+  if (!z) return;
+  const parties = {};
+  const peindre = () => {
+    const h = Object.values(parties).filter(Boolean);
+    if (!h.length) return;
+    z.hidden = false;
+    z.innerHTML = `<h2>Notes du public</h2><div class="histos">${h.join("")}</div>${t && t.note != null ? `<p class="mini discret">La barre blanche : ta note (${S.fmtNote(t.note)}).</p>` : ""}`;
+  };
+  chargerFicheImdb(cle).then(f => {
+    const v = Array.from({ length: 10 }, (_, i) => +(f.histo || {})[String(i + 1)] || 0);
+    if (!v.some(Boolean)) return;
+    parties.imdb = histo(v, Array.from({ length: 10 }, (_, i) => String(i + 1)), t && t.note != null ? Math.min(9, Math.max(0, Math.round(t.note) - 1)) : -1, "IMDb", v.reduce((a, b) => a + b, 0));
+    peindre();
+  });
+  // Letterboxd : arrive avec la section des amis (lue par l'extension)
+  S.histoLb = (c, valeurs) => {
+    if (c !== cle || !(valeurs || []).some(Boolean)) return;
+    parties.lb = histo(valeurs, ["½", "★", "★½", "★★", "★★½", "★★★", "★★★½", "★★★★", "★★★★½", "★★★★★"], t && t.note != null ? Math.min(9, Math.max(0, Math.round(t.note) - 1)) : -1, "Letterboxd", valeurs.reduce((a, b) => a + b, 0));
+    peindre();
+  };
+}
+// fiche technique : à l'ouverture, le format, le son, la couleur, les caméras et les lieux de tournage (IMDb)
+function ficheTechnique(det, cle) {
+  if (!det) return;
+  det.addEventListener("toggle", () => {
+    if (!det.open || det.dataset.charge) return;
+    det.dataset.charge = 1;
+    chargerFicheImdb(cle).then(f => {
+      const l = [["Format", f.ratio], ["Son", f.son], ["Couleur", f.couleur], ["Caméras", f.cameras], ["Tournage", f.lieux]].filter(([, v]) => (v || []).length);
+      const ancre = $("[data-tech-imdb]", det);
+      if (l.length && ancre) ancre.outerHTML = l.map(([k, v]) => `<dt>${k}</dt><dd>${v.map(esc).join(", ")}</dd>`).join("");
+    });
+  });
+}
+// ton classement de ce film : parmi tes films de la même année, du même réalisateur, et dans toutes tes notes
+function classementFilm(vue, cle, m, t) {
+  if (!t || t.note == null || !S.base) return;
+  const z = $(".ff-note", vue); if (!z) return;
+  const tous = Object.entries(S.vivants(S.moi.titres)).filter(([c, x]) => x.note != null && c[0] === cle[0]);
+  const rang = l => { const tri = l.map(([c, x]) => [c, x.note]).sort((a, b) => b[1] - a[1]); return { r: tri.findIndex(([c]) => c === cle) + 1, n: tri.length }; };
+  const memeAn = m.a ? tous.filter(([c]) => (S.info(c) || {}).a === m.a) : [];
+  const reals = m.re || m.eq?.real || [];
+  const memeReal = reals.length ? tous.filter(([c]) => ((S.info(c) || {}).re || (S.info(c) || {}).eq?.real || []).some(id => reals.includes(id))) : [];
+  const g = rang(tous), pct = Math.max(1, Math.round(g.r / g.n * 100));
+  const bouts = [];
+  if (memeAn.length > 2) { const x = rang(memeAn); bouts.push(`${x.r}<sup>${x.r === 1 ? "er" : "e"}</sup> sur ${x.n} de tes films de ${m.a}`); }
+  if (memeReal.length > 1) { const x = rang(memeReal); bouts.push(`${x.r}<sup>${x.r === 1 ? "er" : "e"}</sup> sur ${x.n} de tes films ${S.base.pers?.[reals[0]]?.n ? "de " + esc(S.base.pers[reals[0]].n) : "du même réalisateur"}`); }
+  if (g.n >= 20) bouts.push(pct <= 50 ? `top ${pct} % de tes notes` : `dans la moitié basse de tes notes`);
+  if (bouts.length) z.insertAdjacentHTML("beforeend", `<p class="ff-rang">${bouts.join(" · ")}</p>`);
+}
+
 // ------------------------------------------------------------------ notes détaillées, modifiables d'un coup depuis la fiche
 S.editerDetail = (cle, m) => {
   const t = S.monTitre(cle), detail = Object.assign({}, t.detail || {});
@@ -321,6 +385,7 @@ function amisLb(z, cle, t) {
   };
   const demander = () => S.api("/api/amis-lb/" + cle).then(r => {
     if (r.indispo || !z.isConnected) { if (r.indispo) z.hidden = true; return; }
+    if (r.histo && S.histoLb) S.histoLb(cle, r.histo);
     peindre(r);
     if (r.attente && essais++ < 30) {
       if (essais === 1) window.dispatchEvent(new Event("silencio-amis"));        // l'extension de ce Firefox, tout de suite

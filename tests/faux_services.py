@@ -457,7 +457,20 @@ class H(BaseHTTPRequestHandler):
                                "offers": [{"monetizationType": "FLATRATE", "availableToTime": dans10 + "T00:00:00Z", "package": {"packageId": 8, "clearName": "Netflix"}}]}}] if q == "Arrival" else []
             return self.envoyer(200, {"data": {"popularTitles": {"edges": edges}}})
         if u.path == "/imdbgql":
-            self.corps()
+            q = json.dumps(self.corps())
+            if "chartTitles" in q:
+                return self.envoyer(200, {"data": {"chartTitles": {"edges": [
+                    {"currentRank": 1, "node": {"id": "tt0111161", "titleText": {"text": "Les Évadés"}, "originalTitleText": {"text": "The Shawshank Redemption"}, "releaseYear": {"year": 1994}}},
+                    {"currentRank": 2, "node": {"id": "tt0166924", "titleText": {"text": "Mulholland Drive"}, "originalTitleText": {"text": "Mulholland Dr."}, "releaseYear": {"year": 2001}}},
+                    {"currentRank": 3, "node": {"id": "tt2543164", "titleText": {"text": "Premier Contact"}, "originalTitleText": {"text": "Arrival"}, "releaseYear": {"year": 2016}}}]}}})
+            if "aggregateRatingsBreakdown" in q:
+                return self.envoyer(200, {"data": {"title": {"aggregateRatingsBreakdown": {"histogram": {"histogramValues": [
+                    {"rating": i, "voteCount": v} for i, v in zip(range(1, 11), [900, 400, 600, 1200, 3000, 8000, 20000, 60000, 90000, 110000])]}}}}})
+            if "technicalSpecifications" in q:
+                return self.envoyer(200, {"data": {"title": {"technicalSpecifications": {"aspectRatios": {"items": [{"aspectRatio": "1.85 : 1"}]},
+                    "soundMixes": {"items": [{"text": "Dolby SR"}]}, "colorations": {"items": [{"text": "Couleur"}]}, "cameras": {"items": [{"camera": "Panavision Panaflex"}]}}}}})
+            if "filmingLocations" in q:
+                return self.envoyer(200, {"data": {"title": {"filmingLocations": {"edges": [{"node": {"text": "Los Angeles, Californie"}}]}}}})
             return self.envoyer(200, {"data": {"title": {"trivia": {"edges": [
                 {"node": {"text": {"plainText": "Lynch a écrit le film à partir d'un pilote de série refusé."}, "interestScore": {"usersInterested": 9, "usersVoted": 10}}},
                 {"node": {"text": {"plainText": "Anecdote moins populaire."}, "interestScore": {"usersInterested": 1, "usersVoted": 4}}}]}}}})

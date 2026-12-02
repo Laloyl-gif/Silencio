@@ -20,7 +20,7 @@ P.profil = async (vue, args, params) => {
   const ban = doc.profil?.banniere;
   const compat = pid ? St.compat("", pid) : null;
   const base = `#/profil${pid ? "/" + encodeURIComponent(pid) : ""}`;
-  const ONGLETS = [["films", "Films"], ["journal", "Journal"], ["watchlist", "Watchlist"], ["listes", "Listes"], ["critiques", "Critiques"], ["collection", "Collection"], ["seances", "Séances"], ["etiquettes", "Étiquettes"]];
+  const ONGLETS = [["films", "Films"], ["journal", "Journal"], ["watchlist", "Watchlist"], ["listes", "Listes"], ["critiques", "Critiques"], ["wrapped", "Wrapped"], ["personnes", "Personnes"], ["collection", "Collection"], ["seances", "Séances"], ["etiquettes", "Étiquettes"]];
   // ton année en direct : où tu en es, et à ce rythme où tu finiras
   const an = S.aujourdhui().slice(0, 4);
   const Va = V.filter(v => v.date?.startsWith(an) && !v.approx);
@@ -42,14 +42,19 @@ P.profil = async (vue, args, params) => {
     <div class="profil-tete">${S.avatar(pid || S.etat.appareil.profil, nom)}<div class="espace" style="min-width:0"><h1>${esc(nom)}</h1>${doc.profil?.bio ? `<div class="muet petit">${esc(doc.profil.bio)}</div>` : ""}${compat?.n ? `<div class="petit" style="color:var(--accent)">${compat.accord} % d'accord avec toi</div>` : ""}</div>
       ${pid ? "" : `<nav class="liens-tete"><button data-editer>Modifier</button><button class="tel" data-menu>Menu</button><a href="#/reglages">Réglages</a></nav>`}</div>
     <div class="chiffres-ligne"><span><b>${S.fmtNombre(T.filter(t => t.m?.ty !== "t").length)}</b> films</span><span><b>${S.fmtNombre(T.filter(t => t.m?.ty === "t").length)}</b> séries</span><span><b>${S.fmtNombre(heures)}</b> h</span><span><b>${S.fmtNote(moyenne(T.map(t => t.note).filter(n => n != null)))}</b> moy.</span></div>
+    ${(() => { // la répartition de tes notes, comme sur ton profil Letterboxd
+      const notes = T.map(t => t.note).filter(n => n != null); if (notes.length < 5) return "";
+      const cats = Array.from({ length: 20 }, (_, i) => (i + 1) / 2), cpt = cats.map(c => notes.filter(n => n === c).length), max = Math.max(...cpt, 1);
+      const mode = cats[cpt.indexOf(Math.max(...cpt))];
+      return `<a class="profil-histo" href="#/stats?o=chiffres" title="Tes notes"><div class="ph-barres">${cpt.map((v, i) => `<i style="height:${Math.max(3, Math.round(v / max * 100))}%" title="${S.fmtNote(cats[i])} : ${v}"></i>`).join("")}</div>
+        <div class="ph-axe"><span>½</span><span>moyenne <b>${S.fmtNote(Math.round(moyenne(notes) * 10) / 10)}</b> · le plus souvent <b>${S.fmtNote(mode)}</b></span><span>10</span></div></a>`; })()}
     ${pid ? "" : anneeDirect || `<a class="bouton principal bouton-wrapped" href="#/wrapped/${an}">Ton année ${an}</a>`}
     <div class="onglets">${ONGLETS.map(([k, l]) => `<a href="${base}?o=${k}"><button class="${onglet === k ? "actif" : ""}">${l}</button></a>`).join("")}</div>
     <div data-contenu></div>`;
   const z = $("[data-contenu]", vue);
   const ed = $("[data-editer]", vue); if (ed) ed.onclick = editerProfil;
   ({ films: () => ongletFilms(z, pid, T), journal: () => rendreJournal(z, doc, pid), watchlist: () => grilleCles(z, Object.entries(S.vivants(doc.watchlist)).sort((a, b) => (b[1].ajout || "").localeCompare(a[1].ajout || "")).map(([c]) => c), "Watchlist vide"),
-    listes: () => cartesListes(z, doc, pid), critiques: () => critiques(z, V), citations: () => citations(z, doc),
-    personnes: () => { const f = Object.entries(S.vivants(doc.favoris)); z.innerHTML = f.length ? `<div class="grille">${f.map(([id, p]) => `<a class="personne-v" style="width:auto" href="#/personne/${id}">${S.portrait(p.photo, p.nom)}${esc(p.nom)}<span>${esc(S.METIERS[p.metier] || "")}</span></a>`).join("")}</div>` : S.vide("Aucune personne favorite", "Le cœur sur la page d'un réalisateur, d'un acteur, d'un chef op…"); },
+    listes: () => cartesListes(z, doc, pid), critiques: () => critiques(z, V), citations: () => citations(z, doc), personnes: () => personnesFavorites(z, doc), wrapped: () => pid ? (z.innerHTML = S.vide("Le Wrapped est sur ton profil")) : wrappedMois(z, V, ""),
     collection: () => { const c = Object.entries(S.vivants(doc.titres)).filter(([, t]) => t.collection); const fmts = [...new Set(c.map(([, t]) => t.collection.format))]; z.innerHTML = c.length ? `<div class="puces" style="margin-bottom:12px">${fmts.map(f => `<span class="puce">${esc(f)}, ${c.filter(([, t]) => t.collection.format === f).length}</span>`).join("")}</div><div class="grille">${c.map(([k, t]) => S.vignette(k, { sous: [t.collection.format, t.collection.edition].filter(Boolean).join(", ") })).join("")}</div>` : S.vide("Ta collection est vide", "Bouton « Collection » sur la page d'un film (Blu-ray, DVD, 4K…)."); },
     seances: () => seances(z, V), annees: () => annees(z, V),
     etiquettes: () => { const par = {}; T.forEach(t => (t.etiquettes || []).forEach(e => (par[e] = par[e] || []).push(t)));
@@ -141,6 +146,50 @@ function critiques(z, V) {
   const l = V.filter(v => v.critique).reverse();
   z.innerHTML = l.length ? l.map(v => `<div class="critique"><a class="flex" href="#/titre/${v.cle}">${S.affiche(S.info(v.cle) || {}, { taille: "w92" }).replace('class="affiche"', 'class="affiche" style="width:36px"')}<span class="espace"><b style="font-weight:550">${esc(S.nomTitre(S.info(v.cle)))}</b><br><span class="mini discret">${S.fmtDate(v.date)}</span></span>${v.note != null ? `<span class="note-txt">${S.fmtNote(v.note)}</span>` : ""}</a><p>${esc(v.critique)}</p></div>`).join("") : S.vide("Aucune critique");
 }
+// Wrapped : une carte par mois (et par année), qui lance le récap en plein écran
+function wrappedMois(z, V, pid) {
+  const mois = {};
+  for (const v of V) if (v.date && v.date.length >= 7 && !v.approx) (mois[v.date.slice(0, 7)] = mois[v.date.slice(0, 7)] || []).push(v);
+  const codes = Object.keys(mois).sort().reverse();
+  if (!codes.length) { z.innerHTML = S.vide("Rien à résumer", "Ton journal est vide."); return; }
+  const carte = (code, l) => {
+    const cles = [...new Set(l.map(v => v.cle))];
+    const notes = cles.map(c => (pid ? S.docDe(pid).titres?.[c]?.note : S.monTitre(c).note)).filter(n => n != null);
+    const best = cles.map(c => [c, pid ? S.docDe(pid).titres?.[c]?.note : S.monTitre(c).note]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1])[0];
+    const m = S.info(best ? best[0] : cles[0]) || {};
+    const min = cles.reduce((s, c) => s + ((S.info(c) || {}).ty === "m" ? (S.info(c) || {}).r || 0 : 0), 0);
+    return `<a class="wm-carte" href="#/wrapped/${code}?retour=profil">${m.fd || m.af ? `<img src="${S.img(m.fd || m.af, m.fd ? "w780" : "w342")}" alt="" loading="lazy">` : ""}<div class="wm-voile"></div>
+      <div class="wm-txt"><b>${esc(code.length === 4 ? code : S.fmtDate(code))}</b><span>${S.pluriel(cles.length, "titre")} · ${S.fmtNombre(Math.round(min / 60))} h${notes.length ? ` · ${S.fmtNote(Math.round(notes.reduce((a, b) => a + b, 0) / notes.length * 10) / 10)}` : ""}</span>${best ? `<em>${esc(S.nomTitre(m))}</em>` : ""}</div></a>`;
+  };
+  const annees = [...new Set(codes.map(c => c.slice(0, 4)))];
+  z.innerHTML = annees.map(a => `<section class="wm-annee"><h2>${a}</h2><div class="wm-grille">${carte(a, codes.filter(c => c.startsWith(a)).flatMap(c => mois[c]))}${codes.filter(c => c.startsWith(a)).map(c => carte(c, mois[c])).join("")}</div></section>`).join("");
+}
+
+// tes personnes favorites, rangées par niveau (★★★, ★★, ★, à suivre) puis par métier principal
+function personnesFavorites(z, doc) {
+  const fav = Object.entries(S.vivants(doc.favoris));
+  if (!fav.length) { z.innerHTML = S.vide("Aucune personne favorite", "Sur la fiche d'une personne, choisis ★★★, ★★, ★ ou « À suivre »."); return; }
+  const METIERS = [["acteur", "Acteurs et actrices"], ["real", "Réalisation"], ["scen", "Scénario"], ["image", "Image"], ["musique", "Musique"], ["montage", "Montage"]];
+  const NIV = [[3, "★★★", "Panthéon"], [2, "★★", "J'adore"], [1, "★", "J'aime bien"], [0, "À suivre", "Tu les suis pour leurs sorties"]];
+  z.innerHTML = NIV.map(([n, l, sous]) => {
+    const ici = fav.filter(([, p]) => (p.niveau ?? 3) === n);
+    if (!ici.length) return "";
+    const parMetier = METIERS.map(([k, lib]) => [lib, ici.filter(([, p]) => (p.metier || "acteur") === k)]).filter(([, x]) => x.length);
+    return `<section class="fav-niveau"><h2><span class="fav-etoiles">${l}</span> <small>${sous} · ${ici.length}</small></h2>${parMetier.map(([lib, x]) => `<h3>${lib}</h3><div class="fav-grille">${x.sort((a, b) => (a[1].nom || "").localeCompare(b[1].nom || "")).map(([id, p]) => `<a class="personne-v" href="#/personne/${id}">${S.portrait(p.photo, p.nom)}<b>${esc(p.nom)}</b></a>`).join("")}</div>`).join("")}</section>`;
+  }).join("") + `<section class="fav-niveau"><h2>Leurs prochaines sorties <small>tous niveaux, « À suivre » compris</small></h2><div data-fav-sorties>${S.chargement()}</div></section>`;
+  // les films et séries à venir de ces personnes, en tête ceux des favoris les mieux classés
+  const niv = id => (doc.favoris[id]?.niveau ?? 3);
+  const peindre = r => {
+    const zs = $("[data-fav-sorties]", z); if (!zs) return;
+    const l = (r || []).filter(x => !x.sortie && !x.vu).sort((a, b) => Math.max(...b.personnes.map(p => niv(p.id))) - Math.max(...a.personnes.map(p => niv(p.id))) || (a.date || "9").localeCompare(b.date || "9")).slice(0, 12);
+    l.forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, fd: x.fd, a: x.date ? +x.date.slice(0, 4) : null });
+    zs.innerHTML = l.length ? `<div class="grille">${l.map(x => S.vignette(x.cle, { info: `${x.personnes.map(p => p.nom).slice(0, 2).join(", ")}${x.date ? " · " + S.fmtDate(x.date, true) : ""}` })).join("")}</div>`
+      : `<p class="mini discret">Rien d'annoncé pour l'instant.</p>`;
+  };
+  if (S.memo.sorties) peindre(S.memo.sorties);
+  else S.api("/api/sorties").then(d => { S.memo.sorties = d.r; peindre(d.r); }).catch(() => peindre([]));
+}
+
 function citations(z, doc) {
   const l = Object.entries(S.vivants(doc.titres)).flatMap(([c, t]) => (t.citations || []).map(x => [c, x]));
   z.innerHTML = l.length ? l.map(([c, x]) => `<div class="citation">${esc(x)}<div class="mini" style="font-family:var(--sans);font-style:normal;margin-top:6px"><a href="#/titre/${c}" style="color:var(--texte-2)">— ${esc(S.nomTitre(S.info(c)))}</a></div></div>`).join("") : S.vide("Aucune citation", "Ajoute tes répliques préférées depuis la page d'un film.");
@@ -337,7 +386,7 @@ P.watchlist = (vue) => {
     const m = S.info(c) || {}, p = S.rangPrio(e), dep = (S.memo.departs || {})[c];
     const amis = Object.entries(S.amis).filter(([, a]) => S.dansWatchlist(c, a));
     const dj = dep ? new Date(dep.jusqua + "T12:00") : null;
-    const info = [(e.humeurs || []).join(", "), e.conseil ? `conseillé par ${e.conseil}` : "", e.note ? `« ${e.note} »` : ""].filter(Boolean).join(" · ");
+    const info = [S.humeursDe(e).join(", "), S.conseilsDe(e).length ? `conseillé par ${S.conseilsDe(e).join(", ")}` : "", e.note ? `« ${e.note} »` : ""].filter(Boolean).join(" · ");
     return `<div class="carte-wl ${p < 9 ? "prio prio-" + p : ""} ${dep ? "depart" : ""}">${S.vignette(c, { info, badge: p < 9 ? `P${p}` : "", alerte: dep ? `Quitte ${dep.plateforme} ${dj.getDate()}/${String(dj.getMonth() + 1).padStart(2, "0")}` : "" })}
       <button class="prio-bouton wl-modifier" data-modifier="${c}">Modifier</button>${amis.length ? `<div class="amis-wl">${amis.slice(0, 3).map(([id, a]) => S.avatar(id, a.profil?.nom, 20)).join("")}</div>` : ""}</div>`;
   };
@@ -347,14 +396,14 @@ P.watchlist = (vue) => {
     $("[data-dispo]", vue).classList.toggle("actif", f.dispo);
     const wl = Object.entries(S.vivants(S.moi.watchlist));
     // les humeurs : une puce chacune (avec le nombre de titres), « Toutes » rangées par humeur
-    const humeurs = [...new Set([...S.mesHumeurs(), ...wl.flatMap(([, e]) => e.humeurs || [])])].filter(h => wl.some(([, e]) => (e.humeurs || []).includes(h)));
-    $("[data-humeurs-f]", vue).innerHTML = `<button class="${!f.humeur ? "actif" : ""}" data-hf="">Toutes</button>${humeurs.map(h => `<button class="${f.humeur === h ? "actif" : ""}" data-hf="${esc(h)}">${esc(h)} <span>${wl.filter(([, e]) => (e.humeurs || []).includes(h)).length}</span></button>`).join("")}`;
+    const humeurs = [...new Set([...S.mesHumeurs(), ...wl.flatMap(([, e]) => S.humeursDe(e))])].filter(h => wl.some(([, e]) => S.humeursDe(e).includes(h)));
+    $("[data-humeurs-f]", vue).innerHTML = `<button class="${!f.humeur ? "actif" : ""}" data-hf="">Toutes</button>${humeurs.map(h => `<button class="${f.humeur === h ? "actif" : ""}" data-hf="${esc(h)}">${esc(h)} <span>${wl.filter(([, e]) => S.humeursDe(e).includes(h)).length}</span></button>`).join("")}`;
     $$("[data-hf]", vue).forEach(b => b.onclick = () => { f.humeur = b.dataset.hf; peindre(); });
     const dispo = S.memo.dispo || {};
     // « J'ai X minutes » : les films qui tiennent dans ce temps (les séries : un épisode), les plus longs d'abord
     const duree = c => { const m = S.info(c) || {}; return m.ty === "t" ? (m.dep || null) : (m.r || null); };
     let l = wl.filter(([c, e]) => (!f.type || c[0] === f.type) && (!f.minutes || (duree(c) && duree(c) <= f.minutes)) && (!f.prio || S.rangPrio(e) === f.prio)
-      && (!f.humeur || (e.humeurs || []).includes(f.humeur)) && (!f.dispo || (dispo[c] || []).some(id => !mesPlat.length || mesPlat.includes(id))));
+      && (!f.humeur || S.humeursDe(e).includes(f.humeur)) && (!f.dispo || (dispo[c] || []).some(id => !mesPlat.length || mesPlat.includes(id))));
     l.sort((a, b) => S.trierWatchlist(a, b));
     if (f.minutes) l.sort((a, b) => S.rangPrio(a[1]) - S.rangPrio(b[1]) || (duree(b[0]) || 0) - (duree(a[0]) || 0));
     // bientôt retirés de tes plateformes : en tête, le plus proche d'abord
@@ -367,7 +416,7 @@ P.watchlist = (vue) => {
     if (!l.length) { z.innerHTML = aide + S.vide(f.minutes ? `Rien de ${S.duree(f.minutes)} ou moins` : "Rien ici"); return; }
     // sans filtre d'humeur et s'il y a des humeurs : une rangée par humeur, puis « Sans humeur »
     if (!f.humeur && humeurs.length) {
-      const blocs = [...humeurs.map(h => [h, l.filter(([, e]) => (e.humeurs || []).includes(h))]), ["Sans humeur", l.filter(([, e]) => !(e.humeurs || []).length)]].filter(([, x]) => x.length);
+      const blocs = [...humeurs.map(h => [h, l.filter(([, e]) => S.humeursDe(e).includes(h))]), ["Sans humeur", l.filter(([, e]) => !S.humeursDe(e).length)]].filter(([, x]) => x.length);
       z.innerHTML = aide + blocs.map(([h, x]) => `<section class="wl-bloc"><h2>${esc(h)} <span>${x.length}</span></h2><div class="grille">${x.map(carte).join("")}</div></section>`).join("");
     } else z.innerHTML = aide + `<div class="grille">${l.map(carte).join("")}</div>`;
     $$("[data-modifier]", z).forEach(b => b.onclick = ev => { ev.preventDefault(); S.fenetreWatchlist(b.dataset.modifier); });
@@ -621,21 +670,29 @@ S.completer = (liste, i = 0) => {
 // ta note comparée à la moyenne de tes notes détaillées : Silencio propose la note la plus proche (au demi-point)
 // quand l'écart atteint 0,5
 function rubriqueCoherence(z) {
-  const gardees = new Set(S.reglage("coherence_gardees", []) || []);
+  // un film traité (note changée ou gardée) ne revient plus
+  const traites = new Set(S.reglage("coherence_gardees", []) || []);
   const l = Object.entries(S.vivants(S.moi.titres)).map(([c, t]) => {
     const md = S.moyenneDetail(t.detail);
-    if (md == null || t.note == null || gardees.has(c)) return null;
+    if (md == null || t.note == null || traites.has(c)) return null;
     const prop = Math.round(md * 2) / 2;
     return Math.abs(t.note - prop) >= 0.5 ? { c, t, md, prop } : null;
   }).filter(Boolean).sort((a, b) => Math.abs(b.t.note - b.prop) - Math.abs(a.t.note - a.prop));
-  z.innerHTML = `<p class="pf-intro">Les films où ta note s'éloigne d'au moins 0,5 de la moyenne de tes notes détaillées. Silencio propose la note la plus proche ; à toi de voir.</p>
-    ${l.length ? `<div class="toi-actions" style="margin:10px 0 14px"><button class="bouton principal" data-tout>Tout appliquer (${l.length})</button></div>
-    <div class="lignes">${l.map(x => { const m = S.info(x.c) || {}; return `<div class="ligne coh" data-c="${x.c}"><a href="#/titre/${x.c}">${S.affiche(m, { taille: "w92" })}</a><div class="corps"><b>${esc(S.nomTitre(m))}</b><span>ta note <b>${S.fmtNote(x.t.note)}</b> → <b>${S.fmtNote(x.prop)}</b> · moyenne détaillée ${S.fmtNote(Math.round(x.md * 100) / 100)}</span></div><div class="coh-b"><button class="bouton petit principal" data-appliquer="${x.c}">Appliquer</button><button class="lien" data-garder="${x.c}">Garder la mienne</button></div></div>`; }).join("")}</div>`
-      : `<p class="pf-intro">Tes notes sont cohérentes avec tes notes détaillées.</p>`}`;
-  const appliquer = async (c, toast = true) => { const x = l.find(y => y.c === c); await S.agir("noter", { cle: c, note: x.prop }, { toast: toast ? `Noté ${S.fmtNote(x.prop)}` : false, sansRendu: true }); };
-  $$("[data-appliquer]", z).forEach(b => b.onclick = async () => { await appliquer(b.dataset.appliquer); rubriqueCoherence(z); });
-  $$("[data-garder]", z).forEach(b => b.onclick = async () => { await S.agir("profil", { champs: { reglages: { coherence_gardees: [...gardees, b.dataset.garder] } } }, { toast: "Ta note est gardée", sansRendu: true }); rubriqueCoherence(z); });
-  const t = $("[data-tout]", z); if (t) t.onclick = async () => { if (!(await S.demander("Tout appliquer ?", `${S.pluriel(l.length, "note")} vont changer.`, "Appliquer", "Annuler"))) return; for (const x of l) await appliquer(x.c, false); S.toast(`${S.pluriel(l.length, "note")} ajustées`); rubriqueCoherence(z); };
+  const notes = Array.from({ length: 20 }, (_, i) => (i + 1) / 2);
+  z.innerHTML = `<p class="pf-intro">Les films où ta note s'éloigne d'au moins 0,5 de la moyenne de tes notes détaillées. Choisis la note que tu veux (Silencio en propose une) ou garde la tienne : le film ne reviendra plus.</p>
+    ${l.length ? `<div class="lignes">${l.map(x => { const m = S.info(x.c) || {}; return `<div class="ligne coh" data-c="${x.c}"><a href="#/titre/${x.c}">${S.affiche(m, { taille: "w92" })}</a><div class="corps"><b>${esc(S.nomTitre(m))}</b><span>ta note <b>${S.fmtNote(x.t.note)}</b> · moyenne détaillée <b>${S.fmtNote(Math.round(x.md * 100) / 100)}</b></span>
+      <div class="coh-choix"><button class="bouton petit principal" data-mettre="${x.c}" data-v="${x.prop}">Mettre ${S.fmtNote(x.prop)}</button>
+      <select class="champ" data-autre="${x.c}"><option value="">Autre note…</option>${notes.map(n => `<option value="${n}">${S.fmtNote(n)}</option>`).join("")}</select>
+      <button class="lien" data-garder="${x.c}">Garder ${S.fmtNote(x.t.note)}</button></div></div></div>`; }).join("")}</div>`
+      : `<p class="pf-intro">Rien à revoir : tes notes sont cohérentes avec tes notes détaillées.</p>`}`;
+  const traiter = async (c, note) => {
+    if (note != null) await S.agir("noter", { cle: c, note }, { toast: `Noté ${S.fmtNote(note)}`, sansRendu: true });
+    await S.agir("profil", { champs: { reglages: { coherence_gardees: [...traites, c] } } }, { toast: note == null ? "Ta note est gardée" : false, sansAnnuler: true, sansRendu: true });
+    rubriqueCoherence(z);
+  };
+  $$("[data-mettre]", z).forEach(b => b.onclick = () => traiter(b.dataset.mettre, +b.dataset.v));
+  $$("[data-autre]", z).forEach(x => x.onchange = () => { if (x.value) traiter(x.dataset.autre, +x.value); });
+  $$("[data-garder]", z).forEach(b => b.onclick = () => traiter(b.dataset.garder, null));
 }
 
 function rubriqueCompleter(z) {

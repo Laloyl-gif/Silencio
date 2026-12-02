@@ -494,9 +494,28 @@ with sync_playwright() as p:
     pg.wait_for_timeout(900)
     capture(pg, "16_tel_decouvrir", plein=True)
     pg.goto(URL + "/#/personne/5602")
-    pg.wait_for_selector(".pers-tete")
+    pg.wait_for_selector(".pers-banniere")
     pg.wait_for_timeout(700)
     capture(pg, "17_tel_personne")
+    # v27 : favori à niveaux depuis la page personne
+    pg.click(".pers-banniere [data-niveau='2']")
+    pg.wait_for_timeout(600)
+    fav = api("/api/etat")["profil"]["favoris"]
+    assert any(v.get("niveau") == 2 for v in fav.values()), fav
+    pg.goto(URL + "/#/profil?o=personnes")
+    pg.wait_for_selector(".fav-niveau, .fav-groupe, [class*=fav-]")
+    capture(pg, "17b_tel_profil_personnes")
+    pg.goto(URL + "/#/profil?o=wrapped")
+    pg.wait_for_selector("[class*=wm-]")
+    capture(pg, "17c_tel_profil_wrapped")
+    # v27 : tirage au sort avec plateforme, humeur, tag, durée, genre
+    pg.goto(URL + "/#/")
+    pg.wait_for_selector("[data-tirage]", timeout=10000)
+    pg.click("[data-tirage]")
+    pg.wait_for_selector(".modale")
+    pg.wait_for_timeout(800)
+    capture(pg, "17d_tel_tirage")
+    pg.keyboard.press("Escape")
     pg.goto(URL + "/#/wrapped/2026")
     pg.wait_for_selector(".w-carte")
     for k in range(5):
@@ -528,19 +547,29 @@ with sync_playwright() as p:
     pp.evaluate("document.querySelectorAll('.ff-pf').forEach(d => d.open = true)")
     pp.wait_for_timeout(300)
     capture(pp, "21b_pc_film_envoi")
-    # anneau : toucher, puis la rangée ; annulation au clavier
+    # anneau : toucher ouvre la fenêtre « Ta note » ; annulation au clavier
+    assert not pp.locator(".ff-note .zone-rangee:visible").count(), "plus de rangée 1-10 sous l'anneau"
     pp.click(".ff-note .anneau")
-    pp.locator(".ff-note .case-note").nth(8).click()
+    pp.wait_for_selector(".modale .case-note")
+    capture(pp, "21c_pc_fenetre_note")
+    pp.locator(".modale .case-note").nth(8).click()
     pp.wait_for_timeout(900)
     assert api("/api/etat")["profil"]["titres"]["m:1018"]["note"] == 9
     pp.keyboard.press("z")
     pp.wait_for_timeout(500)
     assert api("/api/etat")["profil"]["titres"]["m:1018"]["note"] == 10, "annulation"
     pp.goto(URL + "/#/personne/5602")
-    pp.wait_for_selector(".pers-tete")
+    pp.wait_for_selector(".pers-banniere")
     pp.wait_for_timeout(1500)
     capture(pp, "22_pc_personne")
     pp.screenshot(path=os.path.join(CAPT, "22b_pc_personne_long.png"), full_page=True)
+    pp.goto(URL + "/#/stats?o=chiffres")                                  # v27 : records, contre le public, Top 250
+    pp.wait_for_selector("[data-bloc=records] .records")
+    pp.wait_for_selector("[data-bloc=contre_public] svg")
+    pp.wait_for_selector("[data-bloc=top250] .t250", timeout=15000)
+    pp.locator("[data-bloc=records]").scroll_into_view_if_needed()
+    pp.wait_for_timeout(600)
+    pp.screenshot(path=os.path.join(CAPT, "23c_pc_stats_chiffres.png"), full_page=True)
     pp.goto(URL + "/#/stats?o=gouts")
     pp.wait_for_selector("[data-bloc=pays] svg")
     pp.wait_for_timeout(1500)
@@ -679,16 +708,23 @@ with sync_playwright() as p:
     api("/api/action", {"type": "titre", "cle": "m:1018", "champs": {"detail": {"scenario": 6, "jeu": 6, "image": 7}}})
     pp.goto(URL + "/#/reglages/coherence")
     pp.reload()
-    pp.wait_for_selector("[data-coherence] [data-appliquer='m:1018']")
+    pp.wait_for_selector("[data-coherence] [data-mettre='m:1018']")
     capture(pp, "48_pc_coherence")
-    pp.click("[data-coherence] [data-appliquer='m:1018']")
+    pp.select_option("[data-coherence] [data-autre='m:1018']", "7")
     pp.wait_for_timeout(600)
-    assert api("/api/etat")["profil"]["titres"]["m:1018"]["note"] == 6.5, "note ajustée vers la moyenne détaillée"
+    assert api("/api/etat")["profil"]["titres"]["m:1018"]["note"] == 7, "note choisie librement"
+    pp.reload()
+    pp.wait_for_timeout(900)
+    assert not pp.locator("[data-coherence] [data-mettre='m:1018']").count(), "un film traité n'est plus reproposé"
     # récap du mercredi : une seule notification avec les nouveautés de la semaine
     rec = api("/api/recap-mercredi")
     assert rec.get("texte") and "Le Film Nouveau" in rec["texte"], rec
     pp.goto(URL + "/#/titre/m:1018")
     pp.wait_for_selector("[data-anecdotes]:not([hidden])")
+    pp.wait_for_selector("[data-repartition]:not([hidden]) .histo", timeout=10000)   # v27 : notes du public
+    assert pp.locator(".ff-rang").count(), "ton classement de ce film"
+    pp.click("[data-tech] summary")
+    pp.wait_for_function("document.querySelector('[data-tech]').textContent.includes('Format')", timeout=8000)
     pp.wait_for_selector("[data-detail-moy] b")
     pp.wait_for_timeout(800)
     capture(pp, "38_pc_fiche_enrichie", plein=True)

@@ -101,8 +101,12 @@ S.COMPAGNONS_DEFAUT = [{ nom: "Soirée Coco", personnes: ["Coco", "Guillaume", "
 S.normNom = n => String(n || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/\s+/g, " ").trim();
 S.nomCanonique = n => { const k = S.normNom(n); return S.mesPersonnes().find(p => S.normNom(p) === k) || n; };
 // humeurs de la watchlist : prêtes à l'emploi, et celles que tu crées
-S.HUMEURS_DEFAUT = ["Chill", "Grande soirée", "À voir au ciné", "À plusieurs", "Classique à rattraper"];
-S.mesHumeurs = () => S.reglage("humeurs", null) || S.HUMEURS_DEFAUT;
+S.HUMEURS_DEFAUT = ["Chill", "À savourer", "Classique à rattraper", "Sortie attendue"];
+const HUMEURS_RETIREES = ["Grande soirée", "À voir au ciné", "À plusieurs"];
+S.mesHumeurs = () => { const r = S.reglage("humeurs", null); return r ? [...new Set(r.map(h => h === "Grande soirée" ? "À savourer" : h).filter(h => !HUMEURS_RETIREES.includes(h)))] : S.HUMEURS_DEFAUT; };
+// les humeurs d'un titre de watchlist (« Grande soirée » est devenue « À savourer »)
+S.humeursDe = e => [...new Set((e?.humeurs || []).map(h => h === "Grande soirée" ? "À savourer" : h).filter(h => !HUMEURS_RETIREES.includes(h)))];
+S.conseilsDe = e => e?.conseils || (e?.conseil ? e.conseil.split(",").map(x => x.trim()).filter(Boolean) : []);
 S.mesPersonnes = () => S.reglage("personnes", null) || [...new Set([...S.PERSONNES_DEFAUT, ...S.mesCompagnons().flatMap(g => g.personnes)])];
 S.mesCinemas = () => S.reglage("cinemas", null) || S.CINEMAS_DEFAUT;
 S.mesCompagnons = () => (S.reglage("compagnons", null) || S.COMPAGNONS_DEFAUT).filter(g => (g.personnes || []).length > 1);

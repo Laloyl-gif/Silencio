@@ -54,6 +54,8 @@ G.points = (conteneur, o) => {
   if (o.x?.titre) g.append("text").attr("class", "titre-axe").attr("x", c.iw).attr("y", c.ih + 30).attr("text-anchor", "end").text(o.x.titre);
   if (o.y?.titre) g.append("text").attr("class", "titre-axe").attr("x", -c.m.g + 2).attr("y", -4).text(o.y.titre);
   const px = p => x(p.x) ?? 0;
+  if (o.diagonale) { const [a0, a1] = [Math.max(x.domain()[0], y.domain()[0]), Math.min(x.domain()[1], y.domain()[1])];
+    if (a1 > a0) g.append("line").attr("x1", x(a0)).attr("y1", y(a0)).attr("x2", x(a1)).attr("y2", y(a1)).attr("stroke", "rgba(255,255,255,.35)").attr("stroke-dasharray", "4 4"); }
   for (const s of series) {
     const pts = o.x?.type === "cat" ? s.points : [...s.points].sort((a, b) => a.x - b.x);
     if (s.aire) g.append("path").datum(pts).attr("fill", s.couleur).attr("opacity", .12).attr("d", d3.area().x(px).y0(c.ih).y1(p => y(p.y)).curve(d3.curveMonotoneX));

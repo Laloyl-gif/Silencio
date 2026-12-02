@@ -505,7 +505,36 @@
         if (critiques.length >= 15) break;
       }
     } catch (e) { if (e instanceof Bloque) throw e; }
-    return { slug: f.slug, amis, critiques };
+    // la répartition des notes du public (10 barres, de ½ à 5 étoiles)
+    let histo = [];
+    try {
+      const h = await pageDoc(`/csi/film/${f.slug}/rating-histogram/`);
+      const barres = h ? [...h.querySelectorAll(".rating-histogram-bar, li.rating-histogram-bar, .rating-histogram li")] : [];
+      histo = barres.map(b => { const t = (b.querySelector("a, i, span") || b).getAttribute("title") || b.getAttribute("data-original-title") || b.textContent || "";
+        const m = t.replace(/[\s\u202f.,]/g, "").match(/^(\d+)/); return m ? +m[1] : 0; }).slice(0, 10);
+    } catch (e) { if (e instanceof Bloque) throw e; }
+    return { slug: f.slug, amis, critiques, histo };
+  }
+  // le Top 250 officiel de Letterboxd (liste publique), page par page
+  async function top250(ctx) {
+    pseudo = ctx.pseudo || pseudo;
+    const items = [];
+    for (let page = 1; page <= 4 && items.length < 250; page++) {
+      const doc = await pageDoc(`/dave/list/official-top-250-narrative-feature-films/${page > 1 ? `page/${page}/` : ""}`);
+      if (!doc) break;
+      const avant = items.length;
+      for (const el of doc.querySelectorAll("[data-film-slug], [data-item-slug]")) {
+        const slug = el.getAttribute("data-film-slug") || el.getAttribute("data-item-slug");
+        if (!slug || items.some(x => x.slug === slug)) continue;
+        const nom = el.getAttribute("data-item-name") || el.getAttribute("data-film-name") || (el.querySelector("img") || {}).alt || "";
+        const m = nom.match(/^(.*?)\s*\((\d{4})\)\s*$/);
+        items.push({ rang: items.length + 1, slug, titre: m ? m[1] : nom, annee: m ? +m[2] : (+el.getAttribute("data-film-release-year") || null) });
+      }
+      if (items.length === avant) break;
+      await pause(hasard(400, 900));
+    }
+    if (!items.length) throw new Error("liste Top 250 illisible");
+    return items;
   }
   // les dernières notes des comptes que tu suis : leur liste (/pseudo/following/), puis le flux RSS public de chacun
   async function filAmis(ctx) {
@@ -547,10 +576,11 @@
     return items;
   }
 
-  if (FOND) { (globalThis.__silencioExec ||= {}).lb = executer; globalThis.__silencioLire = { amisFilm, filAmis }; }
+  if (FOND) { (globalThis.__silencioExec ||= {}).lb = executer; globalThis.__silencioLire = { amisFilm, filAmis, top250 }; }
   else B.runtime.onMessage.addListener(m => {
     if (m && m.type === "silencio-executer") return executer(m.ops, m.ctx || {}, !!m.aBlanc);
     if (m && m.type === "silencio-amis-film") return amisFilm(m.ctx || {}, m.tmdb).catch(e => ({ erreur: String(e && e.message || e) }));
+    if (m && m.type === "silencio-top250") return top250(m.ctx || {}).then(items => ({ items })).catch(e => ({ erreur: String(e && e.message || e) }));
     if (m && m.type === "silencio-fil-amis") return filAmis(m.ctx || {}).then(items => ({ items })).catch(e => ({ erreur: String(e && e.message || e) }));
     if (m && m.type === "silencio-diagnostic") return diagnostic(m.ctx || {}, m.temoin, !!m.complet).catch(e => ({ etapes: [{ etat: "erreur", texte: "Le test Letterboxd a planté", detail: String(e && e.message || e) }] }));
   });

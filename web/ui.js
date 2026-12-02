@@ -86,9 +86,19 @@ S.anneau = (valeur, onChange, o = {}) => {
   const rangee = S.rangee(v, nv => { w.dataset.touche = 1; v = nv; peindre(); onChange && onChange(nv); }, { delai: 450 });
   rangee.addEventListener("click", () => { w.classList.add("ouvert"); v = rangee.valeur(); peindre(); $(".anneau", w).classList.remove("pop"); void w.offsetWidth; $(".anneau", w).classList.add("pop"); });
   $(".zone-rangee", w).append(rangee);
-  $(".anneau", w).onclick = () => { if (!w.classList.contains("toujours")) w.classList.toggle("ouvert"); };
+  $(".anneau", w).onclick = () => w.classList.toggle("ouvert");
   w.fixer = x => { v = x; rangee.fixer(x); peindre(); };
-  if (o.ouvert) w.classList.add("ouvert", "toujours");                 // la rangée de notes visible d'emblée
+  // o.fenetre : la rangée de notes n'est pas sous l'anneau ; toucher l'anneau ouvre une petite fenêtre pour noter
+  if (o.fenetre) {
+    w.classList.add("anneau-fenetre");
+    $(".anneau", w).onclick = () => {
+      const r2 = S.rangee(v, nv => { v = nv; peindre(); onChange && onChange(nv); setTimeout(() => S.fermerModale(), 350); }, { delai: 450, grande: true });
+      const corps = el(`<div class="note-fen"><p class="mini discret">Touche une note ; touche-la deux fois pour le demi-point.</p><div data-r></div>${v != null ? `<button class="lien" data-retirer>Retirer ta note</button>` : ""}</div>`);
+      $("[data-r]", corps).append(r2);
+      S.ouvrirModale({ titre: "Ta note", corps });
+      const ret = $("[data-retirer]", corps); if (ret) ret.onclick = () => { v = null; peindre(); onChange && onChange(null); S.fermerModale(); };
+    };
+  }
   peindre(false); requestAnimationFrame(() => requestAnimationFrame(() => peindre()));
   return w;
 };

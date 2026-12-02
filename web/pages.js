@@ -313,22 +313,44 @@ P.accueil = async (vue) => {
 
 // tirage au sort dans la watchlist (ou dans des recos)
 function tirage() {
-  const wl = Object.keys(S.vivants(S.moi.watchlist));
+  const wlE = S.vivants(S.moi.watchlist), wl = Object.keys(wlE);
   if (!wl.length) { S.toast("Ta watchlist est vide."); return; }
-  const f = { type: "", duree: 0, genre: "" };
-  const corps = el(`<div><div class="flex" style="flex-wrap:wrap"><div class="segments" data-type><button data-v="" class="actif">Tout</button><button data-v="m">Film</button><button data-v="t">Série</button></div><select class="champ" data-duree style="width:auto;height:34px"><option value="0">Toutes durées</option><option value="100">Moins de 1 h 40</option><option value="120">Moins de 2 h</option><option value="150">Moins de 2 h 30</option></select><select class="champ" data-genre style="width:auto;height:34px"><option value="">Tous genres</option>${Object.entries(S.GENRES).filter(([k]) => +k < 10759).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select></div><div data-res style="margin-top:14px"></div></div>`);
+  const f = S.filtresMemo.tirage = S.filtresMemo.tirage || { type: "", duree: 0, genre: "", plateforme: "", humeur: "", tag: "" };
+  const mesPlat = S.reglage("plateformes", []) || [];
+  const humeurs = [...new Set(wl.flatMap(c => S.humeursDe(wlE[c])))];
+  const tags = [...new Set(wl.flatMap(c => S.monTitre(c).etiquettes || []))];
+  const sel = (k, defaut, opts) => `<select class="champ" data-t="${k}">${[["", defaut], ...opts].map(([v, l]) => `<option value="${esc(v)}" ${String(f[k]) === String(v) ? "selected" : ""}>${esc(l)}</option>`).join("")}</select>`;
+  const corps = el(`<div><div class="tirage-f">
+    <div class="segments" data-type><button data-v="">Tout</button><button data-v="m">Film</button><button data-v="t">Série</button></div>
+    ${sel("duree", "Toutes durées", [[100, "Moins de 1 h 40"], [120, "Moins de 2 h"], [150, "Moins de 2 h 30"]])}
+    ${sel("genre", "Tous genres", Object.entries(S.GENRES).filter(([k]) => +k < 10759))}
+    ${sel("plateforme", "Partout", [["miens", "Sur mes abonnements"], ...(S.memo.nomsPlat ? mesPlat.map(id => [id, S.memo.nomsPlat[id] || "Plateforme " + id]) : [])])}
+    ${humeurs.length ? sel("humeur", "Toutes humeurs", humeurs.map(h => [h, h])) : ""}
+    ${tags.length ? sel("tag", "Toutes étiquettes", tags.map(t => [t, t])) : ""}
+  </div><div data-res style="margin-top:14px"></div></div>`);
   S.ouvrirModale({ titre: "Tirage au sort", corps, pied: `<button class="bouton principal" data-relancer>Relancer</button>` });
+  // les plateformes : il faut savoir où est chaque film (chargé une fois)
+  const besoinDispo = () => f.plateforme && !S.memo.dispo;
+  if (!S.memo.nomsPlat) S.api("/api/fournisseurs_liste").then(d => {
+    S.memo.nomsPlat = Object.fromEntries((d.results || []).map(p => [p.provider_id, p.provider_name]));
+    const sp = $("[data-t=plateforme]", corps); if (sp) sp.insertAdjacentHTML("beforeend", mesPlat.map(id => `<option value="${id}">${esc(S.memo.nomsPlat[id] || "Plateforme " + id)}</option>`).join(""));
+  }).catch(() => {});
   const tirer = () => {
-    const cands = wl.filter(c => { const m = S.info(c) || {}; return (!f.type || m.ty === f.type) && (!f.duree || (m.r && m.r <= f.duree && m.ty === "m")) && (!f.genre || (m.g || []).includes(+f.genre)); });
     const z = $("[data-res]", corps);
-    if (!cands.length) { z.innerHTML = S.vide("Aucun titre ne correspond"); return; }
+    if (besoinDispo()) { z.innerHTML = S.chargement(); S.api("/api/dispo").then(d => { S.memo.dispo = d; tirer(); }).catch(() => { z.innerHTML = S.vide("Hors ligne : impossible de savoir où sont les films"); }); return; }
+    const dispo = S.memo.dispo || {};
+    const surPlat = c => { const l = dispo[c] || []; return f.plateforme === "miens" ? l.some(id => mesPlat.includes(id)) : l.includes(+f.plateforme); };
+    const cands = wl.filter(c => { const m = S.info(c) || {};
+      return (!f.type || m.ty === f.type) && (!+f.duree || (m.r && m.r <= +f.duree && m.ty === "m")) && (!f.genre || (m.g || []).includes(+f.genre))
+        && (!f.plateforme || surPlat(c)) && (!f.humeur || S.humeursDe(wlE[c]).includes(f.humeur)) && (!f.tag || (S.monTitre(c).etiquettes || []).includes(f.tag)); });
+    if (!cands.length) { z.innerHTML = S.vide("Aucun titre ne correspond", "Enlève un critère."); return; }
     const c = cands[Math.floor(Math.random() * cands.length)]; const m = S.info(c) || {};
-    z.innerHTML = `<a class="tirage" href="#/titre/${c}">${m.fd ? `<img class="fond" src="${S.img(m.fd, "w780")}" alt="">` : ""}<div class="flex haut" style="gap:14px">${S.affiche(m, { taille: "w185" }).replace('class="affiche"', 'class="affiche" style="width:90px"')}<div><div class="mini discret">parmi ${cands.length}</div><h3 class="serif" style="font-size:24px;font-weight:600">${esc(S.nomTitre(m))}</h3><div class="muet petit">${[m.a, S.duree(m.ty === "m" ? m.r : 0), (m.g || []).slice(0, 2).map(g => S.GENRES[g]).join(", ")].filter(Boolean).join(", ")}</div></div></div></a>`;
+    const e = wlE[c] || {};
+    z.innerHTML = `<p class="mini discret" style="margin:0 0 8px">${S.pluriel(cands.length, "titre possible", "titres possibles")}</p><a class="tirage" href="#/titre/${c}">${m.fd ? `<img class="fond" src="${S.img(m.fd, "w780")}" alt="">` : ""}<div class="flex haut" style="gap:14px">${S.affiche(m, { taille: "w185" }).replace('class="affiche"', 'class="affiche" style="width:110px;flex:none"')}<div><h3>${esc(S.nomTitre(m))}</h3><p class="mini">${[m.a, m.r ? S.duree(m.r) : ""].filter(Boolean).join(" · ")}</p>${S.humeursDe(e).length ? `<p class="mini discret">${esc(S.humeursDe(e).join(", "))}</p>` : ""}${e.note ? `<p class="mini discret">« ${esc(e.note)} »</p>` : ""}</div></div></a>`;
     $("a", z).onclick = () => S.fermerModale(true);
   };
-  $$("[data-type] button", corps).forEach(b => b.onclick = () => { f.type = b.dataset.v; $$("[data-type] button", corps).forEach(x => x.classList.toggle("actif", x === b)); tirer(); });
-  $("[data-duree]", corps).onchange = e => { f.duree = +e.target.value; tirer(); };
-  $("[data-genre]", corps).onchange = e => { f.genre = e.target.value; tirer(); };
+  $$("[data-type] button", corps).forEach(b => { b.classList.toggle("actif", b.dataset.v === f.type); b.onclick = () => { f.type = b.dataset.v; $$("[data-type] button", corps).forEach(x => x.classList.toggle("actif", x === b)); tirer(); }; });
+  $$("[data-t]", corps).forEach(x => x.onchange = () => { f[x.dataset.t] = x.value; tirer(); });
   $("[data-relancer]", corps.closest(".modale")).onclick = tirer;
   tirer();
 }
@@ -447,7 +469,7 @@ function rendreTitre(vue, cle, data) {
       ${(() => { const det = Object.entries(t.detail || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
         return det.length ? `<div class="ff-carte ff-crit-c"><span>Tes notes détaillées</span><div class="ff-crit-l">${det.slice(0, 8).map(([k, v]) => `<div><em>${esc(S.libCritere(k))}</em><i><u style="width:${v * 10}%"></u></i><b>${v}</b></div>`).join("")}</div></div>` : ""; })()}
     </section>
-    <div class="ff-boutons"><button data-synopsis>Synopsis</button><button data-infos>Infos</button></div>
+    <div class="ff-boutons"><button data-synopsis>Synopsis</button></div>
     <section class="ff-section" data-envoi></section>
     ${!tv ? `<section class="ff-section" data-seances hidden></section>` : ""}
     ${tv ? `<section class="ff-section" data-saisons></section>` : ""}
@@ -456,8 +478,19 @@ function rendreTitre(vue, cle, data) {
     <section class="ff-section"><div class="ff-onglets"><button data-o="toi" class="actif">Toi</button>${amis.length ? `<button data-o="amis">Amis <span>${amis.length}</span></button>` : ""}</div><div data-onglet-toi></div><div data-onglet-amis class="cache"></div></section>
     ${data.collection?.parts?.length > 1 ? `<section class="ff-section"><h2>${esc(data.collection.name)}</h2><div class="prog-rangee">${data.collection.parts.sort((a, b) => (a.release_date || "9").localeCompare(b.release_date || "9")).map(p => S.vignette(S.retenir(p, "movie"), { vu: S.monTitre("m:" + p.id).vu })).join("")}</div></section>` : ""}
     <section class="ff-section" data-bo hidden></section>
+    ${!tv ? `<section class="ff-section" data-repartition hidden></section>` : ""}
     ${!tv ? `<section class="ff-section" data-amis-lb hidden></section>` : ""}
     <section class="ff-section" data-anecdotes hidden></section>
+    <details class="ff-section ff-tech" data-tech><summary><h2>Fiche technique</h2></summary><dl class="tableau-infos">
+      ${date ? `<dt>${tv ? "Première diffusion" : "Sortie"}</dt><dd>${S.fmtDate(date)}</dd>` : ""}${sortieFR && sortieFR !== date ? `<dt>En France</dt><dd>${S.fmtDate(sortieFR)}</dd>` : ""}
+      ${tv && d.status ? `<dt>Statut</dt><dd>${esc({ "Returning Series": "En cours", Ended: "Terminée", Canceled: "Annulée", "In Production": "En production" }[d.status] || d.status)}</dd>` : ""}
+      ${d.runtime ? `<dt>Durée</dt><dd>${S.duree(d.runtime)}</dd>` : ""}
+      ${pays.length ? `<dt>Pays</dt><dd>${pays.map(p => esc(S.pays(p))).join(", ")}</dd>` : ""}
+      ${(d.spoken_languages || []).length ? `<dt>Langues</dt><dd>${d.spoken_languages.map(l => esc(l.name || l.english_name)).join(", ")}</dd>` : ""}
+      ${d.budget ? `<dt>Budget</dt><dd>${S.argent(d.budget)}</dd>` : ""}${d.revenue ? `<dt>Box-office</dt><dd>${S.argent(d.revenue)}</dd>` : ""}
+      ${(d.production_companies || []).length ? `<dt>Production</dt><dd>${d.production_companies.slice(0, 6).map(c => esc(c.name)).join(", ")}</dd>` : ""}
+      ${tv && (d.networks || []).length ? `<dt>Chaîne</dt><dd>${d.networks.map(n => esc(n.name)).join(", ")}</dd>` : ""}
+      <dt data-tech-imdb hidden></dt></dl></details>
 
   </article>
   <nav class="barre-film">
@@ -471,7 +504,7 @@ function rendreTitre(vue, cle, data) {
     document.body.style.setProperty("--accent-film", S.accentLisible(c[0]).join(","));
   });
   // ta note : l'anneau, toucher pour noter
-  const an = S.anneau(t.note, v => { if (v != null) { const b = $("[data-etat-vu]", vue); if (b) { b.classList.add("actif"); b.textContent = "Vu"; } } S.agir("noter", { cle, note: v }, { toast: v == null ? "Note retirée" : `Noté ${S.fmtNote(v)}`, sansRendu: true }); }, { ouvert: true });
+  const an = S.anneau(t.note, v => { if (v != null) { const b = $("[data-etat-vu]", vue); if (b) { b.classList.add("actif"); b.textContent = "Vu"; } } S.agir("noter", { cle, note: v }, { toast: v == null ? "Note retirée" : `Noté ${S.fmtNote(v)}`, sansRendu: true }); }, { fenetre: true });
   $("[data-anneau]", vue).append(an);
   $("[data-coeur]", vue).onclick = ev => { const b = ev.currentTarget; const nv = !b.classList.contains("actif"); b.classList.toggle("actif", nv); S.agir("coeur", { cle, val: nv }, { toast: nv ? "Coup de cœur" : "Cœur retiré", sansRendu: true }); };
   $("[data-etat-vu]", vue).onclick = () => S.agir("vu", { cle, val: !vuDeja }, { toast: vuDeja ? "Marqué pas vu" : "Marqué vu" });
@@ -501,14 +534,7 @@ function rendreTitre(vue, cle, data) {
     });
   };
   $("[data-synopsis]", vue).onclick = () => S.ouvrirModale({ titre: "Synopsis", corps: `${d.tagline ? `<p class="ff-accroche">${esc(d.tagline)}</p>` : ""}<p class="ff-synopsis">${esc(d.overview || d.overview_en || "Pas de synopsis.")}</p>` });
-  $("[data-infos]", vue).onclick = () => S.ouvrirModale({ titre: "Infos", corps: `<dl class="tableau-infos">
-    ${date ? `<dt>${tv ? "Première diffusion" : "Sortie"}</dt><dd>${S.fmtDate(date)}</dd>` : ""}${sortieFR && sortieFR !== date ? `<dt>En France</dt><dd>${S.fmtDate(sortieFR)}</dd>` : ""}
-    ${tv && d.status ? `<dt>Statut</dt><dd>${esc({ "Returning Series": "En cours", Ended: "Terminée", Canceled: "Annulée", "In Production": "En production" }[d.status] || d.status)}</dd>` : ""}
-    ${pays.length ? `<dt>Pays</dt><dd>${pays.map(p => esc(S.pays(p))).join(", ")}</dd>` : ""}
-    ${d.budget ? `<dt>Budget</dt><dd>${S.argent(d.budget)}</dd>` : ""}${d.revenue ? `<dt>Box-office</dt><dd>${S.argent(d.revenue)}</dd>` : ""}
-    ${(d.production_companies || []).length ? `<dt>Production</dt><dd>${d.production_companies.slice(0, 6).map(c => esc(c.name)).join(", ")}</dd>` : ""}
-    ${tv && (d.networks || []).length ? `<dt>Chaîne</dt><dd>${d.networks.map(n => esc(n.name)).join(", ")}</dd>` : ""}
-  </dl>` });
+
   const toi = $("[data-onglet-toi]", vue), am = $("[data-onglet-amis]", vue);
   monJournal(toi, cle, t, journal);
   am.innerHTML = amis.map(([pid, a]) => `<div class="ami-ligne"><b>${esc(a.nom)}</b>${a.note != null ? `<span class="n">${S.fmtNote(a.note)}</span>` : "<span></span>"}<small>${a.vu ? (a.coeur ? "coup de cœur" : "l'a vu") : a.watchlist ? "veut le voir" : ""}</small>${a.critiques.map(c => `<p>${esc(c.texte)}</p>`).join("")}</div>`).join("");
@@ -669,15 +695,20 @@ P.personne = async (vue, args) => {
   const ligneCompte = (lib, c) => c.n ? `<dt>${lib}</dt><dd><b>${c.v}</b> sur ${c.n}</dd>` : "";
   vue.innerHTML = `
     <div class="pers-page">
-    <header class="pers-tete">
-      <div class="pers-photo">${S.portrait(d.profile_path, d.name)}</div>
-      <div style="min-width:0"><h1>${esc(d.name)}</h1>
-        <div class="pers-sous">${[DEPT[d.known_for_department] || d.known_for_department || "", d.birthday ? (d.deathday ? d.birthday.slice(0, 4) + "–" + d.deathday.slice(0, 4) : age(d.birthday)) : ""].filter(Boolean).join(", ")}</div></div>
+    <header class="pers-banniere">
+      <div class="pers-photo-r">${S.portrait(d.profile_path, d.name)}</div>
+      <h1>${esc(d.name)}</h1>
+      <div class="pers-sous">${[DEPT[d.known_for_department] || d.known_for_department || "", d.birthday ? (d.deathday ? d.birthday.slice(0, 4) + "–" + d.deathday.slice(0, 4) : age(d.birthday)) : "", d.place_of_birth ? d.place_of_birth.split(",").pop().trim() : ""].filter(Boolean).join(" · ")}</div>
+      <div class="pers-niveaux" data-niveaux>${[[3, "★★★"], [2, "★★"], [1, "★"], [0, "À suivre"]].map(([n, l]) => `<button data-niveau="${n}" class="${fav && (fav.niveau ?? 3) === n ? "actif" : ""}" title="${["À suivre", "J'aime bien", "J'adore", "Panthéon"][n]}">${l}</button>`).join("")}</div>
+      <button class="lien pers-objectif ${S.vivants(S.moi.objectifs || {})["p" + pid] ? "actif" : ""}" data-objectif>${S.vivants(S.moi.objectifs || {})["p" + pid] ? "Filmo à finir ✓" : "Finir sa filmo"}</button>
     </header>
-    <section class="panneau pers-panneau">
-      <div class="pan-etats deux"><button data-fav class="${fav ? "actif" : ""}" style="--c:#f0505f">Favori</button><button data-objectif class="${S.vivants(S.moi.objectifs || {})["p" + pid] ? "actif" : ""}" style="--c:#e3b341">Finir sa filmo</button><div class="pan-moy"><span>Ta moyenne</span><b>${moyP == null ? "–" : S.fmtNote(moyP)}</b></div></div>
-      ${totN ? `<dl class="pers-compte"><dt>Vus</dt><dd><b>${vusN}</b> sur ${totN}</dd>${ligneCompte("Longs métrages", cLong)}${ligneCompte("Courts métrages", cCourt)}${ligneCompte("Documentaires", cDocu)}${ligneCompte("Séries", cSerie)}</dl>` : ""}
-    </section>
+    ${totN ? (() => { const tri = mesNotes.map(x => ({ c: x.cle, n: S.monTitre(x.cle).note })).sort((a, b) => b.n - a.n); const best = tri[0], pire = tri.length > 1 ? tri[tri.length - 1] : null;
+      const mini = (x, lib) => x ? `<a class="pc-film" href="#/titre/${x.c}">${S.affiche(S.info(x.c) || {}, { taille: "w92" })}<span><em>${lib}</em><b>${esc(S.nomTitre(S.info(x.c) || {}))}</b><i>${S.fmtNote(x.n)}</i></span></a>` : "";
+      return `<section class="pers-chiffres"><div class="pc-vus"><span>Vus</span><b>${vusN}<small> / ${totN}</small></b><i class="pc-barre"><u style="width:${Math.round(vusN / totN * 100)}%"></u></i></div>
+        <div class="pc-moy"><span>Ta moyenne</span><b>${moyP != null ? S.fmtNote(moyP) : "–"}</b><small>${S.pluriel(mesNotes.length, "film noté", "films notés")}</small></div>
+        ${mini(best, "Ton meilleur")}${mini(pire, "Ton moins aimé")}</section>`; })() : ""}
+    ${(() => { const connus = [...(parDept[d.known_for_department]?.values() || parDept[depts[0]]?.values() || [])].filter(f => f.date).sort((a, b) => b.votes - a.votes).slice(0, 4);
+      return connus.length ? `<section class="pers-connu"><h2>Connu${d.gender === 1 ? "e" : ""} pour</h2><div class="grille grille-4">${connus.map(f => S.vignette(f.cle, { vu: vus.has(f.cle) })).join("")}</div></section>` : ""; })()}
     ${d.biography ? `<p class="prog-synopsis" data-bio>${esc(d.biography)}</p>` : ""}
     <div class="onglets onglets-film" style="margin-top:26px">${[["filmo", "Filmographie"], ["classement", "Classement"], ["courbe", "Ta frise"], ["prix", "Prix"], ["collab", "Collaborateurs"]].map(([k, l]) => `<button data-op="${k}" class="${ongletP === k ? "actif" : ""}">${l}</button>`).join("")}</div>
     <div data-panneau="filmo"><div class="onglets">${depts.map(dp => `<button data-dept="${esc(dp)}" class="${dp === st.dept ? "actif" : ""}">${esc(DEPT[dp] || dp)}</button>`).join("")}</div>
@@ -717,7 +748,13 @@ P.personne = async (vue, args) => {
   $$("[data-dept]", vue).forEach(b => b.onclick = () => { st.dept = b.dataset.dept; S.rafraichir(true); });
   remplirFilmo();
   $("[data-objectif]", vue).onclick = () => S.objectifFilmo({ pid, nom: d.name, photo: d.profile_path, role: d.known_for_department === "Acting" ? "acteur" : "real" });
-  $("[data-fav]", vue).onclick = () => S.agir("favori", { personne: { id: pid, nom: d.name, photo: d.profile_path, metier: { Directing: "real", Acting: "acteur", Camera: "image", Sound: "musique", Writing: "scen", Editing: "montage" }[d.known_for_department] || "" }, val: !fav }, { toast: fav ? "Retiré des favoris" : `${d.name} ajouté à tes favoris` });
+  // favori à 4 niveaux (★★★, ★★, ★, à suivre) ; toucher le niveau actif le retire
+  const metier = { Directing: "real", Acting: "acteur", Camera: "image", Sound: "musique", Writing: "scen", Editing: "montage" }[d.known_for_department] || "acteur";
+  $$("[data-niveau]", vue).forEach(b => b.onclick = () => {
+    const n = +b.dataset.niveau, actif = b.classList.contains("actif");
+    S.agir("favori", actif ? { personne: { id: pid }, val: false } : { personne: { id: pid, nom: d.name, photo: d.profile_path, metier }, niveau: n, val: true },
+      { toast: actif ? "Retiré de tes favoris" : n ? `Favori ${"★".repeat(n)}` : "À suivre" });
+  });
   const lab = $("[data-labo]", vue); if (lab) lab.onclick = () => { S.filtresMemo.labo = { mode: "personnes", vue: "courbe", dim: "annee", mes: "moy_note", series: "aucune", profils: [""], personnes: [{ id: pid, nom: d.name }], role: st.dept === "Acting" ? "acteur" : st.dept === "Directing" ? "real" : "tous", x: "annee", y: "note", imdb: true, filtres: {}, top: 15 }; S.filtresMemo.laboId = null; };
   montrerP(ongletP);
   // classement : glisser-déposer par la poignée

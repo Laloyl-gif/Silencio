@@ -27,6 +27,7 @@ import sauvegarde
 import traduction
 import amis_lb
 import justwatch
+import imdbplus
 import seances
 from refract import Refract
 from synchro import Synchro
@@ -1492,6 +1493,51 @@ class App:
         with ThreadPoolExecutor(max_workers=6) as ex:
             return {c: l for c, l in ex.map(un, wl) if l is not None}
 
+    def _index_vus(self):
+        """Tes titres vus, retrouvables par identifiant IMDb ou par titre + année (pour les Top 250)."""
+        doc = self.stock.doc or {}
+        par_im, par_titre = {}, {}
+        for c, t in _vivants(doc.get("titres")).items():
+            if not (t.get("vu") or t.get("note") is not None) or not c.startswith("m:"):
+                continue
+            m = self._meta(c) or {}
+            if m.get("im"):
+                par_im[m["im"]] = c
+            for x in (m.get("t"), m.get("o")):
+                if x:
+                    par_titre[(normal_titre(x), m.get("a"))] = c
+        return par_im, par_titre
+
+    def top250(self):
+        """Tes Top 250 : IMDb (par son API) et Letterboxd (lu par l'extension), ce que tu en as vu et la suite."""
+        doc = self.stock.doc or {}
+        titres = doc.get("titres") or {}
+        par_im, par_titre = self._index_vus()
+        trouver = lambda x: par_im.get(x.get("im")) or par_titre.get((normal_titre(x.get("original") or ""), x.get("annee"))) or par_titre.get((normal_titre(x.get("titre") or ""), x.get("annee")))
+
+        def bilan(liste, resoudre):
+            vus = [(x, trouver(x)) for x in liste]
+            notes = [titres[c]["note"] for _, c in vus if c and titres.get(c, {}).get("note") is not None]
+            suite = []
+            for x, c in vus:
+                if c or len(suite) >= 12:
+                    continue
+                suite.append(dict(x, **(resoudre(x) or {})))
+            return {"total": len(liste), "vus": sum(1 for _, c in vus if c), "moy": round(sum(notes) / len(notes), 2) if notes else None, "suite": suite}
+
+        def tmdb_de(x):
+            if not x.get("im"):
+                return {}
+            try:
+                r = ((self.tmdb.get(f"/find/{x['im']}", ttl=90 * 86400, external_source="imdb_id") or {}).get("movie_results") or [None])[0]
+            except Exception:  # noqa: BLE001
+                return {}
+            return {"cle": f"m:{r['id']}", "af": r.get("poster_path")} if r else {}
+        imdb_l = imdbplus.top250()
+        lb = self.amis.top250_lb() if self.stock.appareil.get("letterboxd_pseudo") else {}
+        return {"imdb": bilan(imdb_l, tmdb_de) if imdb_l else None,
+                "lb": dict(bilan(lb.get("items") or [], lambda x: {}), attente=lb.get("attente")) if lb.get("items") else ({"attente": True} if lb.get("attente") else None)}
+
     def departs_streaming(self, notifier=False):
         """Les films de ta watchlist qui quittent bientôt une de tes plateformes (selon JustWatch)."""
         doc = self.stock.doc or {}
@@ -1717,6 +1763,12 @@ def fabriquer_handler(app):
                 return self._envoyer(200, {"r": app.cinemas(q.get("q", ""))})
             if r == "anniversaires":
                 return self._envoyer(200, {"r": app.anniversaires()})
+            if r == "top250":
+                return self._envoyer(200, app.top250())
+            m = re.fullmatch(r"fiche-imdb/([mt]:\d+)", r)
+            if m:
+                im = (app._meta(m.group(1)) or {}).get("im")
+                return self._envoyer(200, imdbplus.fiche(im) if im else {})
             if r == "departs":
                 return self._envoyer(200, {"r": app.departs_streaming()})
             if r == "dispo":

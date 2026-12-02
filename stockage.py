@@ -203,7 +203,10 @@ def _details_wl(d):
         r["humeurs"] = [str(h)[:30] for h in d["humeurs"] if str(h).strip()][:8]
     if d.get("prio") is not None:
         r["prio"] = _prio(d["prio"])
-    if d.get("conseil") is not None:
+    if isinstance(d.get("conseils"), list):                 # conseillé par : plusieurs personnes
+        r["conseils"] = [str(x)[:40] for x in d["conseils"] if str(x).strip()][:8]
+        r["conseil"] = ", ".join(r["conseils"])
+    elif d.get("conseil") is not None:
         r["conseil"] = str(d.get("conseil") or "")[:60]
     return r
 
@@ -600,8 +603,15 @@ class Stock:
         p = d.get("personne") or {}
         pid = str(p.get("id") or d.get("pid"))
         if d.get("val", True):
-            self._poser(trace, "favoris", pid, {"nom": p.get("nom", ""), "photo": p.get("photo"),
-                                                "metier": p.get("metier", ""), "ajout": time.strftime("%Y-%m-%d")})
+            ancien = self.doc["favoris"].get(pid) or {}
+            niveau = d.get("niveau", ancien.get("niveau", 3))       # 3 ★★★, 2 ★★, 1 ★, 0 à suivre
+            try:
+                niveau = max(0, min(3, int(niveau)))
+            except (TypeError, ValueError):
+                niveau = 3
+            self._poser(trace, "favoris", pid, {"nom": p.get("nom", "") or ancien.get("nom", ""), "photo": p.get("photo") or ancien.get("photo"),
+                                                "metier": p.get("metier", "") or ancien.get("metier", ""), "niveau": niveau,
+                                                "ajout": ancien.get("ajout") or time.strftime("%Y-%m-%d")})
         else:
             self._supprimer(trace, "favoris", pid)
         return "Personne favorite"

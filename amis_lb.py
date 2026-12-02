@@ -19,11 +19,12 @@ class AmisLb:
         d = lire_json(self.f, {}) or {}
         self.films = d.get("films") or {}
         self.fil = d.get("fil") or {}
-        self.demandes = {}                     # clé du film -> heure de la demande (et "fil")
+        self.top250 = d.get("top250") or {}
+        self.demandes = {}                     # clé du film -> heure de la demande (et "fil", "top250")
 
     def _ecrire(self):
         os.makedirs(os.path.dirname(self.f), exist_ok=True)
-        ecrire_json(self.f, {"films": self.films, "fil": self.fil})
+        ecrire_json(self.f, {"films": self.films, "fil": self.fil, "top250": self.top250})
 
     def film(self, cle, forcer=False):
         """Ce qu'on sait déjà ; une nouvelle lecture est demandée à l'extension si c'est absent ou ancien."""
@@ -39,6 +40,13 @@ class AmisLb:
                 self.demandes.setdefault("fil", time.time())
             return {"attente": "fil" in self.demandes, **self.fil}
 
+    def top250_lb(self):
+        """Le Top 250 de Letterboxd (liste officielle), relu par l'extension une fois par semaine."""
+        with _verrou:
+            if time.time() - self.top250.get("t", 0) > 7 * 86400:
+                self.demandes.setdefault("top250", time.time())
+            return {"attente": "top250" in self.demandes, **self.top250}
+
     def a_faire(self):
         """Pour l'extension : les films à lire (demandes de moins de 10 minutes) et si le fil est à relire."""
         with _verrou:
@@ -46,7 +54,7 @@ class AmisLb:
                 if time.time() - t > 600:
                     del self.demandes[k]
             films = [{"cle": k, "tmdb": k[2:]} for k in self.demandes if k.startswith("m:")][:5]
-            return {"films": films, "fil": "fil" in self.demandes}
+            return {"films": films, "fil": "fil" in self.demandes, "top250": "top250" in self.demandes}
 
     def recevoir(self, corps):
         with _verrou:
@@ -59,6 +67,7 @@ class AmisLb:
                 self.films[cle] = {"t": time.time(), "slug": str(e.get("slug") or "")[:120],
                                    "amis": [_ami(a) for a in (e.get("amis") or [])[:80] if isinstance(a, dict)],
                                    "critiques": [_critique(c) for c in (e.get("critiques") or [])[:20] if isinstance(c, dict)],
+                                   "histo": [int(x) for x in (e.get("histo") or [])[:10] if str(x).isdigit()],
                                    "erreur": str(e.get("erreur") or "")[:200]}
             if isinstance(corps.get("fil"), list):
                 self.demandes.pop("fil", None)
@@ -68,6 +77,13 @@ class AmisLb:
             elif corps.get("fil_erreur"):
                 self.demandes.pop("fil", None)
                 self.fil = {**self.fil, "t": time.time(), "erreur": str(corps["fil_erreur"])[:200]}
+            if isinstance(corps.get("top250"), list):
+                self.demandes.pop("top250", None)
+                self.top250 = {"t": time.time(), "items": [{"rang": int(x.get("rang") or i + 1), "titre": str(x.get("titre") or "")[:200],
+                                                            "annee": int(x["annee"]) if str(x.get("annee") or "").isdigit() else None,
+                                                            "slug": str(x.get("slug") or "")[:120]} for i, x in enumerate(corps["top250"][:300]) if isinstance(x, dict)]}
+            elif corps.get("top250_erreur"):
+                self.demandes.pop("top250", None)
             if len(self.films) > 400:                              # on garde les 400 films les plus récents
                 for k in sorted(self.films, key=lambda k: self.films[k].get("t", 0))[:-400]:
                     del self.films[k]

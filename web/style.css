@@ -1806,3 +1806,106 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .res-pers .personne-v span { display: block; font-size: 11.5px; color: var(--texte-3); }
 .ligne .pastille-vu { order: 3; flex: none; font-size: 11px; padding: 1px 6px; border-radius: 2px; background: rgba(255,255,255,.12); color: var(--texte-2); }
 .grille .carte-wl .amis-wl { top: 34px; bottom: auto; left: auto; right: 10px; }
+.anneau-fenetre .zone-rangee { display: none !important; }
+.anneau-fenetre .anneau { cursor: pointer; }
+.note-fen { display: grid; gap: 14px; justify-items: center; padding: 6px 0 10px; }
+.note-fen [data-r] { width: 100%; }
+.note-fen .rangee-note { width: 100%; }
+.coh-choix { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.coh-choix select.champ { width: auto; height: 34px; font-size: 13px; }
+.tirage-f { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.tirage-f select.champ { width: auto; height: 34px; font-size: 13px; }
+/* fiche personne : bandeau centré, chiffres, connu pour */
+.pers-banniere { display: grid; justify-items: center; text-align: center; gap: 6px; padding: 10px 0 4px; }
+.pers-photo-r { width: 132px; height: 132px; border-radius: 50%; overflow: hidden; box-shadow: 0 0 0 1px rgba(255,255,255,.12); }
+.pers-photo-r .portrait, .pers-photo-r img { width: 100%; height: 100%; object-fit: cover; border-radius: 50%; }
+.pers-banniere h1 { margin: 8px 0 0; font: 700 28px/1.15 var(--police); letter-spacing: -.01em; }
+.pers-banniere .pers-sous { color: var(--texte-2); font-size: 14px; }
+.pers-niveaux { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; justify-content: center; }
+.pers-niveaux button { padding: 6px 12px; font-size: 14px; border-radius: 2px; box-shadow: inset 0 0 0 1px rgba(255,255,255,.2); color: var(--texte-2); letter-spacing: 1px; }
+.pers-niveaux button.actif { background: #e3b46b; color: #121212; box-shadow: none; font-weight: 600; }
+.pers-objectif { font-size: 13px; margin-top: 4px; }
+.pers-objectif.actif { color: #e3b46b; }
+.pers-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin: 20px auto 0; max-width: 900px; }
+.pers-chiffres > * { padding: 12px 14px; border: 1px solid rgba(255,255,255,.1); border-radius: 2px; background: rgba(255,255,255,.02); display: grid; gap: 4px; align-content: start; }
+.pers-chiffres span, .pc-film em { font-size: 12px; color: var(--texte-3); font-style: normal; }
+.pers-chiffres b { font-size: 26px; font-weight: 700; line-height: 1.1; }
+.pers-chiffres b small { font-size: 15px; font-weight: 400; color: var(--texte-2); }
+.pers-chiffres small { font-size: 12px; color: var(--texte-3); }
+.pc-barre { display: block; height: 4px; background: rgba(255,255,255,.1); border-radius: 2px; overflow: hidden; margin-top: 4px; }
+.pc-barre u { display: block; height: 100%; background: #e3b46b; }
+.pc-film { grid-template-columns: 40px 1fr; align-items: center; gap: 10px !important; }
+.pc-film .affiche { width: 40px; }
+.pc-film span { display: grid; gap: 1px; min-width: 0; }
+.pc-film b { font-size: 13.5px !important; font-weight: 600 !important; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pc-film i { font-style: normal; font-weight: 700; }
+.pers-connu { margin: 24px auto 0; max-width: 900px; }
+.pers-connu h2 { font-size: 18px; margin-bottom: 10px; }
+.grille.grille-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.pers-page .prog-synopsis { margin-left: auto; margin-right: auto; }
+.fav-niveau { margin: 6px 0 24px; }
+.fav-niveau h2 { font-size: 18px; margin: 0 0 6px; }
+.fav-niveau h2 small { font-size: 13px; font-weight: 400; color: var(--texte-3); }
+.fav-etoiles { color: #e3b46b; letter-spacing: 1px; }
+.fav-niveau h3 { font-size: 13px; font-weight: 600; color: var(--texte-2); margin: 12px 0 8px; }
+.fav-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 14px 8px; }
+/* wrapped : film du mois, toi contre IMDb */
+.w-film-l { display: grid; justify-items: center; gap: 12px; text-align: center; margin-top: 12px; }
+.w-film-l .affiche { width: min(52vw, 230px); box-shadow: 0 20px 60px rgba(0,0,0,.6); }
+.w-film-l h2 { font-size: 26px; margin: 0; }
+.w-texte { margin-top: 18px; font-size: 16px; color: rgba(255,255,255,.8); }
+.w-duo { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 16px; }
+.w-duo-l { display: grid; gap: 6px; justify-items: center; text-align: center; }
+.w-duo-l .affiche { width: min(36vw, 160px); }
+.w-duo-l b { font-size: 16px; }
+.w-duo-l small { font-size: 13px; color: rgba(255,255,255,.7); }
+/* profil : Wrapped mois par mois */
+.wm-annee { margin: 4px 0 22px; }
+.wm-annee h2 { font-size: 20px; margin: 0 0 10px; }
+.wm-grille { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr)); gap: 10px; }
+.wm-carte { position: relative; display: block; aspect-ratio: 16 / 10; overflow: hidden; border-radius: 2px; background: #1e1e1e; }
+.wm-carte:first-child { grid-column: 1 / -1; aspect-ratio: auto; min-height: 150px; }
+.wm-carte img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.wm-voile { position: absolute; inset: 0; background: linear-gradient(to top, rgba(0,0,0,.85), rgba(0,0,0,.15)); }
+.wm-txt { position: absolute; left: 12px; right: 12px; bottom: 10px; display: grid; gap: 2px; }
+.wm-txt b { font-size: 18px; text-transform: capitalize; }
+.wm-carte:first-child .wm-txt b { font-size: 26px; }
+.wm-txt span { font-size: 13px; color: rgba(255,255,255,.85); }
+.wm-txt em { font-style: normal; font-size: 12px; color: rgba(255,255,255,.65); }
+/* notes du public (histogrammes), fiche technique, ton classement */
+.histos { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 18px; margin-top: 8px; }
+.histo-tete { display: flex; justify-content: space-between; font-size: 13px; color: var(--texte-2); margin-bottom: 6px; }
+.histo-tete b { color: var(--texte); }
+.histo-barres { display: flex; align-items: flex-end; gap: 3px; height: 70px; }
+.histo-barres i { flex: 1; background: rgba(255,255,255,.22); border-radius: 1px 1px 0 0; }
+.histo-barres i.toi { background: #fff; }
+.histo-axe { display: flex; justify-content: space-between; font-size: 11px; color: var(--texte-3); margin-top: 4px; }
+.ff-tech summary { list-style: none; cursor: pointer; }
+.ff-tech summary::-webkit-details-marker { display: none; }
+.ff-tech summary h2 { display: inline-flex; align-items: center; gap: 8px; }
+.ff-tech summary h2::after { content: "+"; font-weight: 400; color: var(--texte-3); }
+.ff-tech[open] summary h2::after { content: "−"; }
+.ff-rang { margin: 8px 0 0; font-size: 12.5px; color: var(--texte-2); text-align: center; }
+.ff-rang sup { font-size: 9px; }
+/* stats : records, contre le public, Top 250 */
+.records { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 10px; }
+.records > div { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 2px; }
+.records span { font-size: 12px; color: var(--texte-3); }
+.records b { font-size: 22px; font-weight: 700; }
+.records small { font-size: 12.5px; color: var(--texte-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cp-listes { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 14px; margin-top: 12px; }
+.cp-listes h4 { font-size: 13px; color: var(--texte-2); margin: 0 0 6px; }
+.cp-listes a { display: block; padding: 3px 0; font-size: 13.5px; }
+.cp-listes a span { color: var(--texte-3); }
+.t250-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; }
+.t250 h4 { margin: 0 0 4px; font-size: 14px; }
+.t250-n { font-size: 32px; font-weight: 700; }
+.t250-n small { font-size: 16px; font-weight: 400; color: var(--texte-2); }
+.t250-suite { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.t250-suite a { display: grid; gap: 3px; font-size: 11.5px; color: var(--texte-2); }
+.t250-suite a span { overflow: hidden; text-overflow: ellipsis; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.profil-histo { display: block; max-width: 420px; margin: 14px 0 6px; }
+.ph-barres { display: flex; align-items: flex-end; gap: 2px; height: 46px; }
+.ph-barres i { flex: 1; background: rgba(255,255,255,.28); border-radius: 1px 1px 0 0; }
+.ph-axe { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--texte-3); margin-top: 4px; }
+.ph-axe b { color: var(--texte); }
