@@ -10,7 +10,9 @@ S.fenetreWatchlist = (cle) => {
   const m = S.info(cle) || {};
   const etat = { humeurs: S.humeursDe(ex), prio: S.rangPrio(ex) < 9 ? S.rangPrio(ex) : 0, conseils: S.conseilsDe(ex), note: ex?.note || "" };
   const prenomsAmis = Object.values(S.amis || {}).map(a => (a.profil?.nom || "").split(" ")[0]).filter(Boolean);
-  const gens = [...new Set([...prenomsAmis, ...S.mesPersonnes(), ...etat.conseils])];
+  // tes amis, tes compagnons, les critiques/vidéastes que tu suis, et tous ceux déjà cités dans ta watchlist
+  const dejaCites = Object.values(S.vivants(S.moi.watchlist)).flatMap(w => S.conseilsDe(w));
+  const gens = [...new Set([...prenomsAmis, ...S.mesPersonnes(), ...S.CONSEILLERS_DEFAUT, ...dejaCites, ...etat.conseils].map(S.nomCanonique))];
   const corps = el(`<div class="fwl"><div class="fwl-film">${S.affiche(m, { taille: "w92" })}<div><b>${esc(S.nomTitre(m))}</b><span>${[m.a, m.r ? S.duree(m.r) : ""].filter(Boolean).join(" · ")}</span></div></div>
     <h4>Humeur</h4><div class="aj-tags" data-humeurs></div>
     <h4>Priorité</h4><div class="segments" data-prio><button data-v="0">Aucune</button><button data-v="1">1</button><button data-v="2">2</button><button data-v="3">3</button></div>

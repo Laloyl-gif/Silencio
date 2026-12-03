@@ -39,7 +39,7 @@ S.pages.avancee = async (vue) => {
       ${sel("crit", S.CRITERES, "Note détaillée : aucune")}
       ${f.crit ? sel("critMin", [10, 9, 8, 7, 6, 5].map(n => [n, `${S.libCritere(f.crit)} ≥ ${n}`]), "≥ 1") : ""}
       ${sel("lieu", [["cinema", "Vu au cinéma"], ["imax", "Vu en IMAX"], ["maison", "Jamais vu au cinéma"]], "Vu n'importe où")}` : ""}
-      ${sel("tri", [["note", "Trier par ma note"], ["annee", "Par année"], ["duree", "Par durée"], ["titre", "Par titre"], ["vu", "Par date de visionnage"]], "Tri")}
+      ${sel("tri", [["note", "Trier par ma note"], ["annee", "Par année"], ["duree", "Par durée"], ["titre", "Par titre"], ["vu", "Par date de visionnage"], ["pop", "Par popularité (votes IMDb)"]], "Tri")}
     </div>
     ${f.portee === "vus" ? `<div class="puces" style="margin:10px 0"><button class="puce ${f.coeur ? "actif" : ""}" data-b="coeur">Coups de cœur</button><button class="puce ${f.revu ? "actif" : ""}" data-b="revu">Revus</button><button class="lien" data-raz style="margin-left:auto">Tout effacer</button></div>` : ""}
     <p class="mini discret" data-n></p><div class="grille" data-g></div>`;
@@ -73,7 +73,7 @@ S.pages.avancee = async (vue) => {
       }
       return true;
     });
-    const cmp = { note: (a, b) => (b.note ?? -1) - (a.note ?? -1), annee: (a, b) => (b.m?.a || 0) - (a.m?.a || 0), duree: (a, b) => (b.m?.r || 0) - (a.m?.r || 0),
+    const cmp = { note: (a, b) => S.comparerNotes(a.cle, b.cle), pop: (a, b) => (b.m?.iv || 0) - (a.m?.iv || 0), annee: (a, b) => (b.m?.a || 0) - (a.m?.a || 0), duree: (a, b) => (b.m?.r || 0) - (a.m?.r || 0),
       titre: (a, b) => S.nomTitre(a.m || {}).localeCompare(S.nomTitre(b.m || {})), vu: (a, b) => ((b.dates || []).slice(-1)[0] || "").localeCompare((a.dates || []).slice(-1)[0] || "") }[f.tri] || (() => 0);
     l.sort(cmp);
     $("[data-n]", vue).textContent = S.pluriel(l.length, "titre");

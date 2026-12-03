@@ -348,7 +348,7 @@ class H(BaseHTTPRequestHandler):
             return self.envoyer(200, gzip.compress(lignes.encode()), "application/gzip")
         if p == "/nominatim":
             noms = [("Le Champo", "Paris"), ("Champollion", "Grenoble")] if "champ" in q.get("q", "").lower() else [("MK2 Bibliothèque", "Paris")]
-            return self.envoyer(200, [{"type": "cinema", "category": "amenity", "name": n, "address": {"city": v}} for n, v in noms])
+            return self.envoyer(200, [{"type": "cinema", "category": "amenity", "name": n, "address": {"city": v}, "lat": "48.8506", "lon": "2.3436"} for n, v in noms])
         if p == "/monde.json":
             return self.envoyer(200, monde())
         if p == "/wikidata":

@@ -345,7 +345,7 @@ class Stock:
             libelle = getattr(self, "_a_" + type_)(trace, tmdb, d)
             if not trace:
                 return {"modifs": [], "tmdb": []}
-            if type_ not in ("duels",):                  # la progression des duels ne s'« annule » pas
+            if type_ not in ("duels",) and not d.get("silencieux"):   # les duels et les mises à jour auto ne s'« annulent » pas
                 self.historique.append((libelle or type_, trace, time.time()))
                 del self.historique[:-60]
             self.sauver()
@@ -524,6 +524,16 @@ class Stock:
             self._supprimer(trace, "series", cle)
         return "Film retiré de ton profil"
 
+    def _a_nettoyer(self, trace, tmdb, d):
+        """Page Nettoyage : retire d'un coup des films entiers et des visionnages précis (ici et sur les plateformes)."""
+        for jid in d.get("jids") or []:
+            if jid in self.doc["journal"] and not self.doc["journal"][jid].get("x"):
+                self._a_suppr_journal(trace, tmdb, {"id": jid})
+        for cle in d.get("cles") or []:
+            self._a_suppr_titre(trace, tmdb, {"cle": cle})
+        n = len(d.get("cles") or []) + len(d.get("jids") or [])
+        return f"{n} élément{'s' if n > 1 else ''} supprimé{'s' if n > 1 else ''}"
+
     def _a_watchlist(self, trace, tmdb, d):
         cle = d["cle"]
         if d.get("val", True):
@@ -574,6 +584,9 @@ class Stock:
         auto = l.get("auto", ancien.get("auto"))
         if auto:
             e["auto"] = auto                      # liste automatique (cinéma, VO…) tenue à jour par Silencio
+        regles = l["regles"] if "regles" in l else ancien.get("regles")
+        if isinstance(regles, dict) and regles:
+            e["regles"] = {k: v for k, v in regles.items() if isinstance(k, str) and len(k) < 20}   # liste intelligente
         self._poser(trace, "listes", lid, e)
         tmdb.append(("liste", lid, None))
         return "Liste « " + e["nom"] + " »"

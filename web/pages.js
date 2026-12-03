@@ -176,7 +176,7 @@ function filAmis(z, essais = 0) {
       const aff = m ? S.affiche(m, { taille: "w92" }) : `<div class="affiche">${x.affiche ? `<img loading="lazy" src="${esc(x.affiche)}" alt="" onload="this.classList.add('ok')">` : ""}</div>`;
       const note = x.note10 != null ? `<b class="act-note10">${S.fmtNote(x.note10)}</b>` : `<span class="lb-note">${S.etoilesLb(x.note) || "<em>vu</em>"}</span>`;
       return `<div class="act-ami ${i >= 6 ? "cache" : ""}"><a class="act-aff" href="${lien}" ${x.cle || !x.lien ? "" : `target="_blank" rel="noopener"`}>${aff}</a>
-        <div class="act-corps"><div class="act-tete"><b>${esc(x.nom)}</b>${note}${x.coeur ? `<span class="lb-coeur">♥</span>` : ""}${x.revu ? `<span class="lb-revu" title="Revu">↻</span>` : ""}${sources.length > 1 ? `<span class="act-src">${SRC[x.source]}</span>` : ""}<time>${esc(S.fmtDateP(x.quand) || "")}</time></div>
+        <div class="act-corps"><div class="act-tete">${x.avatar ? `<img class="act-pp" src="${esc(x.avatar)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'act-pp vide',textContent:${esc(JSON.stringify(S.initiales(x.nom)))}}))">` : `<span class="act-pp vide" style="background:${S.couleurProfil(x.u || x.nom)}">${esc(S.initiales(x.nom))}</span>`}<b>${esc(x.nom)}</b>${note}${x.coeur ? `<span class="lb-coeur">♥</span>` : ""}${x.revu ? `<span class="lb-revu" title="Revu">↻</span>` : ""}${sources.length > 1 ? `<span class="act-src">${SRC[x.source]}</span>` : ""}<time>${esc(S.fmtDateP(x.quand) || "")}</time></div>
         <a class="act-titre" href="${lien}">${esc(x.titre)}${x.annee ? ` <span>${esc(x.annee)}</span>` : ""}</a>
         ${x.critique ? `<p class="act-critique" data-deplier>${esc(x.critique)}</p>` : ""}</div></div>`; };
     z.innerHTML = `<div class="section-titre"><h2>Dernières notes de tes amis</h2><span class="mini discret">${esc(sources.join(", "))}</span></div>
@@ -476,7 +476,16 @@ function rendreTitre(vue, cle, data) {
     ${cast.length ? `<section class="ff-section"><h2>Casting<span class="statuettes-legende" data-legende hidden>${S.ICONE_STATUETTE ? S.ICONE_STATUETTE("gagne") : ""} primé pour ce film · ${S.ICONE_STATUETTE ? S.ICONE_STATUETTE("nomme") : ""} nommé</span></h2><div class="ff-cast">${cast.map(c => `<a href="#/personne/${c.id}"><div class="tete-acteur">${c.profile_path ? `<img loading="lazy" src="${S.img(c.profile_path, "w185")}" alt="">` : `<span>${esc(S.initiales(c.name))}</span>`}</div><b>${esc(c.name)}</b><em>${esc(tv ? (c.roles || []).map(r => r.character).filter(Boolean)[0] || "" : c.character || "")}</em></a>`).join("")}</div></section>` : ""}
     ${Object.keys(equipe).length ? `<section class="ff-section"><h2>Équipe</h2><div class="ff-equipe">${Object.entries(equipe).map(([lib, l]) => `<div><span>${lib}</span>${l.map(p => `<a href="#/personne/${p.id}">${esc(p.nom)}</a>`).join("")}</div>`).join("")}</div></section>` : ""}
     <section class="ff-section"><div class="ff-onglets"><button data-o="toi" class="actif">Toi</button>${amis.length ? `<button data-o="amis">Amis <span>${amis.length}</span></button>` : ""}</div><div data-onglet-toi></div><div data-onglet-amis class="cache"></div></section>
-    ${data.collection?.parts?.length > 1 ? `<section class="ff-section"><h2>${esc(data.collection.name)}</h2><div class="prog-rangee">${data.collection.parts.sort((a, b) => (a.release_date || "9").localeCompare(b.release_date || "9")).map(p => S.vignette(S.retenir(p, "movie"), { vu: S.monTitre("m:" + p.id).vu })).join("")}</div></section>` : ""}
+    ${data.collection?.parts?.length > 1 ? (() => { // la saga : combien tu en as vu, et le prochain à voir
+      const auj = new Date().toISOString().slice(0, 10);
+      const parts = data.collection.parts.filter(p => p.release_date && p.release_date <= auj).sort((a, b) => a.release_date.localeCompare(b.release_date));
+      const vus = parts.filter(p => S.monTitre("m:" + p.id).vu || S.monTitre("m:" + p.id).note != null).length;
+      const suivant = parts.find(p => !(S.monTitre("m:" + p.id).vu || S.monTitre("m:" + p.id).note != null));
+      return `<section class="ff-section"><div class="section-titre"><h2>${esc(data.collection.name)}</h2><span class="mini discret">${vus === parts.length ? "saga complète" : `tu en as vu ${vus} sur ${parts.length}`}</span></div>
+        ${parts.length ? `<i class="pc-barre saga-barre"><u style="width:${Math.round(vus / parts.length * 100)}%"></u></i>` : ""}
+        ${suivant && vus ? `<p class="mini" style="margin:6px 0 10px">Le prochain à voir : <a href="#/titre/m:${suivant.id}"><b>${esc(suivant.title)}</b></a> (${suivant.release_date.slice(0, 4)})</p>` : ""}
+        <div class="prog-rangee">${data.collection.parts.sort((a, b) => (a.release_date || "9").localeCompare(b.release_date || "9")).map(p => S.vignette(S.retenir(p, "movie"), { vu: S.monTitre("m:" + p.id).vu })).join("")}</div></section>`; })() : ""}
+    ${!t.vu && t.note == null ? `<section class="ff-section" data-prediction hidden></section>` : ""}
     <section class="ff-section" data-bo hidden></section>
     ${!tv ? `<section class="ff-section" data-repartition hidden></section>` : ""}
     ${!tv ? `<section class="ff-section" data-amis-lb hidden></section>` : ""}
@@ -736,6 +745,7 @@ P.personne = async (vue, args) => {
     // tri : date, ta note, IMDb, TMDB, popularité, votes (les titres sans valeur vont à la fin)
     const val = f => ({ note: S.monTitre(f.cle).note, imdb: S.info(f.cle)?.ir, tmdb: f.tmdb, pop: f.pop, votes: f.votes })[st.tri];
     if (st.tri === "ancien") l.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+    else if (st.tri === "note") l.sort((a, b) => S.comparerNotes(a.cle, b.cle));
     else if (st.tri !== "date") l.sort((a, b) => (val(b) ?? -1) - (val(a) ?? -1));
     // l'année et la durée sont en haut de l'affiche ; en bas, seulement ce qui sert au tri choisi
     const info = f => { const v = val(f);

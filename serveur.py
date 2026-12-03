@@ -28,6 +28,8 @@ import traduction
 import amis_lb
 import justwatch
 import imdbplus
+import prediction
+import geo
 import seances
 from refract import Refract
 from synchro import Synchro
@@ -1508,6 +1510,260 @@ class App:
                     par_titre[(normal_titre(x), m.get("a"))] = c
         return par_im, par_titre
 
+    # ---- note prédite, durées et compléments des affiches, nettoyage
+    def _meta_ir(self, cle):
+        m = self._meta(cle)
+        if not m:
+            return None
+        n = imdb.note(m.get("im"))
+        return dict(m, ir=n[0], iv=n[1]) if n else m
+
+    def modele(self):
+        """Le modèle de note prédite, recalculé quand ton profil change."""
+        doc = self.stock.doc or {}
+        cle_v = (self.stock.pid, self.stock.version)
+        memo = getattr(self, "_modele_memo", None)
+        if memo and memo[0] == cle_v:
+            return memo[1]
+        notes = {c: t["note"] for c, t in _vivants(doc.get("titres")).items() if t.get("note") is not None}
+        metas = {c: m for c in notes for m in [self._meta_ir(c)] if m}
+        mo = prediction.Modele(notes, metas)
+        self._modele_memo = (cle_v, mo, time.time())
+        return mo
+
+    def _nom_trait(self, fam, i):
+        if fam in prediction.PERSONNES:
+            return (self.pers.get(str(i)) or {}).get("n", "")
+        if fam == "motcle":
+            return self.mc.get(str(i), "")
+        if fam == "societe":
+            return (self.so.get(str(i)) or {}).get("n", "")
+        return ""
+
+    def prediction(self, cle):
+        m = self._meta_ir(cle)
+        if not m:
+            try:
+                self.tmdb.details(cle, ttl=45 * 86400)
+            except Exception:  # noqa: BLE001
+                pass
+            m = self._meta_ir(cle)
+        if not m:
+            return {"indispo": True}
+        mo = self.modele()
+        if mo.n < prediction.MINI:
+            return {"peu": mo.n}
+        d = mo.predire(m, detail=True)
+        for x in d["pourquoi"]:
+            x["nom"] = self._nom_trait(x["famille"], x["id"])
+        t = _vivants((self.stock.doc or {}).get("titres")).get(cle) or {}
+        if cle in mo.loo:
+            d["avant"] = round(mo.loo[cle], 1)            # ce qu'on t'aurait prédit sans ta note
+            d["note"] = t.get("note")
+        d["fiab"] = {"mae": mo.resume()["mae"], "n": mo.n}
+        return d
+
+    def complements(self, cles):
+        """Pour des affiches : durée, et note prédite si tu ne l'as pas vu. Les fiches manquantes sont demandées."""
+        doc = self.stock.doc or {}
+        titres = _vivants(doc.get("titres"))
+        mo = self.modele()
+        r, manquantes = {}, []
+        for c in cles[:300]:
+            if not re.fullmatch(r"[mt]:\d+", c):
+                continue
+            m = self._meta_ir(c)
+            if not m:
+                manquantes.append(c)
+                continue
+            x = {"r": m.get("r") or 0, "dep": m.get("dep") or 0, "a": m.get("a"), "iv": m.get("iv") or 0}
+            t = titres.get(c) or {}
+            if mo.n >= prediction.MINI and not t.get("vu") and t.get("note") is None:
+                x["pred"] = mo.predire(m)
+            r[c] = x
+        if manquantes:
+            self.tmdb.assurer_metas(manquantes)
+        return {"r": r, "attente": manquantes}
+
+    def bilan_prediction(self):
+        mo = self.modele()
+        doc = self.stock.doc or {}
+        titres = _vivants(doc.get("titres"))
+        res = mo.resume()
+        l = []
+        for c, n, m in mo.films:
+            l.append({"cle": c, "note": n, "pred": round(mo.loo[c], 1), "t": m.get("t"), "a": m.get("a"), "af": m.get("af")})
+        l.sort(key=lambda x: x["note"] - x["pred"])
+        res["pires"] = [x for x in l if x["note"] - x["pred"] <= -0.5][:6]              # tu as moins aimé que prévu
+        res["meilleurs"] = [x for x in l[::-1] if x["note"] - x["pred"] >= 0.5][:6]    # tu as plus aimé que prévu
+        res["justes"] = [x for x in sorted(l, key=lambda x: abs(x["note"] - x["pred"])) if abs(x["note"] - x["pred"]) <= 0.3][:6]
+        res["ecarts"] = [round(x["note"] - x["pred"], 1) for x in l]
+        res["moy_pred"] = round(sum(x["pred"] for x in l) / len(l), 2) if l else None
+        res["moy_note"] = round(sum(x["note"] for x in l) / len(l), 2) if l else None
+        res["vus"] = sum(1 for t in titres.values() if t.get("vu") or t.get("note") is not None)
+        return res
+
+    def predictions_decouvrir(self, type_="m"):
+        """Les films pas vus (de personnes que tu as vues plusieurs fois et aimées) avec la plus haute note prédite."""
+        mo = self.modele()
+        if mo.n < prediction.MINI:
+            return {"peu": mo.n, "r": []}
+        doc = self.stock.doc or {}
+        titres = _vivants(doc.get("titres"))
+        wl = _vivants(doc.get("watchlist"))
+        cands = {}
+        aimees = mo.personnes_aimees(mini=3, nb=30)
+        fam_tmdb = {"Director": "real", "Screenplay": "scen", "Writer": "scen", "Original Music Composer": "musique",
+                    "Director of Photography": "image", "Editor": "montage"}
+        for _, (fam, pid), _n in aimees:
+            try:
+                cr = self.tmdb.credits_personne(pid)
+            except Exception:  # noqa: BLE001
+                continue
+            lignes = [(x, "acteur") for x in (cr.get("cast") or []) if fam == "acteur" and (x.get("order") or 0) < 8]
+            lignes += [(x, fam_tmdb.get(x.get("job"))) for x in (cr.get("crew") or []) if fam_tmdb.get(x.get("job")) == fam]
+            for x, f in lignes:
+                mt = x.get("media_type") or "movie"
+                if (type_ == "m") != (mt == "movie"):
+                    continue
+                c = cle_titre(mt, x["id"])
+                t = titres.get(c) or {}
+                if t.get("vu") or t.get("note") is not None:
+                    continue
+                date = x.get("release_date") or x.get("first_air_date") or ""
+                if not date or date > time.strftime("%Y-%m-%d") or (x.get("vote_count") or 0) < 40:
+                    continue
+                if 99 in (x.get("genre_ids") or []) or 10770 in (x.get("genre_ids") or []):
+                    continue
+                e = cands.setdefault(c, {"t": x.get("title") or x.get("name"), "af": x.get("poster_path"), "a": int(date[:4]),
+                                         "g": x.get("genre_ids") or [], "vt": x.get("vote_average"), "nv": x.get("vote_count"),
+                                         "eq": {}, "ca": [], "re": [], "pour": []})
+                if f == "acteur":
+                    e["ca"].append(pid)
+                elif f == "real":
+                    e["re"].append(pid)
+                else:
+                    e["eq"].setdefault(f, []).append(pid)
+                nom = self._nom_trait(fam, pid)
+                if nom and nom not in e["pour"]:
+                    e["pour"].append(nom)
+        res = []
+        for c, e in cands.items():
+            m = self._meta_ir(c)
+            complet = bool(m)
+            p = mo.predire(m) if m else mo.predire(e)
+            res.append({"cle": c, "t": (m or e).get("t"), "af": (m or e).get("af"), "a": (m or e).get("a"), "r": (m or {}).get("r"),
+                        "pred": p, "complet": complet, "pour": e["pour"][:3], "wl": c in wl})
+        res.sort(key=lambda x: -x["pred"])
+        a_completer = [x["cle"] for x in res[:80] if not x["complet"]]
+        if a_completer:
+            self.tmdb.assurer_metas(a_completer)
+        return {"r": res[:60], "attente": len(a_completer), "fiab": mo.resume()["mae"]}
+
+    def carte_cinemas(self):
+        """Tes cinémas : séances, ta moyenne, la dernière fois, et leur position (cherchée en arrière-plan)."""
+        doc = self.stock.doc or {}
+        par = {}
+        for e in _vivants(doc.get("journal")).values():
+            ou = e.get("ou") or {}
+            if ou.get("type") != "cinema" or not ou.get("cinema"):
+                continue
+            x = par.setdefault(ou["cinema"], {"nom": ou["cinema"], "n": 0, "notes": [], "der": "", "imax": 0})
+            x["n"] += 1
+            if e.get("note") is not None:
+                x["notes"].append(e["note"])
+            x["der"] = max(x["der"], e.get("date") or "")
+            x["imax"] += 1 if e.get("imax") else 0
+        f = os.path.join(config.CACHE, "geo", "cinemas.json")
+        cache = lire_json(f) or {}
+        res, a_chercher = [], []
+        for x in sorted(par.values(), key=lambda x: -x["n"]):
+            k = (x["nom"] + "|").lower()
+            pos = cache.get(k)
+            if k not in cache:
+                a_chercher.append(x["nom"])
+            res.append({"nom": x["nom"], "n": x["n"], "moy": round(sum(x["notes"]) / len(x["notes"]), 2) if x["notes"] else None,
+                        "der": x["der"], "imax": x["imax"], "pos": pos})
+        if a_chercher and not getattr(self, "_geo_en_cours", False):
+            self._geo_en_cours = True
+
+            def chercher():
+                try:
+                    for nom in a_chercher[:40]:
+                        geo.position(nom)
+                finally:
+                    self._geo_en_cours = False
+            threading.Thread(target=chercher, daemon=True).start()
+        return {"r": res, "attente": len(a_chercher)}
+
+    def nettoyage(self):
+        """Ce qui ressemble à des restes de test ou à des erreurs, à vérifier avant de supprimer."""
+        doc = self.stock.doc or {}
+        titres = _vivants(doc.get("titres"))
+        journal = _vivants(doc.get("journal"))
+        auj = time.strftime("%Y-%m-%d")
+        sus = {}
+
+        def ajouter(c, raison, jid=None):
+            e = sus.setdefault(c, {"cle": c, "raisons": [], "jids": []})
+            if raison not in e["raisons"]:
+                e["raisons"].append(raison)
+            if jid and jid not in e["jids"]:
+                e["jids"].append(jid)
+        par_cle = {}
+        for jid, e in journal.items():
+            par_cle.setdefault(e.get("cle"), []).append((jid, e))
+        for c, l in par_cle.items():
+            if not c:
+                continue
+            m = self._meta(c)
+            if not m:
+                ajouter(c, "fiche introuvable sur TMDB")
+            for jid, e in l:
+                if (e.get("date") or "") > auj:
+                    ajouter(c, "vu dans le futur", jid)
+                elif m and m.get("ds") and (e.get("date") or "9") < m["ds"][:10] and not e.get("approx") and (e.get("ou") or {}).get("type") != "festival":
+                    ajouter(c, "vu avant sa sortie", jid)
+                txt = " ".join(str(e.get(k) or "") for k in ("critique", "critique_privee")) + " " + str((e.get("ou") or {}).get("cinema") or (e.get("ou") or {}).get("nom") or "")
+                if re.search(r"\b(test|essai|azerty|qwerty|lorem|asdf|blabla)\b", txt, re.I):
+                    ajouter(c, "texte de test", jid)
+            dates = {}
+            for jid, e in l:
+                dates.setdefault(e.get("date"), []).append(jid)
+            for d, jids in dates.items():
+                if len(jids) > 1:
+                    for jid in jids[1:]:
+                        ajouter(c, "visionnage en double (même jour)", jid)
+        for c, t in titres.items():
+            if not self._meta(c) and c not in sus:
+                ajouter(c, "fiche introuvable sur TMDB")
+            if t.get("vu") and t.get("note") is None and not t.get("coeur") and c not in par_cle:
+                ajouter(c, "vu sans date, sans note")
+        # ajouts en rafale : au moins 4 visionnages posés dans les mêmes 2 secondes (un script de test, pas une main),
+        # sauf les gros paquets (un import Letterboxd)
+        par_min = {}
+        for jid, e in journal.items():
+            if e.get("maj"):
+                par_min.setdefault(int(e["maj"] // 2), []).append((jid, e))
+        for _, l in par_min.items():
+            if 4 <= len(l) <= 25:
+                for jid, e in l:
+                    ajouter(e.get("cle"), "ajouté en rafale avec d'autres", jid)
+        res = []
+        for c, e in sus.items():
+            m = self._meta(c) or {}
+            t = titres.get(c) or {}
+            res.append(dict(e, t=m.get("t") or c, a=m.get("a"), af=m.get("af"), note=t.get("note"),
+                            nb=len(par_cle.get(c, [])), maj=max([x.get("maj") or 0 for _, x in par_cle.get(c, [])] + [t.get("maj") or 0])))
+        res.sort(key=lambda x: (x["raisons"] == ["ajouté en rafale avec d'autres"], -x["maj"]))
+        recents = []
+        for c, t in titres.items():
+            m = self._meta(c) or {}
+            ms = [x.get("maj") or 0 for _, x in par_cle.get(c, [])] + [t.get("maj") or 0]
+            recents.append({"cle": c, "t": m.get("t") or c, "a": m.get("a"), "af": m.get("af"), "note": t.get("note"), "nb": len(par_cle.get(c, [])), "maj": max(ms)})
+        recents.sort(key=lambda x: -x["maj"])
+        return {"suspects": res, "recents": recents[:80]}
+
     def top250(self):
         """Tes Top 250 : IMDb (par son API) et Letterboxd (lu par l'extension), ce que tu en as vu et la suite."""
         doc = self.stock.doc or {}
@@ -1765,6 +2021,19 @@ def fabriquer_handler(app):
                 return self._envoyer(200, {"r": app.anniversaires()})
             if r == "top250":
                 return self._envoyer(200, app.top250())
+            m = re.fullmatch(r"prediction/([mt]:\d+)", r)
+            if m:
+                return self._envoyer(200, app.prediction(m.group(1)))
+            if r == "complements":
+                return self._envoyer(200, app.complements([c for c in (q.get("c") or "").split(",") if c]))
+            if r == "predictions":
+                return self._envoyer(200, app.predictions_decouvrir(q.get("type") or "m"))
+            if r == "prediction-bilan":
+                return self._envoyer(200, app.bilan_prediction())
+            if r == "nettoyage":
+                return self._envoyer(200, app.nettoyage())
+            if r == "geo/cinemas":
+                return self._envoyer(200, app.carte_cinemas())
             m = re.fullmatch(r"fiche-imdb/([mt]:\d+)", r)
             if m:
                 im = (app._meta(m.group(1)) or {}).get("im")

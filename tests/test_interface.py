@@ -67,6 +67,8 @@ for c in ("m:329865", "m:11423", "m:30018", "m:46738"):
 Synchro(lily).cycle()
 
 erreurs = []
+_hook = sys.excepthook
+sys.excepthook = lambda *a: (print("Erreurs navigateur au moment de l'échec :", erreurs[-8:]), _hook(*a))
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 TEL = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
@@ -530,6 +532,7 @@ with sync_playwright() as p:
     # ---------------------------------------------------------------- PC
     pc = nav.new_context(**PC)
     pc.route("**/favicon.ico", lambda r: r.fulfill(status=200, content_type="image/png", body=ICONE))
+    pc.route("https://tile.openstreetmap.org/**", lambda r: r.fulfill(status=200, content_type="image/png", body=ICONE))
     pp = pc.new_page()
     pp.on("console", lambda m: erreurs.append(("pc", m.text)) if m.type == "error" else None)
     pp.on("pageerror", lambda e: erreurs.append(("pc", str(e))))
@@ -599,6 +602,13 @@ with sync_playwright() as p:
     pp.goto(URL + "/#/labo")
     pp.wait_for_selector(".labo")
     pp.fill("[data-chercher-p]", "lynch")
+    try:
+        pp.wait_for_selector("[data-res-p] .ligne", timeout=6000)
+    except Exception:
+        capture(pp, "dbg_labo")
+        print("DBG labo :", repr(pp.input_value("[data-chercher-p]")), repr(pp.inner_text("[data-res-p]")), pp.evaluate("Object.keys(Silencio.base?.pers || {}).length"), pp.evaluate("location.hash"))
+        pp.fill("[data-chercher-p]", "")
+        pp.type("[data-chercher-p]", "lynch")
     pp.click("[data-res-p] .ligne")
     pp.fill("[data-chercher-p]", "coen")
     pp.locator("[data-res-p] .ligne").first.click()
@@ -814,7 +824,137 @@ with sync_playwright() as p:
     capture(pp, "43_pc_recap_image")
     with urllib.request.urlopen(URL + "/api/export/complet.zip", timeout=30) as r:
         assert r.read(2) == b"PK", "export complet : une archive ZIP"
+
+    # ---- v29 : note prédite, nettoyage, listes intelligentes, égalités, affiches, Wrapped en stories
+    for c, n in [("m:837", 6), ("m:11220", 8), ("m:638", 8.5), ("m:985", 7), ("m:793", 8), ("m:6977", 7.5), ("m:9426", 6.5), ("m:30018", 8)]:
+        api("/api/action", {"type": "noter", "cle": c, "note": n})
+    print("Notés :", sum(1 for t in api("/api/etat")["profil"]["titres"].values() if t.get("note") is not None and not t.get("x")),
+          "— prédiction Premier Contact :", api("/api/prediction/m:329865"))
+    api("/api/action", {"type": "suppr_titre", "cle": "m:11423"})      # tout est vu dans le faux univers : on en « dé-voit » un
+    pas_vu = "m:11423"
+    print("Pas vu :", pas_vu, api("/api/prediction/" + pas_vu))
+    pp.goto(URL + "/#/titre/" + pas_vu)                                    # pas vu : note prédite + pourquoi
+    pp.wait_for_selector("[data-prediction]:not([hidden]) .pr-note", timeout=15000)
+    capture(pp, "50_pc_note_predite")
+    pp.goto(URL + "/#/titre/m:1018")                                       # noté : « Silencio t'aurait prédit »
+    pp.wait_for_selector(".ff-avant", timeout=15000)
+    pp.goto(URL + "/#/personne/21684")                                     # durée sur les affiches + bouton watchlist
+    pp.wait_for_selector(".pers-connu .grille .vignette")
+    pp.wait_for_function("[...document.querySelectorAll('.grille .vignette[data-cle=\"m:11423\"] .v-meta')].some(e => /h/.test(e.textContent))", timeout=15000)
+    pp.wait_for_selector(".grille .vignette[data-cle='m:11423'] .v-pred", timeout=15000)
+    capture(pp, "50b_pc_personne_affiches")
+    nv = pp.locator(".grille .vignette[data-cle='m:11423']").first
+    cle_nv = "m:11423"
+    nv.hover()
+    nv.locator(".v-wl").click()
+    pp.wait_for_selector(".modale [data-conseil]")
+    assert "Regelegorilla" in pp.inner_text(".modale [data-conseil]") and "Mehdi Omais" in pp.inner_text(".modale [data-conseil]")
+    pp.click(".modale [data-conseil] [data-g='Mehdi Omais']")
+    pp.click(".modale .bouton.principal")
+    pp.wait_for_timeout(600)
+    assert "Mehdi Omais" in (api("/api/etat")["profil"]["watchlist"].get(cle_nv) or {}).get("conseils", []), "ajout watchlist depuis l'affiche"
+    pp.goto(URL + "/#/decouvrir/predites")
+    pp.wait_for_selector(".grille .vignette, .vide", timeout=20000)
+    capture(pp, "51_pc_decouvrir_predites")
+    pp.goto(URL + "/#/stats?o=chiffres")
+    pp.wait_for_selector("[data-bloc=prediction] .pf-chiffres", timeout=15000)
+    pp.wait_for_selector("[data-bloc=abonnement] .vide")
+    pp.locator("[data-bloc=prediction]").scroll_into_view_if_needed()
+    capture(pp, "52_pc_fiabilite")
+    # égalités : réglage de l'ordre
+    pp.goto(URL + "/#/reglages/coherence")
+    pp.wait_for_selector("[data-departage] .dep-l")
+    pp.click("[data-departage] [data-bas='note']")
+    pp.wait_for_timeout(500)
+    assert api("/api/etat")["profil"]["profil"]["reglages"]["departage"][1] == "note", "ordre des égalités enregistré"
+    # abonnement
+    pp.goto(URL + "/#/reglages/cinemas")
+    pp.fill("[data-abo=prix]", "21,90")
+    pp.press("[data-abo=prix]", "Tab")
+    pp.wait_for_timeout(400)
+    pp.fill("[data-abo=place]", "13,50")
+    pp.press("[data-abo=place]", "Tab")
+    pp.wait_for_timeout(400)
+    assert api("/api/etat")["profil"]["profil"]["reglages"]["abonnement_cine"]["prix"] == 21.9
+    print("Cinémas :", api("/api/geo/cinemas"))
+    pp.goto(URL + "/#/stats?o=cinemas")
+    pp.wait_for_selector("[data-bloc=abonnement] .abo-mois")
+    pp.wait_for_selector("[data-bloc=carte_cines] .cc-liste")
+    capture(pp, "53_pc_stats_cinemas", plein=True)
+    # listes intelligentes : créer, puis noter un film → la liste se met à jour toute seule
+    pp.goto(URL + "/#/listes")
+    pp.click("[data-intelligente]")
+    pp.wait_for_selector(".modale .regles-g")
+    pp.fill(".modale [data-nom]", "Mes 9 et plus")
+    pp.select_option(".modale [data-r=noteMin]", "9")
+    pp.wait_for_timeout(300)
+    capture(pp, "54_pc_liste_intelligente")
+    pp.click(".modale .bouton.principal")
+    pp.wait_for_selector(".regles-resume")
+    lid = next(k for k, l in api("/api/etat")["profil"]["listes"].items() if l.get("nom") == "Mes 9 et plus")
+    avant = list(api("/api/etat")["profil"]["listes"][lid]["items"])
+    api("/api/action", {"type": "noter", "cle": "m:290", "note": 10})
+    pp.goto(URL + "/#/listes")
+    pp.wait_for_timeout(500)
+    pp.evaluate("Silencio.chargerEtat().then(() => Silencio.majListesAuto(10))")
+    pp.wait_for_timeout(2500)
+    apres = api("/api/etat")["profil"]["listes"][lid]["items"]
+    assert "m:290" in apres and "m:290" not in avant, ("liste intelligente à jour toute seule", avant, apres)
+    # nettoyage : un reste de test évident (vu dans le futur), supprimé partout
+    api("/api/action", {"type": "journal", "entree": {"cle": "m:11104", "date": "2031-01-01", "note": 3, "critique": "test"}})
+    pp.goto(URL + "/#/reglages/nettoyage")
+    pp.wait_for_selector("[data-nettoyage] .net-l")
+    capture(pp, "55_pc_nettoyage")
+    assert "vu dans le futur" in pp.inner_text("[data-nettoyage]")
+    pp.locator("[data-nettoyage] .net-l:has-text('vu dans le futur') input").first.check()
+    pp.once("dialog", lambda d: d.accept())
+    pp.click("[data-net-suppr]")
+    pp.wait_for_selector(".modale .bouton.principal, .modale [data-ok]", timeout=5000)
+    pp.locator(".modale button").filter(has_text="Supprimer").first.click()
+    pp.wait_for_timeout(800)
+    assert not any(e.get("date") == "2031-01-01" and not e.get("x") for e in api("/api/etat")["profil"]["journal"].values()), "reste de test supprimé"
     nav.close()
+
+    # ---- téléphone : profil et stats, à la recherche de textes qui se chevauchent
+    CHEV = """() => { const els = [...document.querySelectorAll('#vue *')].filter(e => { if (!e.offsetParent) return false;
+        const st = getComputedStyle(e); if (st.visibility === 'hidden' || +st.opacity === 0) return false;
+        return [...e.childNodes].some(n => n.nodeType === 3 && n.textContent.trim()); });
+      const R = els.map(e => e.getBoundingClientRect()); const res = [];
+      for (let i = 0; i < els.length; i++) for (let j = i + 1; j < els.length; j++) {
+        if (els[i].contains(els[j]) || els[j].contains(els[i])) continue;
+        const a = R[i], b = R[j]; const x = Math.min(a.right, b.right) - Math.max(a.left, b.left), y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+        if (x > 4 && y > 4 && a.width && b.width) res.push((els[i].className || els[i].tagName) + ' / ' + (els[j].className || els[j].tagName) + ' : ' + els[i].textContent.trim().slice(0, 20) + ' | ' + els[j].textContent.trim().slice(0, 20));
+      } return res.slice(0, 12); }"""
+    nav2 = p.chromium.launch()
+    tel2 = nav2.new_context(**TEL)
+    tel2.route("https://tile.openstreetmap.org/**", lambda r: r.fulfill(status=200, content_type="image/png", body=ICONE))
+    pt = tel2.new_page()
+    pt.on("pageerror", lambda e: erreurs.append(str(e)))
+    chevauchements = {}
+    for nom, h in [("profil", "#/profil"), ("profil_wrapped", "#/profil?o=wrapped"), ("profil_personnes", "#/profil?o=personnes"), ("profil_films", "#/profil?o=films"),
+                   ("stats_chiffres", "#/stats?o=chiffres"), ("stats_personnes", "#/stats?o=personnes"), ("stats_gouts", "#/stats?o=gouts"), ("stats_criteres", "#/stats?o=criteres"),
+                   ("stats_cinemas", "#/stats?o=cinemas"), ("stats_temps", "#/stats?o=temps"), ("stats_amis", "#/stats?o=amis")]:
+        pt.goto(URL + "/" + h)
+        pt.wait_for_timeout(2500)
+        capture(pt, "60_tel_" + nom, plein=True)
+        c = pt.evaluate(CHEV)
+        d = pt.evaluate(DEBORDE)
+        if c or d:
+            chevauchements[nom] = (c, d)
+    pt.goto(URL + "/#/wrapped/2026-11")
+    pt.wait_for_selector(".w-carte")
+    pt.wait_for_timeout(1500)
+    capture(pt, "61_tel_wrapped_1")
+    pt.mouse.click(382, 110)                                    # bord droit : carte suivante (format stories)
+    pt.wait_for_timeout(1200)
+    capture(pt, "61_tel_wrapped_2")
+    for k in range(3, 9):
+        pt.mouse.click(382, 110)
+        pt.wait_for_timeout(900)
+        capture(pt, f"61_tel_wrapped_{k}")
+    assert pt.evaluate("location.hash").startswith("#/wrapped"), "toucher le bord droit fait défiler le Wrapped"
+    print("Chevauchements (téléphone) :", json.dumps(chevauchements, ensure_ascii=False, indent=1) if chevauchements else "aucun")
+    nav2.close()
 
 serveur.terminate()
 sortie = serveur.communicate(timeout=10)[0].decode(errors="replace")

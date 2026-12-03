@@ -297,13 +297,13 @@ S.pages.stats = async (vue, args, params) => {
     <div class="chiffre"><b>${S.fmtNombre(cine.length)}</b><span>séances</span></div>
   </div></section>`;
   const PAR_ONGLET = {
-    chiffres: chiffres + carte("distribution", "Tes notes") + carte("severite", "Ta sévérité face à IMDb") + carte("contre_public", "Ta note contre le public", "", true) + carte("records", "Tes records", "", true) + carte("top250", "Les Top 250", "", true) + carte("rythme", "Ton rythme", "", true) + carte("revisionnages", "Revisionnages"),
+    chiffres: chiffres + carte("distribution", "Tes notes") + carte("severite", "Ta sévérité face à IMDb") + carte("contre_public", "Ta note contre le public", "", true) + carte("records", "Tes records", "", true) + carte("prediction", "Tes notes prédites : fiabilité", "", true) + carte("abonnement", "Ton abonnement cinéma", "", true) + carte("pays", "Ton tour du monde", "", true) + carte("top250", "Les Top 250", "", true) + carte("rythme", "Ton rythme", "", true) + carte("revisionnages", "Revisionnages"),
     personnes: carte("personnes", "Personnes", "", true) + carte("decouvertes", "Découvertes") + carte("completion", "Complétion", "", true),
     gouts: carte("genres", "Genres") + carte("radar", "Radar de tes goûts") + carte("decennies", "Décennies") + carte("durees", "Durées") + carte("pays", "Pays", "", true) + carte("budget", "Budget et recettes", "", true),
     temps: `<section class="large"><div class="raccourcis-decouvrir"><a href="#/wrapped/${(annees[0] || S.aujourdhui().slice(0, 4))}"><b>Ton année</b><span>Le récap de ${annees[0] || S.aujourdhui().slice(0, 4)}</span></a><a href="#/wrapped/${S.moisPrecedent()}"><b>Ton mois</b><span>Le récap du mois dernier</span></a></div></section>` + carte("courbe_moy", "La courbe de ta moyenne", "", true) + carte("comparer", "Comparer deux périodes", "", true) + carte("cinema", "Au cinéma") + carte("avec", "Avec qui"),
     amis: carte("compat", "Compatibilité", "", true) + carte("compagnons", "Avec qui tu regardes", "", true),
     criteres: carte("crit_moy", "Tes moyennes par critère") + carte("crit_poids", "Ce qui fait ta note") + carte("crit_top", "Tes meilleurs films par critère", "", true) + carte("crit_pers", "Par équipe, critère par critère", "", true),
-    cinemas: (params.c ? carte("cine_un", esc(params.c), "", true) : carte("cines", "Tes cinémas", "", true)) + carte("depenses", "Dépenses cinéma", "", true),
+    cinemas: (params.c ? carte("cine_un", esc(params.c), "", true) : carte("carte_cines", "La carte de tes cinémas", "", true) + carte("cines", "Tes cinémas", "", true)) + carte("abonnement", "Ton abonnement cinéma", "", true) + carte("depenses", "Dépenses cinéma", "", true),
   };
   grille.innerHTML = PAR_ONGLET[onglet] || PAR_ONGLET.chiffres;
   // graphiques épinglés
@@ -632,7 +632,7 @@ BLOC.compat = (b, d, pid) => {
     const z = zoneDe(b);
     if (!c.n) { z.innerHTML = `<div class="vide petit">Aucun film noté en commun avec ${esc(S.nomDe(ami))}.</div>`; return; }
     z.innerHTML = `<div class="chiffres"><div class="chiffre"><b>${c.accord} %</b><span>d'accord (écart moyen ${S.fmtNote(c.ecart)} pt)</span></div><div class="chiffre"><b>${S.fmtNombre(c.n)}</b><span>films notés en commun</span></div><div class="chiffre"><b>${c.r.toLocaleString("fr-FR", { maximumFractionDigits: 2 })}</b><span>corrélation de vos notes</span></div></div>
-      <div class="grille-2" style="margin-top:12px;gap:14px"><div><div class="mini muet" style="margin:4px 0 6px">Vos plus gros désaccords</div><div class="lignes">${c.desaccords.map(x => S.ligneTitre(x.cle, { glisse: false, droite: `<span class="note-txt">${S.fmtNote(x.a)}</span><span class="discret">/</span><span class="note-txt" style="color:var(--c2)">${S.fmtNote(x.b)}</span>` })).join("")}</div></div>
+      <div class="grille-2 compat-listes" style="margin-top:12px;gap:14px"><div><div class="mini muet" style="margin:4px 0 6px">Vos plus gros désaccords</div><div class="lignes">${c.desaccords.map(x => S.ligneTitre(x.cle, { glisse: false, droite: `<span class="note-txt">${S.fmtNote(x.a)}</span><span class="discret">/</span><span class="note-txt" style="color:var(--c2)">${S.fmtNote(x.b)}</span>` })).join("")}</div></div>
       <div><div class="mini muet" style="margin:4px 0 6px">Vos coups de cœur communs</div><div class="lignes">${c.coeurs.map(x => S.ligneTitre(x.cle, { glisse: false, droite: `<span class="note-txt">${S.fmtNote(x.a)}</span><span class="discret">/</span><span class="note-txt" style="color:var(--c2)">${S.fmtNote(x.b)}</span>` })).join("")}</div></div></div>
       <div data-g style="margin-top:12px"></div>`;
     const series = [{ nom: `${pid ? S.nomDe(pid) : "Toi"} (x) contre ${S.nomDe(ami)} (y)`, couleur: S.COULEURS[0], points: c.communs.map(x => ({ x: x.a + (Math.random() - .5) * .18, y: x.b + (Math.random() - .5) * .18, lib: S.nomTitre(x.m), cle: x.cle, info: `<div class="l">${esc(pid ? S.nomDe(pid) : "Toi")} ${S.fmtNote(x.a)}, ${esc(S.nomDe(ami))} ${S.fmtNote(x.b)}</div>` })) }];
@@ -691,6 +691,68 @@ BLOC.contre_public = (b, d) => {
   const ligne = t => `<a href="#/titre/${t.cle}"><b>${esc(S.nomTitre(t.m))}</b> <span>${S.fmtNote(t.note)} contre ${S.fmtNote(t.m.ir)}</span></a>`;
   zoneDe(b).innerHTML = `<div data-g></div><div class="cp-listes"><div><h4>Tu as aimé plus que le public</h4>${plus.slice(0, 5).filter(t => t.note > t.m.ir).map(ligne).join("")}</div><div><h4>Tu as aimé moins</h4>${moins.slice(0, 5).filter(t => t.note < t.m.ir).map(ligne).join("")}</div></div>`;
   G.points($("[data-g]", b), { series: [{ nom: "Tes films", couleur: S.COULEURS[0], points: pts }], x: { titre: "IMDb", domaine: [Math.max(0, Math.floor(d3.min(pts, p => p.x)) - 0.5), 10] }, y: { titre: "Ta note", domaine: [0, 10] }, hauteur: 300, diagonale: true });
+};
+// la note prédite : à quel point l'algorithme te connaît (chaque film est prédit sans sa propre note)
+BLOC.prediction = (b) => {
+  zoneDe(b).innerHTML = S.chargement();
+  b.id = "prediction";
+  S.api("/api/prediction-bilan").then(r => {
+    if (!b.isConnected) return;
+    if (!r.n || r.n < 10) { zoneDe(b).innerHTML = `<div class="vide petit">Note au moins 10 titres.</div>`; return; }
+    const v = x => String(x).replace(".", ",");
+    const pct = x => Math.round(x * 100) + " %";
+    const bins = d3.range(-4, 4.5, 0.5).map(x => ({ x, n: r.ecarts.filter(e => e >= x - 0.25 && e < x + 0.25).length }));
+    const max = d3.max(bins, x => x.n) || 1;
+    const film = x => `<a href="#/titre/${x.cle}">${S.affiche({ af: x.af, t: x.t }, { taille: "w92" })}<span><b>${esc(x.t)}</b><small>prédit ${S.fmtNote(x.pred)}, noté ${S.fmtNote(x.note)}</small></span></a>`;
+    zoneDe(b).innerHTML = `<div class="pf-chiffres">
+        <div><b>${v(r.mae)}</b><span>écart moyen</span></div>
+        <div><b>${pct(r.a_demi)}</b><span>à 0,5 près</span></div>
+        <div><b>${pct(r.a_un)}</b><span>à 1 point près</span></div>
+        <div><b>${v(r.moy_pred)} / ${v(r.moy_note)}</b><span>moyenne prédite / ta moyenne</span></div>
+        <div><b>${r.biais > 0 ? "+" : ""}${v(r.biais)}</b><span>${Math.abs(r.biais) < 0.1 ? "ni trop haut ni trop bas" : r.biais > 0 ? "prédit un peu trop haut" : "prédit un peu trop bas"}</span></div>
+      </div>
+      <p class="mini discret">Avec seulement la note IMDb (ajustée à ta façon de noter), l'écart moyen serait de ${v(r.mae_base)} : tes réalisateurs, acteurs, genres… ${r.mae < r.mae_base ? `font gagner ${v(Math.round((r.mae_base - r.mae) * 100) / 100)} point.` : "n'aident pas encore beaucoup."} Chaque film est prédit sans sa propre note, sur ${S.pluriel(r.n, "titre")} noté${r.n > 1 ? "s" : ""}.</p>
+      <div class="pf-histo"><div class="ph-barres">${bins.map(x => `<i class="${x.x === 0 ? "toi" : ""}" style="height:${Math.max(2, Math.round(x.n / max * 100))}%" title="${x.x > 0 ? "+" : ""}${v(x.x)} : ${x.n}"></i>`).join("")}</div>
+        <div class="ph-axe"><span>tu as aimé moins (−4)</span><span>pile</span><span>tu as aimé plus (+4)</span></div></div>
+      <div class="pf-cols">${[["Plus aimés que prévu", r.meilleurs], ["Moins aimés que prévu", r.pires], ["Vu juste", r.justes]].filter(([, l]) => l.length).map(([t, l]) => `<div><h4>${t}</h4><div class="pf-films">${l.map(film).join("")}</div></div>`).join("")}</div>`;
+  }).catch(() => { zoneDe(b).innerHTML = `<div class="vide petit">Hors ligne.</div>`; });
+};
+// l'abonnement cinéma (Pathé…) : prix réel par séance, mois rentabilisés ou pas
+BLOC.abonnement = (b, d) => {
+  const a = S.reglage("abonnement_cine", null) || {};
+  const ens = S.normNom(a.enseigne || "Pathé");
+  const seances = d.V.filter(v => v.date && v.ou?.type === "cinema" && S.normNom(v.ou.cinema || "").includes(ens));
+  if (!a.prix) { zoneDe(b).innerHTML = `<div class="vide petit">Indique le prix de ton abonnement dans <a href="#/reglages/cinemas" class="lien-souligne">Réglages → Cinémas</a>.${seances.length ? ` ${S.pluriel(seances.length, "séance")} ${esc(a.enseigne || "Pathé")} déjà dans ton journal.` : ""}</div>`; return; }
+  const debut = a.depuis || (seances.map(v => v.date.slice(0, 7)).sort()[0]) || new Date().toISOString().slice(0, 7);
+  const fin = new Date().toISOString().slice(0, 7);
+  const mois = []; for (let m = debut; m <= fin; ) { mois.push(m); const [y, mm] = m.split("-").map(Number); m = mm === 12 ? `${y + 1}-01` : `${y}-${String(mm + 1).padStart(2, "0")}`; }
+  const L = mois.map(m => { const l = seances.filter(v => v.date.startsWith(m)); const sup = d3.sum(l, v => +v.prix || 0); return { m, n: l.length, cout: a.prix + sup, parSeance: l.length ? (a.prix + sup) / l.length : null }; });
+  const tot = d3.sum(L, x => x.cout), n = d3.sum(L, x => x.n), place = a.place || null;
+  const rentables = place ? L.filter(x => x.n && x.parSeance <= place).length : null;
+  const eco = place ? n * place - tot : null;
+  const max = d3.max(L, x => x.n) || 1;
+  const e = v => v.toFixed(2).replace(".", ",") + " €";
+  zoneDe(b).innerHTML = `<div class="pf-chiffres"><div><b>${S.fmtNombre(n)}</b><span>séances ${esc(a.enseigne || "Pathé")} depuis ${S.fmtDate(debut)}</span></div>
+      <div><b>${n ? e(tot / n) : "–"}</b><span>prix réel par séance (suppléments compris)</span></div>
+      ${place ? `<div><b>${rentables} / ${L.length}</b><span>mois rentabilisés (place à ${e(place)})</span></div><div><b>${eco >= 0 ? "+" : "−"}${e(Math.abs(eco))}</b><span>${eco >= 0 ? "économisés" : "perdus"} par rapport à des places à l'unité</span></div>` : ""}</div>
+    <div class="abo-mois">${L.slice(-18).map(x => `<div class="abo-m ${place && x.n ? (x.parSeance <= place ? "ok" : "ko") : x.n ? "" : "ko"}" title="${S.fmtDate(x.m)} : ${S.pluriel(x.n, "séance")}${x.n ? `, ${e(x.parSeance)} la séance` : ""}">
+      <i style="height:${Math.max(3, Math.round(x.n / max * 100))}%"></i><span>${x.n}</span><small>${new Date(x.m + "-15").toLocaleDateString("fr-FR", { month: "short" }).replace(".", "")}</small></div>`).join("")}</div>
+    ${place ? `<p class="mini discret">Barre blanche : mois rentabilisé (moins cher qu'une place à ${e(place)}). Il faut ${Math.ceil(a.prix / place)} séances par mois pour rentabiliser ${e(a.prix)}.</p>` : ""}`;
+};
+// la carte de tes cinémas (fond OpenStreetMap, assombri) : un point par salle, sa taille selon le nombre de séances
+BLOC.carte_cines = (b) => {
+  const z = zoneDe(b);
+  z.innerHTML = S.chargement();
+  const charger = (essais = 0) => S.api("/api/geo/cinemas").then(d => {
+    if (!b.isConnected) return;
+    if (!d.r.length) { z.innerHTML = `<div class="vide petit">Aucune séance de cinéma dans ton journal.</div>`; return; }
+    const pts = d.r.filter(x => x.pos);
+    z.innerHTML = `<div data-carte-t></div><div class="cc-liste">${d.r.map(x => `<a href="#/stats?o=cinemas&c=${encodeURIComponent(x.nom)}"><b>${esc(x.nom)}</b><span>${S.pluriel(x.n, "séance")}${x.moy != null ? ` · moy. ${S.fmtNote(Math.round(x.moy * 10) / 10)}` : ""}${x.pos ? "" : " · position inconnue"}</span></a>`).join("")}</div>
+      ${d.attente ? `<p class="mini discret">Recherche de la position de ${S.pluriel(d.attente, "cinéma")} sur OpenStreetMap…</p>` : ""}`;
+    if (pts.length) S.carteTuiles($("[data-carte-t]", z), pts.map(x => ({ lat: x.pos[0], lon: x.pos[1], r: 5 + Math.sqrt(x.n) * 3, titre: `<b>${esc(x.nom)}</b><div class="l">${S.pluriel(x.n, "séance")}${x.moy != null ? `, moyenne ${S.fmtNote(Math.round(x.moy * 10) / 10)}` : ""}${x.der ? `<br>dernière : ${S.fmtDate(x.der)}` : ""}</div>` })));
+    if (d.attente && essais < 6) setTimeout(() => charger(essais + 1), 5000);
+  }).catch(() => { z.innerHTML = `<div class="vide petit">Hors ligne.</div>`; });
+  charger();
 };
 // tes records : plus long, plus ancien, plus revu, série de jours au cinéma, mois le plus chargé…
 BLOC.records = (b, d) => {
@@ -1011,20 +1073,50 @@ S.pages.wrapped = async (vue, args, params = {}) => {
   const longs = P.T.filter(t => t.m?.ty === "m" && t.m.r).sort((a, b) => b.m.r - a.m.r);
   const vieux = P.T.filter(t => t.m?.a).sort((a, b) => a.m.a - b.m.a)[0];
   const amis = Object.keys(S.amis).map(id => ({ id, nom: S.nomDe(id), n: periode(code, id).V.length })).sort((a, b) => b.n - a.n);
-  const delta = (a, b, f = x => Math.round(x)) => b ? `<span class="delta ${a >= b ? "plus" : "moins"}">${a >= b ? "+" : "−"}${f(Math.abs(a - b))}</span>` : "";
+  const delta = (a, b, f = x => Math.round(x)) => b && String(f(Math.abs(a - b))) !== "0" ? `<span class="delta ${a >= b ? "plus" : "moins"}">${a >= b ? "+" : "−"}${f(Math.abs(a - b))}</span>` : "";
   const fond = top[0]?.m?.af || P.T[0]?.m?.af;
   // ton genre du mois, et tes écarts avec IMDb : la surprise (tu as aimé bien plus) et la déception (bien moins)
   const genreG = St.grouper(P.T, "genre", 1, 1)[0];
   const ecarts = P.T.filter(t => t.note != null && t.m?.ir).map(t => ({ t, e: t.note - t.m.ir })).sort((a, b) => b.e - a.e);
   const surprise = ecarts[0] && ecarts[0].e >= 0.5 ? ecarts[0] : null, deception = ecarts.length && ecarts[ecarts.length - 1].e <= -0.5 ? ecarts[ecarts.length - 1] : null;
   const filmDuMois = top[0];
+  // avec qui : la personne avec qui tu as vu le plus de titres sur la période
+  const avecG = d3.rollups(P.V.flatMap(v => (v.avec || []).map(a => ({ a: S.nomCanonique ? S.nomCanonique(a) : a, v }))), l => l, x => x.a).sort((a, b) => b[1].length - a[1].length);
+  const avecQui = avecG[0] && avecG[0][1].length >= 2 ? { nom: avecG[0][0], l: avecG[0][1].map(x => x.v), autres: avecG.slice(1, 4).map(([n, l]) => [n, l.length]) } : null;
+  const seulN = P.V.filter(v => !(v.avec || []).length).length;
+  // tes cinémas de la période
+  const cine = P.V.filter(v => v.ou?.type === "cinema");
+  const salles = d3.rollups(cine, l => l.length, v => v.ou.cinema || "?").sort((a, b) => b[1] - a[1]);
+  const abo = S.reglage("abonnement_cine", null) || {};
+  const aboN = abo.prix && !annee ? cine.filter(v => S.normNom(v.ou.cinema || "").includes(S.normNom(abo.enseigne || "Pathé"))).length : 0;
+  // ce mois contre tes autres mois (ou cette année contre tes autres années)
+  const tous = St.donnees();
+  const cleP = v => annee ? v.date?.slice(0, 4) : v.date?.slice(0, 7);
+  const parP = d3.rollups(tous.V.filter(v => v.date && !v.approx && cleP(v) < code), l => l.length, cleP).filter(([k]) => k);
+  const moyP = parP.length ? d3.mean(parP, x => x[1]) : null;
+  const rangP = [...parP.map(x => x[1]), P.V.length].sort((a, b) => b - a).indexOf(P.V.length) + 1;
+  const moyTout = d3.mean(tous.T.filter(t => t.note != null), t => t.note);
+  const n = (v, txt = v) => `<span class="w-n" data-n="${v}">${txt}</span>`;
+  const fondDe = t => t?.m?.af ? ` data-fond="${t.m.af}"` : "";
   const cartes = P.V.length ? [
-    `<div class="w-carte w-intro"><span class="w-sur">Ton ${annee ? "année" : "mois"}</span><h1 class="w-enorme">${esc(nomPeriode)}</h1><div class="w-gros">${P.T.length}<small>titres</small></div><div class="w-gros">${S.fmtNombre(Math.round(P.min / 60))}<small>heures</small></div></div>`,
-    filmDuMois ? `<div class="w-carte w-film"><span class="w-sur">Ton film ${annee ? "de l'année" : "du mois"}</span><a href="#/titre/${filmDuMois.cle}" class="w-film-l">${S.affiche(filmDuMois.m, { taille: "w342" })}<h2>${esc(S.nomTitre(filmDuMois.m))}</h2><div class="w-gros">${S.fmtNote(filmDuMois.note)}<small>ta note${filmDuMois.coeur ? " · coup de cœur" : ""}</small></div></a></div>` : "",
-    `<div class="w-carte"><span class="w-sur">Ton top ${top.length}</span><div class="w-top">${top.map((t, i) => `<a href="#/titre/${t.cle}" class="w-top-l" style="--i:${i}"><span class="w-rang">${i + 1}</span>${S.affiche(t.m, { taille: "w185" })}<span class="w-top-t"><b>${esc(S.nomTitre(t.m))}</b><em>${S.fmtNote(t.note)}</em></span></a>`).join("") || `<p>Pas encore de notes.</p>`}</div></div>`,
+    `<div class="w-carte w-intro"><span class="w-sur">Ton ${annee ? "année" : "mois"}</span><h1 class="w-enorme">${esc(nomPeriode)}</h1><div class="w-gros">${n(P.T.length)}<small>titres</small></div><div class="w-gros">${n(Math.round(P.min / 60), S.fmtNombre(Math.round(P.min / 60)))}<small>heures</small></div></div>`,
+    filmDuMois ? `<div class="w-carte w-film"${fondDe(filmDuMois)}><span class="w-sur">Ton film ${annee ? "de l'année" : "du mois"}</span><a href="#/titre/${filmDuMois.cle}" class="w-film-l">${S.affiche(filmDuMois.m, { taille: "w342" })}<h2>${esc(S.nomTitre(filmDuMois.m))}</h2><div class="w-gros">${S.fmtNote(filmDuMois.note)}<small>ta note${filmDuMois.coeur ? " · coup de cœur" : ""}</small></div></a></div>` : "",
+    `<div class="w-carte w-carte-top"${fondDe(top[0])}><span class="w-sur">Ton top ${top.length}</span><div class="w-top">${top.map((t, i) => `<a href="#/titre/${t.cle}" class="w-top-l" style="--i:${(top.length - 1 - i) * 4}"><span class="w-rang">${i + 1}</span>${S.affiche(t.m, { taille: "w185" })}<span class="w-top-t"><b>${esc(S.nomTitre(t.m))}</b><em>${S.fmtNote(t.note)}</em></span></a>`).join("") || `<p>Pas encore de notes.</p>`}</div></div>`,
     `<div class="w-carte"><span class="w-sur">Tes personnes</span><div class="w-pers">${[[real, "Réalisateur·rice"], [acteur, "Acteur"], [actrice, "Actrice"]].filter(([x]) => x).map(([x, lib], i) => `<a href="#/personne/${x.id}" class="w-pers-l" style="--i:${i}">${S.portrait(photoP(x.id), nomP(x.id))}<span><em>${lib}</em><b>${esc(nomP(x.id))}</b><small>${S.pluriel(x.n, "titre")}</small></span></a>`).join("")}${decouverte ? `<a href="#/personne/${decouverte.id}" class="w-pers-l w-decouverte" style="--i:3">${S.portrait(photoP(decouverte.id), nomP(decouverte.id))}<span><em>Ta découverte</em><b>${esc(nomP(decouverte.id))}</b><small>${esc(S.nomTitre(decouverte.t.m))}</small></span></a>` : ""}</div></div>`,
-    genreG ? `<div class="w-carte"><span class="w-sur">Ton genre ${annee ? "de l'année" : "du mois"}</span><h1 class="w-enorme">${esc(S.GENRES[genreG[0]] || genreG[0])}</h1><div class="w-gros">${genreG[1].length}<small>titres sur ${P.T.length}</small></div>${real ? `<p class="w-texte">Et la personne que tu as le plus vue : <b>${esc(S.base.pers[real.id]?.n || "")}</b> (${real.n} films)</p>` : ""}</div>` : "",
-    surprise || deception ? `<div class="w-carte"><span class="w-sur">Toi contre IMDb</span><div class="w-duo">${[[surprise, "Ta surprise", "plus que le public"], [deception, "Ta déception", "moins que le public"]].filter(([x]) => x).map(([x, lib, sens]) => `<a href="#/titre/${x.t.cle}" class="w-duo-l">${S.affiche(x.t.m, { taille: "w185" })}<span class="w-sur">${lib}</span><b>${esc(S.nomTitre(x.t.m))}</b><small>${S.fmtNote(x.t.note)} contre ${S.fmtNote(x.t.m.ir)} : ${S.fmtNote(Math.abs(Math.round(x.e * 10) / 10))} ${sens}</small></a>`).join("")}</div></div>` : "",
+    genreG ? `<div class="w-carte"${fondDe(genreG[1].slice().sort((a, b) => (b.note ?? 0) - (a.note ?? 0))[0])}><span class="w-sur">Ton genre ${annee ? "de l'année" : "du mois"}</span><h1 class="w-enorme">${esc(S.GENRES[genreG[0]] || genreG[0])}</h1><div class="w-gros">${n(genreG[1].length)}<small>titre${genreG[1].length > 1 ? "s" : ""} sur ${P.T.length}</small></div>${real ? `<p class="w-texte">Et la personne que tu as le plus vue : <b>${esc(S.base.pers[real.id]?.n || "")}</b> (${real.n} films)</p>` : ""}</div>` : "",
+    surprise || deception ? `<div class="w-carte"${fondDe((surprise || deception).t)}><span class="w-sur">Toi contre IMDb</span><div class="w-duo">${[[surprise, "Ta surprise", "plus que le public"], [deception, "Ta déception", "moins que le public"]].filter(([x]) => x).map(([x, lib, sens]) => `<a href="#/titre/${x.t.cle}" class="w-duo-l">${S.affiche(x.t.m, { taille: "w185" })}<span class="w-sur">${lib}</span><b>${esc(S.nomTitre(x.t.m))}</b><small>${S.fmtNote(x.t.note)} contre ${S.fmtNote(x.t.m.ir)} : ${S.fmtNote(Math.abs(Math.round(x.e * 10) / 10))} ${sens}</small></a>`).join("")}</div></div>` : "",
+    avecQui ? `<div class="w-carte"${fondDe(avecQui.l.map(v => P.T.find(t => t.cle === v.cle)).filter(Boolean).sort((a, b) => (b.note ?? 0) - (a.note ?? 0))[0])}><span class="w-sur">Avec qui</span>
+      <h1 class="w-enorme">${esc(avecQui.nom)}</h1><div class="w-gros">${n(avecQui.l.length)}<small>titre${avecQui.l.length > 1 ? "s" : ""} vu${avecQui.l.length > 1 ? "s" : ""} ensemble${(() => { const no = avecQui.l.map(v => v.note).filter(x => x != null); return no.length ? `, ${S.fmtNote(Math.round(d3.mean(no) * 10) / 10)} de moyenne` : ""; })()}</small></div>
+      <div class="w-affiches">${[...new Set(avecQui.l.map(v => v.cle))].slice(0, 6).map((c, i) => `<a href="#/titre/${c}" style="--i:${i}">${S.affiche(S.info(c) || {}, { taille: "w154" })}</a>`).join("")}</div>
+      <p class="w-texte">${avecQui.autres.length ? `Puis ${avecQui.autres.map(([a, k]) => `<b>${esc(a)}</b> (${k})`).join(", ")}.` : ""}${seulN ? ` Et ${S.pluriel(seulN, "titre")} en solo.` : ""}</p></div>` : "",
+    cine.length ? `<div class="w-carte"><span class="w-sur">Tes cinémas ${annee ? "de l'année" : "du mois"}</span><div class="w-gros">${n(cine.length)}<small>séance${cine.length > 1 ? "s" : ""}</small></div>
+      <div class="w-records">${salles.slice(0, 3).map(([nom, k], i) => `<div style="--i:${i}"><b>${k}</b><span>${esc(nom)}${i === 0 && salles.length > 1 ? ", ta salle préférée" : ""}</span></div>`).join("")}
+      ${cine.filter(v => v.imax).length ? `<div style="--i:3"><b>${cine.filter(v => v.imax).length}</b><span>en IMAX</span></div>` : ""}
+      ${aboN && abo.prix ? `<div style="--i:4"><b>${((abo.prix + d3.sum(cine, v => +v.prix || 0)) / aboN).toFixed(2).replace(".", ",")} €</b><span>la séance avec ton abonnement${abo.place ? (abo.prix / aboN <= abo.place ? " : rentabilisé" : " : pas rentabilisé") : ""}</span></div>` : ""}</div></div>` : "",
+    moyP != null ? `<div class="w-carte"><span class="w-sur">${annee ? "Cette année contre les autres" : "Ce mois contre tes autres mois"}</span>
+      <div class="w-gros">${n(rangP, rangP === 1 ? "1<sup>er</sup>" : rangP + "<sup>e</sup>")}<small>${annee ? "année" : "mois"} le plus chargé sur ${parP.length + 1}</small></div>
+      <div class="w-records"><div style="--i:0"><b>${P.V.length} ${delta(P.V.length, moyP)}</b><span>visionnages, contre ${S.fmtNote(Math.round(moyP * 10) / 10)} d'habitude</span></div>
+      ${P.moy != null && moyTout != null ? `<div style="--i:1"><b>${S.fmtNote(P.moy)} ${delta(P.moy, moyTout, x => S.fmtNote(Math.round(x * 10) / 10))}</b><span>${P.moy < moyTout - 0.2 ? "plus sévère que d'habitude" : P.moy > moyTout + 0.2 ? "plus généreux que d'habitude" : "fidèle à toi-même"} (${S.fmtNote(Math.round(moyTout * 10) / 10)} en tout)</span></div>` : ""}</div></div>` : "",
     `<div class="w-carte"><span class="w-sur">Records</span><div class="w-records">
       <div style="--i:0"><b>${S.fmtNombre(Math.round(P.min / 60))} h</b><span>devant l'écran</span></div>
       ${parJour && parJour[1] > 1 ? `<div style="--i:1"><b>${parJour[1]} titres</b><span>le ${S.fmtDate(parJour[0])}</span></div>` : ""}
@@ -1037,21 +1129,62 @@ S.pages.wrapped = async (vue, args, params = {}) => {
       <div style="--i:1"><b>${S.fmtNombre(Math.round(P.min / 60))} h ${delta(P.min / 60, Pp.min / 60)}</b><span>de visionnage</span></div>
       <div style="--i:2"><b>${S.fmtNote(P.moy)} ${P.moy != null && Pp.moy != null ? delta(P.moy, Pp.moy, x => S.fmtNote(x)) : ""}</b><span>de moyenne</span></div>
     </div>${amis.length ? `<div class="w-amis">${[{ id: "", nom: "Toi", n: P.V.length }, ...amis].sort((a, b) => b.n - a.n).map((a, i) => `<div style="--i:${i + 3}"><span>${i + 1}</span>${S.avatar(a.id || S.etat.appareil.profil, a.nom, 30)}<b>${esc(a.nom)}</b><em>${a.n}</em></div>`).join("")}</div>` : ""}</div>`,
-    `<div class="w-carte w-fin"><span class="w-sur">${esc(nomPeriode)}</span><div class="w-gros">${S.fmtNote(P.moy)}<small>ta note moyenne</small></div><a class="bouton principal grand" href="#/${annee ? "annee/" + code : "mois/" + code}">Tous les titres</a><a class="bouton grand" href="#/stats?o=temps">Fermer</a></div>`,
+    `<div class="w-carte w-fin"><span class="w-sur">${esc(nomPeriode)}</span><div class="w-gros">${S.fmtNote(P.moy)}<small>ta note moyenne</small></div><button class="bouton principal grand" data-w-image>Partager l'image récap</button><a class="bouton grand" href="#/${annee ? "annee/" + code : "mois/" + code}">Tous les titres</a><a class="bouton grand" href="#/stats?o=temps">Fermer</a></div>`,
   ].filter(Boolean) : [`<div class="w-carte w-fin"><span class="w-sur">${esc(nomPeriode)}</span><h1 class="w-enorme">Rien vu</h1><a class="bouton grand" href="#/stats?o=temps">Fermer</a></div>`];
   document.body.classList.add("plein-ecran");
   vue.className = "plein";
   vue.innerHTML = `<div class="wrapped">${fond ? `<img class="w-fond" src="${S.img(fond, "w342")}" alt="">` : ""}<div class="w-barres">${cartes.map(() => `<i><b></b></i>`).join("")}</div><a class="w-fermer" href="${params.retour === "profil" ? "#/profil?o=wrapped" : "#/stats?o=temps"}">Fermer</a><div class="w-scene"></div><button class="w-prec" aria-label="Précédent"></button><button class="w-suiv" aria-label="Suivant"></button></div>`;
-  let i = 0;
+  let i = 0, minuterie = null, pause = false, debut = 0, reste = 0;
+  const DUREE = 7000;
+  const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // les chiffres montent de 0 à leur valeur à l'arrivée de la carte
+  const compter = scene => $$(".w-n", scene).forEach(e => {
+    const fin = +e.dataset.n; if (!isFinite(fin) || reduit || fin < 2) return;
+    const suffixe = e.innerHTML.replace(/^[\d\s\u202f.,]+/, ""), t0 = performance.now(), d = Math.min(1400, 500 + fin * 12);
+    const pas = now => { const p = Math.min(1, (now - t0) / d), v = Math.round(fin * (1 - Math.pow(1 - p, 3))); e.innerHTML = S.fmtNombre(v) + suffixe; if (p < 1 && e.isConnected) requestAnimationFrame(pas); };
+    requestAnimationFrame(pas);
+  });
+  // le fond : l'affiche de la carte (ou du film de la période), floutée, en fondu
+  const fondImg = $(".w-fond", vue);
+  const changerFond = af => { if (!af || !fondImg) return; const src = S.img(af, "w342"); if (fondImg.getAttribute("src") === src) return; fondImg.classList.add("change"); setTimeout(() => { fondImg.src = src; fondImg.onload = () => fondImg.classList.remove("change"); }, 250); };
+  const lancer = (ms = DUREE) => {
+    clearTimeout(minuterie);
+    const b = $$(".w-barres i", vue)[i]?.querySelector("b");
+    if (b) { b.style.transition = "none"; b.style.width = (100 * (1 - ms / DUREE)) + "%"; b.offsetWidth; b.style.transition = `width ${ms}ms linear`; b.style.width = "100%"; }
+    debut = performance.now(); reste = ms;
+    if (i < cartes.length - 1) minuterie = setTimeout(() => montrer(i + 1), ms);
+  };
   const montrer = k => {
+    if (!$(".w-scene", vue) || !location.hash.startsWith("#/wrapped")) { clearTimeout(minuterie); return; }
     i = Math.max(0, Math.min(cartes.length - 1, k));
     $(".w-scene", vue).innerHTML = cartes[i];
-    $$(".w-barres i", vue).forEach((b, n) => b.classList.toggle("fait", n < i) || b.classList.toggle("actif", n === i));
-    $$(".w-barres i", vue).forEach((b, n) => b.classList.toggle("actif", n === i));
+    $$(".w-barres i", vue).forEach((b, n) => { b.classList.toggle("fait", n < i); b.classList.toggle("actif", n === i); const x = b.querySelector("b"); x.style.transition = "none"; x.style.width = n < i ? "100%" : "0"; });
+    const c = $(".w-carte", vue);
+    changerFond(c?.dataset.fond || fond);
+    compter(vue);
+    const bi2 = $("[data-w-image]", vue); if (bi2) bi2.onclick = () => { pauser(true); S.recapImage(code); };
     S.son(i === cartes.length - 1 ? "fin" : "carte", i);
+    pause = false; vue.querySelector(".wrapped")?.classList.remove("en-pause");
+    lancer();
   };
-  $(".w-suiv", vue).onclick = () => montrer(i + 1);
-  $(".w-prec", vue).onclick = () => montrer(i - 1);
+  const pauser = oui => {
+    if (oui === pause) return;
+    pause = oui;
+    vue.querySelector(".wrapped")?.classList.toggle("en-pause", oui);
+    const b = $$(".w-barres i", vue)[i]?.querySelector("b");
+    if (oui) { clearTimeout(minuterie); reste = Math.max(0, reste - (performance.now() - debut)); if (b) { const w = getComputedStyle(b).width; b.style.transition = "none"; b.style.width = w; } }
+    else lancer(reste || DUREE);
+  };
+  // toucher : appui long = pause ; tape à gauche = précédent, à droite = suivant (format stories)
+  let appui = 0;
+  for (const z of [$(".w-suiv", vue), $(".w-prec", vue)]) {
+    z.onpointerdown = () => { appui = performance.now(); setTimeout(() => { if (appui) pauser(true); }, 220); };
+    z.onpointerup = () => { const long = performance.now() - appui > 220; appui = 0; if (long) pauser(false); else if (z.classList.contains("w-suiv")) montrer(i + 1); else montrer(i - 1); };
+    z.onpointercancel = z.onpointerleave = () => { if (appui) { appui = 0; pauser(false); } };
+    z.onclick = e => e.preventDefault();
+  }
+  document.onkeydown = e => { if (!location.hash.startsWith("#/wrapped")) { document.onkeydown = null; return; }
+    if (e.key === "ArrowRight") montrer(i + 1); else if (e.key === "ArrowLeft") montrer(i - 1); else if (e.key === " ") { e.preventDefault(); pauser(!pause); } };
   vue.onkeydown = null;
   montrer(0);
   // bouton « en image » (et ouverture directe depuis la notification du récap)

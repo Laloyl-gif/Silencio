@@ -1711,7 +1711,7 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .grille .vignette .legende { display: none; }
 .grille .v-sur { display: block; position: absolute; inset: 0; pointer-events: none; border-radius: inherit; }
 .grille .v-bas { position: absolute; left: 0; right: 0; bottom: 0; padding: 26px 7px 6px; background: linear-gradient(to top, rgba(0,0,0,.86) 0%, rgba(0,0,0,.6) 55%, rgba(0,0,0,0) 100%); border-radius: 0 0 2px 2px; }
-.grille .v-bas:not(:has(.v-note, .v-det, .v-pub i, .v-info)) { display: none; }
+.grille .v-bas:not(:has(.v-note, .v-det, .v-pub i, .v-info, .v-pred)) { display: none; }
 .grille .v-ligne { display: flex; align-items: flex-end; gap: 6px; }
 .grille .v-note { font-size: 19px; font-weight: 700; line-height: 1; color: #fff; letter-spacing: -.01em; }
 .grille .v-det { font-size: 11.5px; font-weight: 600; color: rgba(255,255,255,.82); line-height: 1.1; padding-bottom: 1px; }
@@ -1910,3 +1910,133 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .ph-axe { display: flex; justify-content: space-between; font-size: 11.5px; color: var(--texte-3); margin-top: 4px; }
 .ph-axe b { color: var(--texte); }
 .bandeau-relancer { position: fixed; top: 0; left: 0; right: 0; z-index: 9999; background: #f5c518; color: #121212; font: 600 13.5px var(--sans); text-align: center; padding: 8px 14px; }
+
+/* affiches : note prédite et bouton watchlist */
+.grille .v-pred { font-size: 13px; font-weight: 700; color: #fff; border: 1px dashed rgba(255,255,255,.7); border-radius: 2px; padding: 0 4px; line-height: 1.35; }
+.v-wl { display: none; }
+.grille .v-wl { display: grid; place-items: center; position: absolute; right: 6px; bottom: 6px; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 2px;
+  background: rgba(18,18,18,.78); color: #fff; font: 600 18px/1 var(--sans); cursor: pointer; pointer-events: auto; opacity: 0; transition: opacity .15s; z-index: 2; }
+.grille .v-wl.dedans { font-size: 14px; background: #fff; color: #121212; }
+.grille .vignette:hover .v-wl, .grille .v-wl.dedans, .grille .v-wl:focus-visible { opacity: 1; }
+@media (hover: none) { .grille .v-wl { opacity: .92; } }
+.grille .v-img:has(.v-wl) .v-pub { margin-right: 32px; }
+
+/* accueil : photo de profil des amis sur leurs dernières notes */
+.act-pp { flex: none; width: 22px; height: 22px; border-radius: 50%; object-fit: cover; display: inline-grid; place-items: center; font-size: 10px; font-weight: 700; color: #fff; background: #333; }
+.act-tete { align-items: center; }
+
+/* réglages : départager les égalités */
+.dep-liste { display: grid; gap: 4px; margin-top: 8px; }
+.dep-l { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border: 1px solid rgba(255,255,255,.08); border-radius: 2px; }
+.dep-l b { flex: 1; font-weight: 500; }
+.dep-l.off { opacity: .55; }
+.dep-n { width: 18px; color: var(--texte-3); font-variant-numeric: tabular-nums; }
+.dep-l .lien:disabled { opacity: .25; }
+
+/* réglages : nettoyage */
+.net-t { margin: 18px 0 6px; font-size: 14px; }
+.net-l { cursor: pointer; align-items: center; }
+.net-l input { flex: none; width: 18px; height: 18px; accent-color: #fff; }
+.net-l .corps span { white-space: normal; }
+.net-barre { position: sticky; bottom: 0; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; margin-top: 10px; background: var(--fond, #121212); border-top: 1px solid rgba(255,255,255,.08); }
+
+/* note prédite (fiche) */
+.pr-tete { display: flex; gap: 16px; align-items: center; margin-bottom: 12px; }
+.pr-note { flex: none; font-size: 34px; font-weight: 700; padding: 4px 12px; border: 1px dashed rgba(255,255,255,.6); border-radius: 2px; }
+.pr-tete p { margin: 0; color: var(--texte-2); line-height: 1.5; }
+.pr-pourquoi { display: grid; gap: 6px; max-width: 620px; }
+.pr-l { display: grid; grid-template-columns: 46px minmax(0, 1fr) 120px; gap: 10px; align-items: center; font-size: 13.5px; }
+.pr-v { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.pr-l.moins .pr-v { color: var(--texte-2); }
+.pr-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pr-n small { margin-left: 6px; color: var(--texte-3); font-size: 11.5px; }
+.pr-b { height: 6px; background: rgba(255,255,255,.08); border-radius: 1px; }
+.pr-b u { display: block; height: 100%; background: #fff; }
+.pr-l.moins .pr-b u { background: rgba(255,255,255,.35); }
+.ff-avant { margin: 4px 0 0; font-size: 12.5px; color: var(--texte-2); text-align: center; }
+.saga-barre { display: block; margin: 4px 0 6px; max-width: 320px; }
+@media (max-width: 600px) { .pr-l { grid-template-columns: 40px minmax(0, 1fr) 60px; } .pr-note { font-size: 28px; } }
+
+.vignette .legende .leg-meta { display: block; margin-top: 2px; font-size: 11.5px; color: var(--texte-3); font-variant-numeric: tabular-nums; }
+.vignette .legende .leg-meta:empty, .grille .vignette .legende .leg-meta { display: none; }
+
+/* stats : fiabilité de la note prédite */
+.pf-chiffres { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.pf-chiffres > div { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.08); border-radius: 2px; }
+.pf-chiffres b { font-size: 24px; font-weight: 700; }
+.pf-chiffres span { font-size: 12px; color: var(--texte-3); }
+.pf-histo { max-width: 520px; margin: 14px 0; }
+.ph-barres i.toi { background: #fff; }
+.pf-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; }
+.pf-cols h4 { margin: 0 0 8px; font-size: 13px; color: var(--texte-2); }
+.pf-films { display: grid; gap: 6px; }
+.pf-films a { display: flex; gap: 10px; align-items: center; }
+.pf-films .affiche { width: 34px; flex: none; }
+.pf-films span { display: grid; min-width: 0; font-size: 13px; }
+.pf-films b { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pf-films small { color: var(--texte-3); font-size: 11.5px; }
+
+/* stats : abonnement cinéma */
+.abo-mois { display: flex; gap: 4px; align-items: flex-end; height: 110px; margin: 12px 0 6px; }
+.abo-m { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; gap: 2px; min-width: 0; }
+.abo-m i { width: 100%; max-width: 26px; background: rgba(255,255,255,.25); border-radius: 1px 1px 0 0; }
+.abo-m.ok i { background: #fff; }
+.abo-m span { font-size: 11px; color: var(--texte-2); }
+.abo-m small { font-size: 10px; color: var(--texte-3); }
+
+/* listes intelligentes */
+.regles-g { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px 12px; margin: 14px 0 10px; }
+.regles-g label { display: grid; gap: 4px; min-width: 0; }
+.regles-g label.large { grid-column: 1 / -1; }
+.regles-g span { font-size: 12px; color: var(--texte-3); }
+.regles-g .champ { width: 100%; }
+.interrupteur-l { display: flex; gap: 8px; align-items: center; font-size: 13.5px; margin: 6px 0; }
+.interrupteur-l input { accent-color: #fff; width: 16px; height: 16px; }
+.regles-apercu { margin-top: 6px; }
+.regles-apercu .vignette { width: 70px; flex: none; }
+.regles-resume { margin: -4px 0 10px; }
+
+/* petite carte à tuiles (cinémas) */
+.tuiles { position: relative; overflow: hidden; border-radius: 2px; background: #1a1a1a; touch-action: none; cursor: grab; }
+.tuiles-fond img { position: absolute; width: 256px; height: 256px; filter: invert(1) hue-rotate(180deg) grayscale(1) brightness(.75) contrast(.9); user-select: none; }
+.tuiles-pts i { position: absolute; transform: translate(-50%, -50%); border-radius: 50%; background: rgba(255,255,255,.9); border: 2px solid #121212; cursor: pointer; }
+.tuiles-zoom { position: absolute; top: 8px; right: 8px; display: grid; gap: 4px; }
+.tuiles-zoom button { width: 30px; height: 30px; border: 0; border-radius: 2px; background: rgba(18,18,18,.85); color: #fff; font-size: 18px; cursor: pointer; }
+.tuiles-attr { position: absolute; right: 6px; bottom: 4px; font-size: 10px; color: rgba(255,255,255,.6); background: rgba(18,18,18,.6); padding: 0 4px; }
+.tuiles-attr a { color: inherit; }
+.cc-liste { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 14px; margin-top: 12px; }
+.cc-liste a { display: grid; font-size: 13.5px; }
+.cc-liste span { font-size: 12px; color: var(--texte-3); }
+
+/* Wrapped : fond par carte, pause, affiches « avec qui » */
+.w-fond { transition: opacity .5s; }
+.w-fond.change { opacity: 0; }
+.wrapped.en-pause .w-scene { filter: brightness(.85); }
+.wrapped.en-pause::after { content: "En pause"; position: absolute; top: calc(26px + env(safe-area-inset-top)); left: 14px; z-index: 4; font-size: 11px; color: rgba(255,255,255,.7); }
+.w-affiches { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.w-affiches a { animation: w-entree .5s both; animation-delay: calc(var(--i) * 120ms); }
+.w-affiches .affiche { border-radius: 2px; }
+.w-gros sup { font-size: .45em; }
+.w-prec, .w-suiv { background: transparent; border: 0; -webkit-tap-highlight-color: transparent; }
+@media (prefers-reduced-motion: reduce) { .w-carte, .w-top-l, .w-affiches a { animation: none !important; } }
+
+/* un message sans bouton ne doit pas bloquer les clics en dessous (boutons des fenêtres) */
+.toast.sans-action { pointer-events: none; }
+.regles-apercu.rangee .vignette { width: 70px; }
+
+/* téléphone : profil et stats sans chevauchements */
+.grille .v-img:has(.v-wl) .v-bas { padding-right: 38px; }
+@media (max-width: 640px) {
+  .profil-tete { flex-wrap: wrap; }
+  .profil-tete .liens-tete { width: 100%; margin-left: 0; padding-top: 4px; }
+  .compat-listes { grid-template-columns: minmax(0, 1fr); }
+  .compat-listes .droite { flex-direction: row; gap: 4px; white-space: nowrap; }
+  .chiffres-ligne { flex-wrap: wrap; row-gap: 4px; }
+  .pf-cols, .cp-listes, .t250-cols { grid-template-columns: minmax(0, 1fr); }
+  .graph-carte { min-width: 0; }
+}
+
+@media (max-width: 640px) { .records { grid-template-columns: repeat(2, minmax(0, 1fr)); } .records b { font-size: 19px; } }
+
+/* Wrapped : un titre énorme ne sort jamais de l'écran (« novembre », noms longs) */
+.w-enorme { font-size: clamp(44px, 17vw, 120px); overflow-wrap: anywhere; hyphens: auto; max-width: 100%; }

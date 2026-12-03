@@ -565,7 +565,7 @@
         const d = new DOMParser().parseFromString(g(it, "description"), "text/html");
         const img = d.querySelector("img");
         const crit = [...d.querySelectorAll("p")].filter(q => !q.querySelector("img") && !/^Watched on /i.test(q.textContent.trim())).map(q => q.textContent.trim()).join(" ");
-        items.push({ u: p.u, nom: p.nom, titre, annee: g(it, "letterboxd:filmYear"), tmdb: g(it, "tmdb:movieId"), note: +g(it, "letterboxd:memberRating") || null,
+        items.push({ u: p.u, nom: p.nom, avatar: p.avatar || "", titre, annee: g(it, "letterboxd:filmYear"), tmdb: g(it, "tmdb:movieId"), note: +g(it, "letterboxd:memberRating") || null,
           coeur: g(it, "letterboxd:memberLike") === "Yes", revu: g(it, "letterboxd:rewatch") === "Yes", critique: crit.slice(0, 600),
           quand: g(it, "letterboxd:watchedDate") || (g(it, "pubDate") ? new Date(g(it, "pubDate")).toISOString().slice(0, 10) : ""),
           affiche: img ? img.getAttribute("src") || "" : "", lien: g(it, "link") });

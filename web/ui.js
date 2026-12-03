@@ -352,3 +352,48 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   modale.clavier = clavier;
 }
 })();
+
+// ------------------------------------------------------------------ petite carte à tuiles OpenStreetMap (sans bibliothèque)
+// points : [{ lat, lon, r, titre }] ; cadrée automatiquement, zoom + / −, fond assombri pour la DA
+(function () {
+const S = window.Silencio;
+const lon2x = (lon, z) => (lon + 180) / 360 * 256 * 2 ** z;
+const lat2y = (lat, z) => { const r = lat * Math.PI / 180; return (1 - Math.log(Math.tan(r) + 1 / Math.cos(r)) / Math.PI) / 2 * 256 * 2 ** z; };
+S.carteTuiles = (el, points, o = {}) => {
+  const H = o.hauteur || 320;
+  el.innerHTML = `<div class="tuiles" style="height:${H}px"><div class="tuiles-fond"></div><div class="tuiles-pts"></div>
+    <div class="tuiles-zoom"><button data-z="1" aria-label="Zoomer">+</button><button data-z="-1" aria-label="Dézoomer">−</button></div>
+    <span class="tuiles-attr">© <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a></span></div>`;
+  const boite = el.firstElementChild;
+  const W = () => boite.clientWidth || 600;
+  // le zoom qui fait tenir tous les points
+  let z = 15;
+  const lats = points.map(p => p.lat), lons = points.map(p => p.lon);
+  const cLat = (Math.min(...lats) + Math.max(...lats)) / 2, cLon = (Math.min(...lons) + Math.max(...lons)) / 2;
+  while (z > 3 && (lon2x(Math.max(...lons), z) - lon2x(Math.min(...lons), z) > W() - 80 || lat2y(Math.min(...lats), z) - lat2y(Math.max(...lats), z) > H - 80)) z--;
+  if (points.length === 1) z = 14;
+  let centre = { lat: cLat, lon: cLon };
+  const dessiner = () => {
+    const w = W(), cx = lon2x(centre.lon, z), cy = lat2y(centre.lat, z);
+    const x0 = cx - w / 2, y0 = cy - H / 2, n = 2 ** z;
+    let html = "";
+    for (let tx = Math.floor(x0 / 256); tx <= Math.floor((x0 + w) / 256); tx++)
+      for (let ty = Math.max(0, Math.floor(y0 / 256)); ty <= Math.min(n - 1, Math.floor((y0 + H) / 256)); ty++)
+        html += `<img alt="" draggable="false" src="https://tile.openstreetmap.org/${z}/${((tx % n) + n) % n}/${ty}.png" style="left:${Math.round(tx * 256 - x0)}px;top:${Math.round(ty * 256 - y0)}px">`;
+    boite.querySelector(".tuiles-fond").innerHTML = html;
+    boite.querySelector(".tuiles-pts").innerHTML = points.map((p, i) => `<i data-i="${i}" style="left:${lon2x(p.lon, z) - x0}px;top:${lat2y(p.lat, z) - y0}px;width:${2 * p.r}px;height:${2 * p.r}px"></i>`).join("");
+    boite.querySelectorAll(".tuiles-pts i").forEach(pt => {
+      pt.onpointerenter = pt.onclick = ev => S.infobulle && S.infobulle(points[+pt.dataset.i].titre, ev);
+      pt.onpointerleave = () => S.infobulle && S.infobulle(null);
+    });
+  };
+  boite.querySelectorAll("[data-z]").forEach(b => b.onclick = () => { z = Math.max(3, Math.min(18, z + +b.dataset.z)); dessiner(); });
+  // glisser pour déplacer
+  let dep = null;
+  boite.addEventListener("pointerdown", e => { if (e.target.closest("button, a, i")) return; dep = { x: e.clientX, y: e.clientY, cx: lon2x(centre.lon, z), cy: lat2y(centre.lat, z) }; boite.setPointerCapture(e.pointerId); });
+  boite.addEventListener("pointermove", e => { if (!dep) return; const x = dep.cx - (e.clientX - dep.x), y = dep.cy - (e.clientY - dep.y), n = 256 * 2 ** z;
+    centre = { lon: x / n * 360 - 180, lat: Math.atan(Math.sinh(Math.PI * (1 - 2 * y / n))) * 180 / Math.PI }; dessiner(); });
+  boite.addEventListener("pointerup", () => { dep = null; });
+  dessiner();
+};
+})();

@@ -92,9 +92,52 @@ S.criteresDe = (m, detail = {}) => {
 };
 // moyenne des notes détaillées d'un film (pour la comparer à ta note)
 S.moyenneDetail = detail => { const v = Object.values(detail || {}).filter(x => x > 0); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
+// la note qui sert aux classements : la moyenne de tes notes détaillées si tu en as mis, sinon ta note
+S.noteEff = (t) => { const md = S.moyenneDetail(t?.detail); return md != null ? md : (t?.note ?? null); };
+// départager deux films à égalité : dans l'ordre réglé dans les réglages (même logique que tes listes classées)
+S.DEPARTAGE = [["note", "Ta note"], ["duels", "Tes duels"], ["coeur", "Coup de cœur"], ["revus", "Nombre de visionnages"], ["imdb", "Note IMDb"], ["recent", "Vu le plus récemment"]];
+let forcesMemo = null;
+S.forcesDuels = () => {
+  const doc = S.moi || {}, v = S.version;
+  if (forcesMemo && forcesMemo.v === v) return forcesMemo.f;
+  const comps = Object.values(S.vivants(doc.duels || {})).flatMap(d => d.c || []);
+  const items = [...new Set(comps.flatMap(c => [c[0], c[1]]))];
+  const f = {};
+  if (items.length && S.duels?.forces) { const { w } = S.duels.forces(items, comps); items.forEach((c, i) => f[c] = Math.log(w[i])); }
+  forcesMemo = { v, f };
+  return f;
+};
+let visMemo = null;
+const visionnagesDe = () => {
+  if (visMemo && visMemo.v === S.version) return visMemo.d;
+  const d = {};
+  for (const e of Object.values(S.vivants(S.moi?.journal || {}))) { const x = d[e.cle] || (d[e.cle] = { n: 0, der: "" }); x.n++; if ((e.date || "") > x.der) x.der = e.date || ""; }
+  visMemo = { v: S.version, d };
+  return d;
+};
+S.comparerNotes = (a, b, doc = S.moi) => {
+  const ta = doc?.titres?.[a] || {}, tb = doc?.titres?.[b] || {};
+  const ea = S.noteEff(ta), eb = S.noteEff(tb);
+  if ((ea ?? -1) !== (eb ?? -1)) return (eb ?? -1) - (ea ?? -1);
+  if (doc !== S.moi) return (tb.note ?? -1) - (ta.note ?? -1);
+  const ordre = S.reglage("departage", null) || S.DEPARTAGE.map(x => x[0]);
+  const vis = visionnagesDe();
+  for (const k of ordre) {
+    let d = 0;
+    if (k === "note") d = (tb.note ?? -1) - (ta.note ?? -1);
+    else if (k === "duels") { const f = S.forcesDuels(); d = (f[b] ?? 0) - (f[a] ?? 0); }
+    else if (k === "coeur") d = (tb.coeur ? 1 : 0) - (ta.coeur ? 1 : 0);
+    else if (k === "revus") d = (vis[b]?.n || 0) - (vis[a]?.n || 0);
+    else if (k === "imdb") d = (S.info(b)?.ir || 0) - (S.info(a)?.ir || 0);
+    else if (k === "recent") d = (vis[b]?.der || "").localeCompare(vis[a]?.der || "");
+    if (Math.abs(d) > 1e-9) return d;
+  }
+  return 0;
+};
 // cinémas habituels (prix par défaut, prix IMAX) et compagnons habituels : proposés en boutons à l'ajout
 S.CINEMAS_DEFAUT = [{ nom: "Pathé Valenciennes", code: "P0617", prix: 0, prix_imax: 8 }, { nom: "L'Arsenal Valenciennes", code: "", recherche: "Arsenal Valenciennes", prix: 5.9 }];
 // compagnons récurrents (une puce chacun à l'ajout d'un film) et groupes (un bouton coche tout le groupe)
+S.CONSEILLERS_DEFAUT = ["Regelegorilla", "Mehdi Omais"];   // proposés dans « conseillé par » de la watchlist
 S.PERSONNES_DEFAUT = ["Lily", "Etienne", "Frère", "Coco", "Guillaume", "Matthieu", "Antoine"];
 S.COMPAGNONS_DEFAUT = [{ nom: "Soirée Coco", personnes: ["Coco", "Guillaume", "Matthieu"] }, { nom: "Soirée Antoine", personnes: ["Coco", "Guillaume", "Matthieu", "Antoine"] }];
 // un nom de compagnon sans tenir compte des accents ni des majuscules (Étienne = etienne)
@@ -148,7 +191,7 @@ S.chargerEtat = chargerEtat;
 let baseEnCours = null;
 S.chargerBase = (forcer) => {
   if (S.base && !forcer) return Promise.resolve(S.base);
-  if (!baseEnCours) baseEnCours = api("/api/base").then(b => { S.base = b; baseEnCours = null; S.statsCache = null; setTimeout(() => S.majChrome && S.majChrome(), 0); return b; }).catch(e => { baseEnCours = null; throw e; });
+  if (!baseEnCours) baseEnCours = api("/api/base").then(b => { S.base = b; baseEnCours = null; S.statsCache = null; if (S.majListesAuto) S.majListesAuto(3000); setTimeout(() => S.majChrome && S.majChrome(), 0); return b; }).catch(e => { baseEnCours = null; throw e; });
   return baseEnCours;
 };
 
@@ -168,6 +211,7 @@ S.agir = async (type, donnees = {}, opts = {}) => {
     const nouveaux = (r.modifs || []).map(m => m[0] === "journal" ? m[2]?.cle : (m[0] === "titres" || m[0] === "watchlist") ? m[1] : null).filter(c => c && !S.base?.titres?.[c]);
     if (nouveaux.length) setTimeout(() => S.chargerBase(true).then(() => S.rafraichir(true)), 2500);
     if (!opts.sansRendu) S.rafraichir(true);
+    if (!opts.sansMaj && r.modifs?.length && S.majListesAuto) S.majListesAuto();
     return r;
   } catch (e) { toast(e.message); throw e; }
 };
@@ -201,14 +245,72 @@ S.vignette = (cle, o = {}) => {
   const md = o.note !== undefined && o.note !== t.note ? null : S.moyenneDetail(t.detail);
   const fmt1 = v => String(Math.round(v * 10) / 10).replace(".", ",");
   // dans les grilles (vues en affiches) : en haut l'année et la durée (ou une alerte), en bas les notes
-  const duree = m.ty === "t" ? (m.dep ? `${m.dep} min/ép.` : "") : (m.r ? S.duree(m.r) : "");
+  const cp = S.complements[cle] || {};
+  const r = m.r || cp.r, dep = m.dep || cp.dep;
+  const duree = (m.ty || cle[0]) === "t" ? (dep ? `${dep} min/ép.` : "") : (r ? S.duree(r) : "");
   const meta = [m.a, duree].filter(Boolean).join(" · ");
   const badge = o.badge || (String(o.sous || "").startsWith("n°") ? o.sous : "");
   const sur = `<div class="v-sur"><div class="v-haut">${o.alerte ? `<span class="v-alerte">${esc(o.alerte)}</span>` : meta ? `<span class="v-meta">${esc(meta)}</span>` : "<span></span>"}${badge ? `<span class="v-badge">${esc(badge)}</span>` : coeur ? `<span class="v-coeur">${S.ICONES.coeur}</span>` : ""}</div>
     <div class="v-bas">${o.info ? `<span class="v-info">${esc(o.info)}</span>` : ""}<div class="v-ligne">${note != null ? `<b class="v-note">${S.fmtNote(note)}</b>` : ""}${md != null ? `<span class="v-det" title="Moyenne de tes notes détaillées">◆ ${fmt1(md)}</span>` : ""}
       <span class="v-pub">${m.ir ? `<i>IMDb</i> ${fmt1(m.ir)}` : ""}${m.lb ? `${m.ir ? "<br>" : ""}<i>LB</i> ${fmt1(m.lb)}` : ""}</span></div></div></div>`;
-  return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}" title="${esc(S.nomTitre(m))}${m.a ? " (" + m.a + ")" : ""}"><div class="v-img">${S.affiche(m, { vu: o.vu })}${sur}</div>${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}</div>`}</a>`;
+  const pasVu = !t.vu && t.note == null && !o.sansWl;
+  const wl = S.dansWatchlist(cle);
+  const pred = pasVu && !o.sansPred && cp.pred != null && S.reglage("pred_affiches", true) !== false ? `<span class="v-pred" title="Ta note prédite">≈ ${fmt1(cp.pred)}</span>` : "";
+  const surFin = sur.replace('<div class="v-ligne">', `<div class="v-ligne">${pred}`)
+    + (pasVu ? `<button type="button" class="v-wl ${wl ? "dedans" : ""}" data-wl-rapide="${cle}" title="${wl ? "Dans ta watchlist (modifier)" : "Ajouter à ta watchlist"}" aria-label="Watchlist">${wl ? "✓" : "+"}</button>` : "");
+  return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}"${o.sansPred ? " data-sans-pred" : ""} title="${esc(S.nomTitre(m))}${m.a ? " (" + m.a + ")" : ""}"><div class="v-img">${S.affiche(m, { vu: o.vu })}${surFin}</div>${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}<small class="leg-meta">${esc(meta)}</small></div>`}</a>`;
 };
+// compléments des affiches (durée des films hors de ta base, note prédite) : demandés par paquets au serveur
+S.complements = {};
+let compFile = new Set(), compMinuterie = null, compEssais = {};
+const peindreComp = (v, c) => {
+  const x = S.complements[c]; if (!x || v.dataset.comp === "ok") return;
+  v.dataset.comp = "ok";
+  const meta = $(".v-meta", v);
+  const m = S.info(c) || {};
+  const d = c[0] === "t" ? (x.dep ? `${x.dep} min/ép.` : "") : (x.r ? S.duree(x.r) : "");
+  if (d && !(m.r || m.dep)) {
+    const txt = [m.a || x.a, d].filter(Boolean).join(" · ");
+    const lm = $(".leg-meta", v); if (lm) lm.textContent = txt;
+    if (meta) meta.textContent = txt;
+    else { const h = $(".v-haut", v); if (h && !$(".v-alerte", h)) { const sp = h.firstElementChild; if (sp && sp.tagName === "SPAN" && !sp.className) sp.outerHTML = `<span class="v-meta">${esc(txt)}</span>`; } }
+  }
+  const t = S.monTitre(c);
+  if (x.pred != null && !t.vu && t.note == null && !$(".v-pred", v) && !("sansPred" in v.dataset) && S.reglage("pred_affiches", true) !== false) {
+    const l = $(".v-ligne", v); if (l) l.insertAdjacentHTML("afterbegin", `<span class="v-pred" title="Ta note prédite">≈ ${String(x.pred).replace(".", ",")}</span>`);
+    const b = $(".v-bas", v); if (b) b.style.display = "block";
+  }
+};
+const demanderComp = () => {
+  compMinuterie = null;
+  const cles = [...compFile]; compFile.clear();
+  if (!cles.length) return;
+  S.api("/api/complements?c=" + cles.join(",")).then(r => {
+    Object.assign(S.complements, r.r || {});
+    $$(".vignette[data-cle]").forEach(v => { if (r.r?.[v.dataset.cle]) peindreComp(v, v.dataset.cle); });
+    const encore = (r.attente || []).filter(c => (compEssais[c] = (compEssais[c] || 0) + 1) <= 3);
+    if (encore.length) setTimeout(() => { encore.forEach(c => compFile.add(c)); if (!compMinuterie) compMinuterie = setTimeout(demanderComp, 50); }, 5000);
+  }).catch(() => {});
+};
+S.observerAffiches = () => {
+  const voir = racine => $$(".vignette[data-cle]:not([data-comp])", racine).forEach(v => {
+    const c = v.dataset.cle;
+    v.dataset.comp = "vu";
+    if (S.complements[c]) { peindreComp(v, c); return; }
+    const m = S.info(c) || {}, t = S.monTitre(c);
+    const besoin = !(m.r || m.dep) || (!t.vu && t.note == null);
+    if (besoin && /^[mt]:\d+$/.test(c)) { compFile.add(c); if (!compMinuterie) compMinuterie = setTimeout(demanderComp, 150); }
+  });
+  let prevu = 0;
+  new MutationObserver(ms => { if (!prevu && ms.some(x => x.addedNodes.length)) prevu = requestAnimationFrame(() => { prevu = 0; voir(document); }); }).observe(document.body, { childList: true, subtree: true });
+  voir(document);
+};
+// le bouton watchlist des affiches : ouvre la fenêtre d'ajout (humeur, conseillé par, raison…)
+document.addEventListener("click", e => {
+  const b = e.target.closest("[data-wl-rapide]"); if (!b) return;
+  e.preventDefault(); e.stopPropagation();
+  S.fenetreWatchlist(b.dataset.wlRapide);
+}, true);
 S.portrait = (chemin, nom) => `<div class="portrait">${chemin ? `<img loading="lazy" src="${S.img(chemin, "w185")}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : ""}<span class="initiales" style="z-index:-1">${esc(S.initiales(nom))}</span></div>`;
 S.ligneTitre = (cle, o = {}) => {
   const m = S.info(cle) || { t: "…" };
@@ -253,7 +355,7 @@ S.etoiles = (valeur, onChange, o = {}) => {
 
 // ------------------------------------------------------------------ toasts, infobulle, modales
 function toast(texte, action, duree = 3000) {
-  const t = el(`<div class="toast"><span>${esc(texte)}</span>${action ? `<button>${esc(action.texte)}</button>` : ""}</div>`);
+  const t = el(`<div class="toast ${action ? "" : "sans-action"}"><span>${esc(texte)}</span>${action ? `<button>${esc(action.texte)}</button>` : ""}</div>`);
   if (action) $("button", t).onclick = () => { t.remove(); action.fn(); };
   $("#toasts").append(t);
   while ($("#toasts").children.length > 3) $("#toasts").firstElementChild.remove();
@@ -416,7 +518,8 @@ async function rendre(garderPosition) {
   if (garderPosition) window.scrollTo(0, y);
   majNav(r.nom);
 }
-S.rafraichir = (garder = true) => { if (S.pages.encours) return; rendre(garder); };
+// (le Wrapped en cours ne se redessine pas tout seul : il repartirait de la première carte)
+S.rafraichir = (garder = true) => { if (S.pages.encours || location.hash.startsWith("#/wrapped")) return; rendre(garder); };
 window.addEventListener("hashchange", () => {
   const ancien = S.routeActuelle;
   if (ancien) S.positions[ancien] = window.scrollY;
@@ -429,7 +532,8 @@ window.addEventListener("hashchange", () => {
   }
   else faire();
 });
-S.aller = h => { location.hash = h; };
+// naviguer juste après avoir fermé une fenêtre : attendre que son « retour » d'historique soit passé
+S.aller = (h, essais = 0) => { if (ignorerPop && essais < 10) { setTimeout(() => S.aller(h, essais + 1), 50); return; } location.hash = h; };
 
 function majNav(nom) {
   $$("[data-nav]").forEach(a => a.classList.toggle("actif", a.dataset.nav === nom || (nom === "recherche" && a.dataset.nav === "accueil" && a.closest("#barre-bas")) || (nom === "wrapped" && a.dataset.nav === "profil")));
@@ -540,6 +644,7 @@ $$("[data-ajout]").forEach(b => b.onclick = () => S.ouvrirAjout());
 S.demarrer = async () => {
   $("#vue").innerHTML = S.chargement();
   try { await chargerEtat(); } catch (e) { $("#vue").innerHTML = S.vide("Silencio ne répond pas", "Relance l'application."); return; }
+  S.observerAffiches();
   S.routeActuelle = location.hash;
   S._amisConnus = Object.keys(S.amis).sort().join();
   if (S.moi) S.chargerBase().then(() => S.rafraichir(true)).catch(() => {});
@@ -555,6 +660,7 @@ S.demarrer = async () => {
       } else if (S.etat) { S.etat.notifs = v.notifs; S.etat.sync = Object.assign(S.etat.sync || {}, v.sync); majChrome(); }
     } catch { /* hors ligne */ }
   }, 7000);
-  setInterval(() => { if (S.base?.manquants) S.chargerBase(true).then(() => { if (!pile.length) S.rafraichir(true); }).catch(() => {}); }, 15000);
+  // fiches encore manquantes : on recharge la base, sans redessiner la page pendant que tu tapes
+  setInterval(() => { if (S.base?.manquants) S.chargerBase(true).then(() => { if (!pile.length && !document.activeElement?.matches("input, textarea, select")) S.rafraichir(true); }).catch(() => {}); }, 15000);
 };
 })();

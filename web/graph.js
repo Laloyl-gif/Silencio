@@ -183,9 +183,9 @@ G.carte = async (conteneur, o) => {
   const proj = d3.geoNaturalEarth1().fitSize([c.l, h], { type: "FeatureCollection", features: monde.filter(f => f.id !== "010") });
   const chemin = d3.geoPath(proj);
   const max = d3.max(Object.values(o.valeurs)) || 1, min = o.min ?? 0;
-  const echelle = d3.scaleSequentialSqrt().domain([min, max]).interpolator(d3.interpolateRgb("#173a63", "#a9d0fb"));
+  const echelle = d3.scaleSequentialSqrt().domain([min, max]).interpolator(d3.interpolateRgb("#3a3a3a", "#ffffff"));
   c.svg.append("g").selectAll("path").data(monde.filter(f => f.id !== "010")).join("path").attr("d", chemin)
-    .attr("fill", f => parNum[f.id] ? echelle(parNum[f.id].v) : "#1d1d27").attr("stroke", "var(--carte)").attr("stroke-width", .6)
+    .attr("fill", f => parNum[f.id] ? echelle(parNum[f.id].v) : "#202020").attr("stroke", "var(--carte)").attr("stroke-width", .6)
     .style("cursor", f => parNum[f.id] && o.clic ? "pointer" : "default")
     .on("pointerenter pointermove", (ev, f) => { const d = parNum[f.id]; S.infobulle(`<b>${esc(d ? S.pays(d.iso) : (f.properties.name || ""))}</b>${d ? `<div class="l">${(o.format || fmt)(d.v)}</div>` : `<div class="l discret">aucun film</div>`}`, ev); })
     .on("pointerleave", () => S.infobulle(null))

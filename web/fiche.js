@@ -12,6 +12,7 @@ S.ficheEnrichie = (vue, cle, d, m, equipe, o) => {
   if (!o.tv) amisLb($("[data-amis-lb]", vue), cle, o.t);
   if (!o.tv) { repartition($("[data-repartition]", vue), cle, o.t); ficheTechnique($("[data-tech]", vue), cle); }
   classementFilm(vue, cle, m, o.t);
+  predictionFiche(vue, cle, o.t);
   // les thèmes (mots-clés TMDB, en anglais) traduits en français ; chacun ouvre les films qui le partagent
   const mcs = $$(".ff-tags .mc", vue);
   if (mcs.length) S.post("/api/traduire", { textes: mcs.map(a => a.textContent) }).then(r => mcs.forEach((a, i) => { if (r.r[i]) { a.title = a.textContent; a.textContent = r.r[i].toLowerCase(); } })).catch(() => {});
@@ -311,21 +312,56 @@ function ficheTechnique(det, cle) {
     });
   });
 }
+// note prédite : pas vu → l'estimation et le « pourquoi » ; noté → ce que Silencio t'aurait prédit
+const FAM = { real: "réalisation", scen: "scénario", acteur: "acteur·ice", musique: "musique", image: "photographie", montage: "montage", genre: "genre",
+  decennie: "décennie", pays: "pays", langue: "langue", motcle: "thème", societe: "production", saga: "saga" };
+const nomTrait = x => x.famille === "genre" ? (S.GENRES[x.id] || "genre") : x.famille === "pays" ? S.pays(x.id) : x.famille === "langue" ? S.langue(x.id)
+  : x.famille === "decennie" ? `années ${String(x.id).slice(2)}` : x.famille === "saga" ? "cette saga" : (x.nom || FAM[x.famille]);
+const signe = v => (v > 0 ? "+" : "−") + String(Math.abs(v).toFixed(1)).replace(".", ",");
+function predictionFiche(vue, cle, t) {
+  const z = $("[data-prediction]", vue);
+  const note = t && t.note != null;
+  if (!z && !note) return;
+  S.api("/api/prediction/" + cle).then(p => {
+    if (!vue.isConnected || p.indispo || p.peu != null) {
+      if (z && p.peu != null) { z.hidden = false; z.innerHTML = `<h2>Ta note prédite</h2><p class="mini discret">Note encore ${10 - p.peu} titre${10 - p.peu > 1 ? "s" : ""} pour que Silencio puisse prédire tes notes.</p>`; }
+      return;
+    }
+    if (note && p.avant != null) {
+      const zn = $(".ff-note", vue); if (!zn || $(".ff-avant", zn)) return;
+      const ec = t.note - p.avant;
+      zn.insertAdjacentHTML("beforeend", `<p class="ff-avant" title="Prédiction calculée sans ta note">Silencio t'aurait prédit <b>${S.fmtNote(p.avant)}</b>${Math.abs(ec) >= 0.25 ? ` · ${ec > 0 ? "tu as aimé plus" : "tu as aimé moins"} (${signe(ec)})` : " · vu juste"}</p>`);
+      return;
+    }
+    if (!z) return;
+    const pos = p.pourquoi.filter(x => x.c > 0), neg = p.pourquoi.filter(x => x.c < 0);
+    const max = Math.max(...p.pourquoi.map(x => Math.abs(x.c)), 0.3);
+    const ligne = x => `<div class="pr-l ${x.c > 0 ? "plus" : "moins"}"><span class="pr-v">${signe(x.c)}</span><span class="pr-n">${esc(nomTrait(x))}<small>${esc(FAM[x.famille])}${["real", "scen", "acteur", "musique", "image", "montage", "motcle", "societe"].includes(x.famille) ? `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}` : ""}</small></span><i class="pr-b"><u style="width:${Math.round(Math.abs(x.c) / max * 100)}%"></u></i></div>`;
+    z.hidden = false;
+    z.innerHTML = `<h2>Ta note prédite</h2><div class="pr-tete"><b class="pr-note">≈ ${S.fmtNote(p.pred)}</b><p class="mini">${p.public != null ? `Point de départ : <b>${S.fmtNote(p.base)}</b>, d'après la note du public (${String(p.public).replace(".", ",")}) et ta façon de noter par rapport à elle.` : `Point de départ : ta moyenne, <b>${S.fmtNote(p.base)}</b>.`}
+      ${p.fiab?.mae != null ? `<br><span class="discret">En moyenne, Silencio se trompe de ${String(p.fiab.mae).replace(".", ",")} point sur tes ${p.fiab.n} titres notés. <a href="#/stats?o=chiffres#prediction">Fiabilité</a></span>` : ""}</p></div>
+      ${p.pourquoi.length ? `<div class="pr-pourquoi">${[...pos, ...neg].map(ligne).join("")}</div>` : `<p class="mini discret">Aucune personne ou genre que tu connais assez pour ajuster.</p>`}`;
+  }).catch(() => {});
+}
+
 // ton classement de ce film : parmi tes films de la même année, du même réalisateur, et dans toutes tes notes
 function classementFilm(vue, cle, m, t) {
-  if (!t || t.note == null || !S.base) return;
+  // sur la moyenne de tes notes détaillées (sinon ta note) ; égalités départagées comme dans tes réglages
+  if (!t || S.noteEff(t) == null || !S.base) return;
   const z = $(".ff-note", vue); if (!z) return;
-  const tous = Object.entries(S.vivants(S.moi.titres)).filter(([c, x]) => x.note != null && c[0] === cle[0]);
-  const rang = l => { const tri = l.map(([c, x]) => [c, x.note]).sort((a, b) => b[1] - a[1]); return { r: tri.findIndex(([c]) => c === cle) + 1, n: tri.length }; };
-  const memeAn = m.a ? tous.filter(([c]) => (S.info(c) || {}).a === m.a) : [];
+  const tous = Object.entries(S.vivants(S.moi.titres)).filter(([c, x]) => S.noteEff(x) != null && c[0] === cle[0]).map(([c]) => c);
+  const rang = l => { const tri = [...l].sort((a, b) => S.comparerNotes(a, b)); return { r: tri.indexOf(cle) + 1, n: tri.length }; };
+  const memeAn = m.a ? tous.filter(c => (S.info(c) || {}).a === m.a) : [];
   const reals = m.re || m.eq?.real || [];
-  const memeReal = reals.length ? tous.filter(([c]) => ((S.info(c) || {}).re || (S.info(c) || {}).eq?.real || []).some(id => reals.includes(id))) : [];
-  const g = rang(tous), pct = Math.max(1, Math.round(g.r / g.n * 100));
+  const memeReal = reals.length ? tous.filter(c => ((S.info(c) || {}).re || (S.info(c) || {}).eq?.real || []).some(id => reals.includes(id))) : [];
+  const g = rang(tous), pct = Math.max(1, Math.ceil(g.r / g.n * 100));
+  const e = n => `${n}<sup>${n === 1 ? "er" : "e"}</sup>`;
   const bouts = [];
-  if (memeAn.length > 2) { const x = rang(memeAn); bouts.push(`${x.r}<sup>${x.r === 1 ? "er" : "e"}</sup> sur ${x.n} de tes films de ${m.a}`); }
-  if (memeReal.length > 1) { const x = rang(memeReal); bouts.push(`${x.r}<sup>${x.r === 1 ? "er" : "e"}</sup> sur ${x.n} de tes films ${S.base.pers?.[reals[0]]?.n ? "de " + esc(S.base.pers[reals[0]].n) : "du même réalisateur"}`); }
-  if (g.n >= 20) bouts.push(pct <= 50 ? `top ${pct} % de tes notes` : `dans la moitié basse de tes notes`);
-  if (bouts.length) z.insertAdjacentHTML("beforeend", `<p class="ff-rang">${bouts.join(" · ")}</p>`);
+  if (memeAn.length > 2) { const x = rang(memeAn); bouts.push(`${e(x.r)} sur ${x.n} de tes films de ${m.a}`); }
+  if (memeReal.length > 1) { const x = rang(memeReal); bouts.push(`${e(x.r)} sur ${x.n} de tes films ${S.base.pers?.[reals[0]]?.n ? "de " + esc(S.base.pers[reals[0]].n) : "du même réalisateur"}`); }
+  if (g.n >= 20) bouts.push(pct <= 50 ? `top ${pct} % de tes ${cle[0] === "t" ? "séries" : "films"}` : `dans la moitié basse de tes ${cle[0] === "t" ? "séries" : "films"}`);
+  const ancien = $(".ff-rang", z); if (ancien) ancien.remove();
+  if (bouts.length) z.insertAdjacentHTML("beforeend", `<p class="ff-rang" title="Classé sur ${S.moyenneDetail(t.detail) != null ? "la moyenne de tes notes détaillées" : "ta note"}">${bouts.join(" · ")}</p>`);
 }
 
 // ------------------------------------------------------------------ notes détaillées, modifiables d'un coup depuis la fiche

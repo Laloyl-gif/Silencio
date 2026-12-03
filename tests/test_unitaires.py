@@ -618,5 +618,33 @@ imdbplus.gql = lambda q, v=None: ({"title": {"aggregateRatingsBreakdown": {"hist
 fi = imdbplus.fiche("tt_test_v27")
 verifier(fi.get("histo", {}).get("10") == 5 and fi.get("ratio") == ["2.39 : 1"] and fi.get("lieux") == ["Paris"], ("fiche IMDb : répartition et fiche technique", fi))
 
+# ---- v29 : note prédite, nettoyage, listes intelligentes, mises à jour silencieuses
+import prediction  # noqa: E402
+import random as _r  # noqa: E402
+_r.seed(3)
+_metas, _notes = {}, {}
+for _i in range(60):
+    _re = _r.randrange(6)
+    _m = {"ir": round(_r.uniform(5.5, 8.5), 1), "re": [_re], "g": [_r.choice([18, 35])], "a": _r.choice([1980, 2000, 2020]), "ca": [100 + _r.randrange(10)]}
+    _metas[f"m:{_i}"] = _m
+    _notes[f"m:{_i}"] = max(0.5, min(10, round((_m["ir"] + (1.5 if _re == 0 else 0) + _r.gauss(0, .5)) * 2) / 2))
+_mo = prediction.Modele(_notes, _metas)
+_p_aime = _mo.predire({"ir": 7, "re": [0], "g": [18], "a": 2000})
+_p_neutre = _mo.predire({"ir": 7, "re": [5], "g": [18], "a": 2000})
+verifier(_p_aime > _p_neutre + 0.5, ("note prédite : un réalisateur que tu aimes fait monter la prédiction", _p_aime, _p_neutre))
+verifier(_mo.mae is not None and _mo.mae < _mo.mae_base, ("note prédite : meilleure que la seule note IMDb", _mo.resume()))
+_d = _mo.predire({"ir": 7, "re": [0], "g": [18], "a": 2000}, detail=True)
+verifier(_d["pourquoi"] and _d["pourquoi"][0]["famille"] == "real", ("le pourquoi met le réalisateur en tête", _d))
+verifier(prediction.Modele({}, {}).predire({"ir": 7}) > 0, "note prédite sans aucune note : pas d'erreur")
+n_hist = len(ms.historique)
+ms.action("liste", {"liste": {"id": "lint", "nom": "Intelligente", "regles": {"noteMin": 9, "tri": "note"}, "items": ["m:77"]}})
+ms.action("liste", {"liste": {"id": "lint", "items": ["m:77", "m:78"]}, "silencieux": True})
+verifier(ms.doc["listes"]["lint"].get("regles", {}).get("noteMin") == 9 and ms.doc["listes"]["lint"]["items"] == ["m:77", "m:78"], ("liste intelligente : règles gardées", ms.doc["listes"]["lint"]))
+verifier(len(ms.historique) == n_hist + 1, "une mise à jour automatique de liste ne prend pas la place de « Annuler »")
+ms.action("journal", {"entree": {"id": "jtest1", "cle": "m:91", "date": "2031-01-01", "note": 2}})
+ms.action("journal", {"entree": {"id": "jtest2", "cle": "m:92", "date": "2026-01-01", "note": 5}})
+ms.action("nettoyer", {"jids": ["jtest1"], "cles": ["m:92"]})
+verifier(ms.doc["journal"]["jtest1"].get("x") and ms.doc["journal"]["jtest2"].get("x") and (ms.doc["titres"].get("m:92") or {}).get("x", True), "nettoyage : visionnage et film retirés")
+
 print(f"{OK} vérifications réussies")
 shutil.rmtree(DOSSIER, ignore_errors=True)

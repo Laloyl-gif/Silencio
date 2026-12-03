@@ -117,4 +117,5 @@ def _activite(x):
             "titre": str(x.get("titre") or "")[:200], "annee": str(x.get("annee") or "")[:4],
             "cle": f"m:{tm}" if tm.isdigit() else "", "note": _note(x.get("note")), "coeur": bool(x.get("coeur")),
             "revu": bool(x.get("revu")), "critique": str(x.get("critique") or "")[:600], "quand": str(x.get("quand") or "")[:25],
-            "affiche": str(x.get("affiche") or "")[:300], "lien": str(x.get("lien") or "")[:300]}
+            "affiche": str(x.get("affiche") or "")[:300], "lien": str(x.get("lien") or "")[:300],
+            "avatar": av if (av := str(x.get("avatar") or "")[:300]).startswith("https://") else ""}
