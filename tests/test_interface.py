@@ -973,7 +973,18 @@ with sync_playwright() as p:
     pp.wait_for_selector("[data-prediction]:not([hidden]) .pr-note", timeout=15000)
     pp.locator("[data-prediction]").scroll_into_view_if_needed()
     capture(pp, "64_pc_pourquoi")
-    print("Prédiction v3 :", api("/api/prediction/m:11423"))
+    # v33 : détail du calcul d'une ligne, même note sur la fiche, les affiches et Découvrir
+    if pp.locator(".pr-l > summary").count():
+        pp.locator(".pr-l > summary").first.click()
+        pp.wait_for_selector(".pr-l[open] .pr-calc", timeout=5000)
+        capture(pp, "65_pc_detail_calcul")
+    pf = api("/api/prediction/m:11423")
+    pc = api("/api/complements?c=m:11423")
+    assert pc["r"]["m:11423"].get("pred") == pf["pred"], ("fiche et affiches : même note prédite", pc, pf["pred"])
+    assert abs(pf["total"] - pf["base"] - sum(x["c"] for x in pf["pourquoi"])) < 0.02, "fiche : la somme affichée tombe juste"
+    txt = pp.inner_text("[data-prediction] .pr-note").strip()
+    assert txt == str(pf["pred"]).replace(".", ",").replace(",0", ""), ("note de la fiche", txt, pf["pred"])
+    print("Prédiction v4 :", {k: pf[k] for k in ("pred", "base", "imdb", "lb", "tmdb", "coeur")}, [(x["famille"], x["c"]) for x in pf["pourquoi"][:6]])
     print("Bilan :", {k: v for k, v in api("/api/prediction-bilan").items() if k in ("mae", "mae_base", "ia", "par_mois", "duree")})
     nav.close()
 

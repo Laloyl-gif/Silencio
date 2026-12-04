@@ -71,6 +71,19 @@ def palmares(code):
     return {"code": code, "nom": libelle, "films": sorted(res.values(), key=lambda x: x["annee"] or 0)}
 
 
+def nominations(code):
+    """[{cle, annee, titre}] : les films nommés pour ce prix (gagnants compris)."""
+    libelle, nom_en = config.PRIX[code]
+    nom = nom_en.replace('"', '\\"')
+    q = f"""SELECT DISTINCT ?tmdb ?annee WHERE {{
+  ?prix rdfs:label "{nom}"@en .
+  ?film p:P1411 ?st . ?st ps:P1411 ?prix .
+  ?film wdt:P4947 ?tmdb .
+  OPTIONAL {{ ?st pq:P585 ?date . BIND(YEAR(?date) AS ?annee) }}
+}}"""
+    return {"code": code, "films": [{"cle": "m:" + l["tmdb"]} for l in _sparql(q)]}
+
+
 CEREMONIES = [   # (motif sur le nom anglais du prix, nom court affiché)
     (r"Academy Award|Oscar", "Oscars"), (r"C[ée]sar Award|C[ée]sar", "César"),
     (r"Cannes|Palme d|Camera d.Or|Cam[ée]ra d.or", "Cannes"), (r"Venice|Golden Lion|Silver Lion|Volpi", "Venise"),

@@ -289,13 +289,38 @@ S.vignette = (cle, o = {}) => {
   const pasVu = !t.vu && t.note == null && !o.sansWl;
   const nVis = !o.sansRevu && S.moi ? (S.numVis().n[cle] || 0) : 0;
   const wl = S.dansWatchlist(cle);
-  const pred = pasVu && !o.sansPred && cp.pred != null && S.reglage("pred_affiches", true) !== false ? `<span class="v-pred" title="Ta note prédite">≈ ${fmt1(cp.pred)}</span>` : "";
-  const surFin = sur.replace('<div class="v-ligne">', `<div class="v-ligne">${pred}`).replace('<div class="v-haut">', `<div class="v-haut">${nVis >= 2 ? `<span class="v-revu">×${nVis}</span>` : ""}`)
+  const pred = pasVu && !o.sansPred && cp.pred != null && S.reglage("pred_affiches", true) !== false ? S.predAffiche(cp.pred, { ir: m.ir || cp.ir, lb: m.lb || cp.lb, vt: cp.vt ?? m.vt }) : "";
+  const surFin = (pred ? sur.replace(/<span class="v-pub">[\s\S]*?<\/span><\/div>/, "</div>") : sur).replace('<div class="v-ligne">', `<div class="v-ligne">${pred}`).replace('<div class="v-haut">', `<div class="v-haut">${nVis >= 2 ? `<span class="v-revu">×${nVis}</span>` : ""}`)
     + (pasVu ? `<button type="button" class="v-wl ${wl ? "dedans" : ""}" data-wl-rapide="${cle}" title="${wl ? "Dans ta watchlist (modifier)" : "Ajouter à ta watchlist"}" aria-label="Watchlist">${wl ? "✓" : "+"}</button>` : "");
   return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}"${o.sansPred ? " data-sans-pred" : ""} title="${esc(S.nomTitre(m))}${m.a ? " (" + m.a + ")" : ""}"><div class="v-img">${S.affiche(m, { vu: o.vu })}${surFin}</div>${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}<small class="leg-meta">${esc(meta)}</small></div>`}</a>`;
 };
+// note prédite d'une affiche pas vue : en grand, et les notes du public en petit (IMDb · Letterboxd · TMDB)
+S.predAffiche = (pred, pub = {}) => {
+  const f = v => String(Math.round(v * 10) / 10).replace(".", ",");
+  const l = [pub.ir ? `IMDb ${f(pub.ir)}` : "", pub.lb ? `LB ${f(pub.lb)}` : "", pub.vt ? `TMDB ${f(pub.vt)}` : ""].filter(Boolean).join(" · ");
+  return `<span class="v-pred-bloc"><span class="v-pred" title="Ta note prédite">${f(pred)}</span>${l ? `<small class="v-pred-pub">${l}</small>` : ""}</span>`;
+};
 // compléments des affiches (durée des films hors de ta base, note prédite) : demandés par paquets au serveur
 S.complements = {};
+const tempsMv = mv => +String(mv || "").split("-").pop() || 0;
+// une liste du serveur qui porte déjà des notes prédites (Découvrir, recommandations) : mêmes valeurs que les affiches et la fiche
+S.primerPred = (l, mv) => {
+  if (mv && tempsMv(mv) < tempsMv(S.modeleVu)) return;
+  S.versionModele(mv);
+  (l || []).forEach(x => { if (x.pred != null) S.complements[x.cle] = Object.assign(S.complements[x.cle] || {}, { pred: x.pred }, x.ir != null ? { ir: x.ir } : {}, x.lb != null ? { lb: x.lb } : {}, x.vt != null ? { vt: x.vt } : {}); });
+};
+// une seule version du modèle à l'écran : si le serveur en annonce une nouvelle, les notes prédites des affiches sont redemandées
+S.modeleVu = "";
+S.versionModele = mv => {
+  if (!mv || mv === S.modeleVu || tempsMv(mv) < tempsMv(S.modeleVu)) return;
+  const ancienne = S.modeleVu;
+  S.modeleVu = mv;
+  if (!ancienne) return;
+  for (const c of Object.keys(S.complements)) if (S.complements[c].pred != null) delete S.complements[c].pred;
+  Object.keys(S.memo || {}).filter(k => k.startsWith("predites_") || k === "filmosAimer").forEach(k => delete S.memo[k]);
+  $$(".vignette[data-cle]").forEach(v => { if ($(".v-pred", v) && !("sansPred" in v.dataset)) { $(".v-pred-bloc", v)?.remove(); delete v.dataset.comp; compFile.add(v.dataset.cle); } });
+  if (compFile.size && !compMinuterie) compMinuterie = setTimeout(demanderComp, 50);
+};
 let compFile = new Set(), compMinuterie = null, compEssais = {};
 const peindreComp = (v, c) => {
   const x = S.complements[c]; if (!x || v.dataset.comp === "ok") return;
@@ -311,7 +336,8 @@ const peindreComp = (v, c) => {
   }
   const t = S.monTitre(c);
   if (x.pred != null && !t.vu && t.note == null && !$(".v-pred", v) && !("sansPred" in v.dataset) && S.reglage("pred_affiches", true) !== false) {
-    const l = $(".v-ligne", v); if (l) l.insertAdjacentHTML("afterbegin", `<span class="v-pred" title="Ta note prédite">≈ ${String(x.pred).replace(".", ",")}</span>`);
+    const l = $(".v-ligne", v);
+    if (l) { $(".v-pub", l)?.remove(); l.insertAdjacentHTML("afterbegin", S.predAffiche(x.pred, { ir: m.ir || x.ir, lb: m.lb || x.lb, vt: x.vt ?? m.vt })); }
     const b = $(".v-bas", v); if (b) b.style.display = "block";
   }
 };
@@ -320,6 +346,10 @@ const demanderComp = () => {
   const cles = [...compFile]; compFile.clear();
   if (!cles.length) return;
   S.api("/api/complements?c=" + cles.join(",")).then(r => {
+    // une réponse calculée avec un modèle plus ancien que celui déjà affiché : on garde les durées, on redemandera les notes
+    const perime = r.mv && tempsMv(r.mv) < tempsMv(S.modeleVu);
+    if (perime) { for (const x of Object.values(r.r || {})) delete x.pred; r.pred_attente = true; }
+    else S.versionModele(r.mv);
     Object.assign(S.complements, r.r || {});
     $$(".vignette[data-cle]").forEach(v => { if (r.r?.[v.dataset.cle]) peindreComp(v, v.dataset.cle); });
     // la note prédite se calcule encore côté serveur : on redemande ces affiches un peu plus tard

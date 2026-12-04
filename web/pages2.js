@@ -487,7 +487,7 @@ function decouvrirAccueil(vue) {
   const recos = r => { r.forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a ? +x.a : null, vt: x.vt }); $("[data-pourtoi]", vue).innerHTML = r.length ? rangee("Pour toi", r.slice(0, 16).map(x => x.cle), "#/decouvrir/pourtoi") : ""; };
   chargerPredites("m").then(d => {
     const z = $("[data-predites]", vue); if (!z || !d.r?.length) return;
-    z.innerHTML = `<div class="section-titre"><h2>Tes plus grosses notes prédites</h2><a class="lien" href="#/decouvrir/predites">Tout voir</a></div><p class="mini discret" style="margin:-4px 0 10px">Des films pas encore vus, de personnes que tu as vues plusieurs fois et aimées.</p><div class="rangee">${d.r.filter(x => !x.wl).slice(0, 16).map(x => S.vignette(x.cle, { sansPred: true, info: `≈ ${S.fmtNote(x.pred)} · ${x.pour.slice(0, 2).join(", ")}` })).join("")}</div>`;
+    z.innerHTML = `<div class="section-titre"><h2>Tes plus grosses notes prédites</h2><a class="lien" href="#/decouvrir/predites">Tout voir</a></div><p class="mini discret" style="margin:-4px 0 10px">Des films pas encore vus, de personnes que tu as vues plusieurs fois et aimées.</p><div class="rangee">${d.r.filter(x => !x.wl).slice(0, 16).map(x => S.vignette(x.cle, { info: x.pour.slice(0, 2).join(", ") })).join("")}</div>`;
   });
   if (S.memo.recos) recos(S.memo.recos); else S.api("/api/recos").then(d => { S.memo.recos = d.r; recos(d.r); }).catch(() => $("[data-pourtoi]", vue).innerHTML = "");
   // d'après tes notes détaillées : les personnes derrière ce que tu notes le plus haut
@@ -515,9 +515,10 @@ function decouvrirAccueil(vue) {
 function chargerPredites(type, formats) {
   formats = formats || S.filtresMemo.predites_fmt || "long";
   const k = "predites_" + type + "_" + formats;
-  if (S.memo[k] && !S.memo[k].attente) return Promise.resolve(S.memo[k]);
+  if (S.memo[k] && !S.memo[k].attente) { S.primerPred([...(S.memo[k].r || []), ...(S.memo[k].surprises || [])], S.memo[k].mv); return Promise.resolve(S.memo[k]); }
   return S.api(`/api/predictions?type=${type}&formats=${formats}`).then(d => {
-    (d.r || []).forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a, r: x.r });
+    [...(d.r || []), ...(d.surprises || [])].forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a, r: x.r });
+    S.primerPred([...(d.r || []), ...(d.surprises || [])], d.mv);
     S.memo[k] = d;
     return d;
   }).catch(() => ({ r: [] }));
@@ -529,8 +530,10 @@ function predites(z) {
     if (d.peu != null) { z.innerHTML = S.vide("Pas encore assez de notes", `Note encore ${10 - d.peu} titres pour que Silencio prédise tes notes.`); return; }
     z.innerHTML = `<div class="filtres" style="margin-bottom:12px"><div class="segments" data-type><button data-v="m" class="${type === "m" ? "actif" : ""}">Films</button><button data-v="t" class="${type === "t" ? "actif" : ""}">Séries</button></div>
       ${type === "m" ? `<div class="segments" data-fmt><button data-v="long" class="${fmt === "long" ? "actif" : ""}">Longs métrages</button><button data-v="long_docu" class="${fmt === "long_docu" ? "actif" : ""}">+ documentaires</button><button data-v="tout" class="${fmt === "tout" ? "actif" : ""}">Tout</button></div>` : ""}</div>
-      <p class="mini discret" style="margin:0 0 12px">Des titres pas encore vus : de personnes que tu as vues au moins trois fois et que tu aimes, et recommandés par tes films préférés (TMDB, IMDb, Letterboxd). Classés prudemment : un titre dont on sait peu de choses passe derrière un titre bien connu.${d.fiab != null ? ` Écart moyen de l'algorithme sur tes notes : ${String(d.fiab).replace(".", ",")}.` : ""}${d.attente ? " Des fiches se chargent : l'ordre s'affinera." : ""}</p>
-      ${d.r?.length ? `<div class="grille">${d.r.map(x => S.vignette(x.cle, { sansPred: true, info: x.pour.join(", "), badge: `≈ ${S.fmtNote(x.pred)}` })).join("")}</div>` : S.vide("Rien pour l'instant", "Il faut avoir vu plusieurs films des mêmes personnes.")}
+      <p class="mini discret" style="margin:0 0 12px">Des titres pas encore vus : de personnes que tu as vues au moins trois fois et que tu aimes, et recommandés par tes films préférés (TMDB, IMDb, Letterboxd). Classés par ta note prédite, la même que sur leur fiche.${d.fiab != null ? ` Écart moyen de l'algorithme sur tes notes : ${String(d.fiab).replace(".", ",")}.` : ""}${d.attente ? " Des fiches se chargent : l'ordre s'affinera." : ""}</p>
+      ${d.r?.length ? `<div class="grille">${d.r.map(x => S.vignette(x.cle, { info: x.pour.join(", ") })).join("")}</div>` : S.vide("Rien pour l'instant", "Il faut avoir vu plusieurs films des mêmes personnes.")}
+      ${d.surprises?.length ? `<div class="section" style="margin-top:28px"><div class="section-titre"><h2>Surprises à venir</h2></div><p class="mini discret" style="margin:-4px 0 12px">Là où ta note prédite dépasse le plus celle du public : des films que le public sous-estime, d'après tes goûts.</p>
+        <div class="grille">${d.surprises.map(x => S.vignette(x.cle, { info: `+${S.fmtNote(x.ecart)} sur le public (${S.fmtNote(x.pub)})` })).join("")}</div></div>` : ""}
       <div class="section" data-filmos-aimer style="margin-top:28px"></div>`;
     const recharger = () => { z.innerHTML = S.chargement(); chargerPredites(type, fmt).then(peindre); };
     $$("[data-type] button", z).forEach(b => b.onclick = () => { type = S.filtresMemo.predites_type = b.dataset.v; recharger(); });
@@ -548,11 +551,11 @@ function filmosAimer(z, essais = 0) {
     if (!z.isConnected || !d.r?.length) return;
     z.innerHTML = `<div class="section-titre"><h2>Les filmos que tu vas le plus aimer</h2></div><p class="mini discret" style="margin:-4px 0 12px">Les réalisateurs dont il te reste les films les plus prometteurs (longs métrages, moyenne des 5 meilleures notes prédites).</p>
       <div class="fa-liste">${d.r.slice(0, 12).map(x => `<div class="fa-l"><a class="fa-tete" href="#/personne/${x.pid}">${x.photo ? `<img src="${S.img(x.photo, "w185")}" alt="" loading="lazy">` : `<span class="avatar">${esc(S.initiales(x.nom))}</span>`}
-        <span><b>${esc(x.nom)}</b><small>≈ ${S.fmtNote(Math.round(x.moy * 10) / 10)} · ${x.vus} vu${x.vus > 1 ? "s" : ""}, ${x.reste} à voir</small></span></a>
-        <div class="fa-films">${x.films.map(f => `<a href="#/titre/${f.cle}" title="${esc(f.t)} (${f.a}) : ≈ ${S.fmtNote(f.pred)}">${S.affiche({ af: f.af, t: f.t }, { taille: "w154" })}<span>≈ ${S.fmtNote(f.pred)}</span></a>`).join("")}</div></div>`).join("")}</div>`;
+        <span><b>${esc(x.nom)}</b><small>${S.fmtNote(Math.round(x.moy * 10) / 10)} prédit en moyenne · ${x.vus} vu${x.vus > 1 ? "s" : ""}, ${x.reste} à voir</small></span></a>
+        <div class="fa-films">${x.films.map(f => `<a href="#/titre/${f.cle}" title="${esc(f.t)} (${f.a}) : ≈ ${S.fmtNote(f.pred)}">${S.affiche({ af: f.af, t: f.t }, { taille: "w154" })}<span>${S.fmtNote(f.pred)}</span></a>`).join("")}</div></div>`).join("")}</div>`;
   };
   if (S.memo.filmosAimer) return peindre(S.memo.filmosAimer);
-  S.api("/api/filmos-a-aimer").then(d => { if (!d.attente) S.memo.filmosAimer = d; peindre(d); if (d.attente && essais < 2) setTimeout(() => filmosAimer(z, essais + 1), 10000); }).catch(() => {});
+  S.api("/api/filmos-a-aimer").then(d => { S.versionModele(d.mv); if (!d.attente) S.memo.filmosAimer = d; peindre(d); if (d.attente && essais < 2) setTimeout(() => filmosAimer(z, essais + 1), 10000); }).catch(() => {});
 }
 function pourToi(z) {
   const peindre = r => {

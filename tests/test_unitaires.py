@@ -683,13 +683,36 @@ for _i in range(240):
     _n3[_mm["k"]] = max(0.5, min(10, round((_mm["ir"] + ((1.2 if _rr > 140 else -1.2) if _g == 878 else 0) + _rnd.gauss(0, .5)) * 2) / 2))
 _leger = prediction.Modele(_n3, _m3)
 _lourd = prediction.Modele(_n3, _m3, lourd=True)
-verifier(_lourd.arbres and _lourd.mae <= _leger.mae + 0.02, ("l'IA (arbres) capte une interaction (SF longue/courte)", _leger.mae, _lourd.mae))
+verifier(_lourd.mae <= _leger.mae + 0.01 and _leger.mae < _leger.mae_base - 0.2, ("v4 : l'interaction SF longue/courte est captée (combinaisons, IA seulement si utile)", _leger.mae, _lourd.mae, _leger.mae_base))
+_sf_long = _leger.predire({"ir": 7, "re": [999], "g": [878], "a": 2000, "r": 160})
+_sf_court = _leger.predire({"ir": 7, "re": [999], "g": [878], "a": 2000, "r": 95})
+verifier(_sf_long - _sf_court > 1.2, ("v4 : SF longue nettement au-dessus de la SF courte", _sf_long, _sf_court))
 _ia = _lourd.exporter_ia()
 _tel = prediction.Modele(_n3, _m3, ia=_ia)
-verifier(_tel.arbres and (_tel.ia_info or {}).get("recue"), "le téléphone se sert des arbres entraînés sur le PC")
-_dix_pred = sum(1 for v in _lourd.loo.values() if v >= 9.75)
+verifier(_ia and _ia.get("mult") and (_tel.ia_info or {}).get("recue") and _tel.mult == _lourd.mult, "le téléphone reprend les réglages (et l'IA) calculés sur le PC")
+# ---- v33 : note prédite v4 — base brute, somme directe, pas de recentrage, notes au dixième
+verifier(prediction.base_publique({"ir": 8.0, "lb": 4.2}) == 8.2 and prediction.base_publique({"lb": 3.5}) == 7.0, "base : moyenne brute IMDb et Letterboxd ×2")
 _dix_vrais = sum(1 for v in _n3.values() if v >= 9.75)
-verifier(_dix_pred <= max(2, _dix_vrais * 1.5), ("calibrage : pas plus de 10 prédits que de vrais 10", _dix_pred, _dix_vrais))
+_preds = [_leger.predire(_m3[c], cle=c) for c in list(_m3)[:200]]
+verifier(max(_preds) >= max(_n3.values()) - 0.5 and max(_lourd.loo.values()) >= 9.3 and any(abs(p * 2 - round(p * 2)) > 0.01 for p in _preds), ("pleine dynamique et notes au dixième", max(_preds), _preds[:8]))
+_rnd = _r.Random(4)
+_m4, _n4 = {}, {}
+for _i in range(150):
+    _g = _rnd.choice([18, 35, 27])
+    _mm = {"k": f"m:{_i}", "ir": round(_rnd.uniform(6.5, 8.8), 1), "lb": round(_rnd.uniform(3.0, 4.4), 2), "re": [_rnd.randrange(40)], "g": [_g], "a": _rnd.choice([1975, 1995, 2015])}
+    _m4[_mm["k"]] = _mm
+    _b = (_mm["ir"] + _mm["lb"] * 2) / 2
+    _n4[_mm["k"]] = max(0.5, min(10, round(_b - (2.0 if _g == 27 and _b > 7.6 else 0) + _rnd.gauss(0, .4), 1)))
+_mo4 = prediction.Modele(_n4, _m4)
+_h_top = _mo4.predire({"ir": 8.4, "lb": 4.2, "re": [999], "g": [27], "a": 1995}, detail=True)
+_d_top = _mo4.predire({"ir": 8.4, "lb": 4.2, "re": [999], "g": [18], "a": 1995}, detail=True)
+verifier(_h_top["base"] == _d_top["base"] == 8.4 and _h_top["pred"] < _d_top["pred"] - 0.8, ("malus conditionnel : l'horreur très bien notée par le public, mal notée chez toi", _h_top["pred"], _d_top["pred"]))
+verifier(any("*" in x["famille"] or x["famille"] == "genre" for x in _h_top["pourquoi"] if x["c"] < 0), ("le malus est expliqué (genre ou combinaison)", _h_top["pourquoi"][:5]))
+_x = next(x for x in _h_top["pourquoi"] if x["c"] < 0 and x.get("n"))
+verifier({"ta_moy", "pub_moy", "ecart", "confiance"} <= set(_x) and 0 < _x["confiance"] < 1, ("détail du calcul d'une ligne", _x))
+verifier(abs(_h_top["total"] - (_h_top["base"] + sum(x["c"] for x in _h_top["pourquoi"]))) < 0.02 and 0 <= _h_top["coeur"] <= 1, "somme affichée cohérente, coup de cœur probable")
+_ev = prediction.evolution({c: n for c, n in _n4.items()}, _m4, {c: ("2026-06-01" if i % 2 else "2019-01-01") for i, c in enumerate(_n4)})
+verifier(isinstance(_ev, list), "évolution des goûts calculée")
 
 print(f"{OK} vérifications réussies")
 shutil.rmtree(DOSSIER, ignore_errors=True)

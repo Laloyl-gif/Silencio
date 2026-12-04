@@ -316,28 +316,58 @@ function ficheTechnique(det, cle) {
 // note prédite : pas vu → l'estimation et le « pourquoi » ; noté → ce que Silencio t'aurait prédit
 const FAM = { real: "réalisation", scen: "scénario", acteur: "acteur·ice", musique: "musique", image: "photographie", montage: "montage", decors: "décors",
   costumes: "costumes", son: "son", vfx: "effets", prod: "production", casting: "casting", pers: "personne", genre: "genre", decennie: "décennie", pays: "pays",
-  langue: "langue", motcle: "thème", societe: "société", saga: "saga", prix: "prix", duree: "durée", fmt: "format", annee: "année de sortie",
-  popularite: "notoriété", format: "film ou série", critere: "tes notes détaillées", semblables: "films qui ressemblent", ami: "ami",
-  synopsis: "histoires proches", reco_vers: "recommandé par", reco_de: "recommande", ia: "IA", calibrage: "ta façon de noter" };
+  langue: "langue", motcle: "thème", societe: "société", saga: "saga", prix: "prix gagné", nom: "nomination", duree: "durée", fmt: "format", niveau: "niveau du public",
+  semblables: "films qui ressemblent", ami: "ami", synopsis: "histoires proches", reco_vers: "recommandé par", reco_de: "recommande", ia: "IA", affinite: "plateforme",
+  "genre*niveau": "genre × niveau du public", "genre*decennie": "genre × époque", "genre*genre": "deux genres ensemble", "real*genre": "réalisateur × genre",
+  "genre*duree": "genre × durée", "pays*genre": "pays × genre" };
 const DUREES = { court: "moins d'1 h 25", normal: "1 h 25 à 1 h 55", long: "1 h 55 à 2 h 25", tres_long: "plus de 2 h 25" };
-const nomTrait = x => x.famille === "genre" ? (S.GENRES[x.id] || "genre") : x.famille === "pays" ? S.pays(x.id) : x.famille === "langue" ? S.langue(x.id)
-  : x.famille === "decennie" ? `années ${String(x.id).slice(2)}` : x.famille === "saga" ? "cette saga" : x.famille === "duree" ? (x.id ? `durée ${DUREES[x.id] || ""}` : "sa durée")
-  : x.famille === "annee" ? "son année" : x.famille === "popularite" ? "sa notoriété" : x.famille === "format" ? "film ou série" : x.famille === "fmt" ? ({ long: "long métrage", court: "court métrage", docu: "documentaire", docu_serie: "série documentaire", mini: "mini-série", serie: "série", telefilm: "téléfilm" }[x.id] || "format")
-  : x.famille === "critere" ? `ta note ${(S.LIB_CRITERES[x.id] || x.id).toLowerCase()}` : x.famille === "semblables" ? "les films qui y ressemblent"
-  : x.famille === "synopsis" ? "les histoires qui y ressemblent" : x.famille === "reco_vers" ? "les films qui le recommandent" : x.famille === "reco_de" ? "les films qu'il recommande"
-  : x.famille === "ia" ? "l'IA (combinaisons de tes goûts)" : x.famille === "calibrage" ? (x.prudence ? "prudence : on sait peu de choses" : "recalage sur tes vraies notes")
-  : x.famille === "ami" ? x.nom : (x.nom || FAM[x.famille]);
+const NIVEAUX = { bas: "notés moins de 6 par le public", moyen: "notés 6 à 6,8 par le public", bon: "notés 6,8 à 7,4 par le public", tres_bon: "notés 7,4 à 8 par le public", excellent: "notés 8 ou plus par le public" };
+const FMTS = { long: "long métrage", court: "court métrage", docu: "documentaire", docu_serie: "série documentaire", mini: "mini-série", serie: "série", telefilm: "téléfilm" };
+const nomSimple = (fam, id, nom) => fam === "genre" ? (S.GENRES[id] || "genre") : fam === "pays" ? S.pays(id) : fam === "langue" ? S.langue(id)
+  : fam === "decennie" ? `années ${String(id).slice(2)}` : fam === "duree" ? `durée ${DUREES[id] || ""}` : fam === "niveau" ? `films ${NIVEAUX[id] || ""}`
+  : fam === "fmt" ? (FMTS[id] || "format") : fam === "saga" ? (nom || "cette saga") : fam === "nom" ? `nommé : ${nom || "un prix"}` : fam === "prix" ? `primé : ${nom || "un prix"}` : (nom || FAM[fam] || fam);
+const nomTrait = x => {
+  if (x.famille.includes("*")) {                     // combinaison de deux traits
+    const [fa, fb] = x.famille.split("*"), [ia, ib] = String(x.id).split("|"), [na, nb] = String(x.nom || "").split("|");
+    const A = nomSimple(fa, ia, na), B = fb === "niveau" ? NIVEAUX[ib] || "" : fb === "decennie" ? `des années ${String(ib).slice(2)}` : fb === "duree" ? `de ${DUREES[ib] || ""}` : nomSimple(fb, ib, nb);
+    return fb === "niveau" || fb === "decennie" || fb === "duree" ? `${A} ${B}` : `${A} + ${B}`;
+  }
+  return x.famille === "semblables" ? "les films qui y ressemblent" : x.famille === "synopsis" ? "les histoires qui y ressemblent"
+    : x.famille === "reco_vers" ? "les films qui le recommandent" : x.famille === "reco_de" ? "les films qu'il recommande"
+    : x.famille === "ia" ? "l'IA (ce que le reste n'explique pas)" : x.famille === "affinite" ? `tu suis plutôt ${x.id === "imdb" ? "IMDb" : "Letterboxd"} sur ce type de films`
+    : x.famille === "ami" ? x.nom : nomSimple(x.famille, x.id, x.nom);
+};
+const PERS = ["real", "scen", "acteur", "musique", "image", "montage", "decors", "costumes", "son", "vfx", "prod", "casting", "pers"];
 const sousTrait = x => {
-  if (x.famille === "critere") return x.via?.length ? `avec ${x.via.join(", ")}` : "";
   if (["semblables", "synopsis", "reco_vers", "reco_de"].includes(x.famille)) return (x.films || []).slice(0, 3).map(f => `${f.t}${f.note != null ? ` (${S.fmtNote(f.note)})` : ""}`).join(", ");
-  if (x.famille === "ia") return "arbres de décision entraînés sur tes notes";
   if (x.famille === "ami") return `l'a noté ${S.fmtNote(x.note)}`;
-  if (x.roles?.length) return x.roles.map(r => FAM[r]).join(", ") + `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}`;
-  if (["motcle", "societe", "prix", "genre", "pays", "langue", "decennie", "saga"].includes(x.famille)) return `${FAM[x.famille]}${x.n ? `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}` : ""}`;
-  if (["real", "scen", "acteur", "musique", "image", "montage", "decors", "costumes", "son", "vfx", "prod", "casting", "pers"].includes(x.famille)) return `${FAM[x.famille]}, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}`;
+  if (x.roles?.length) return x.roles.map(r => FAM[r]).join(", ") + (x.n ? `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}` : "");
+  if (x.famille.includes("*")) return FAM[x.famille] + (x.n ? `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}` : "");
+  if (x.n) return `${FAM[x.famille] || ""}${FAM[x.famille] ? ", " : ""}${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}`;
   return "";
 };
-const signe = v => (v > 0 ? "+" : "−") + String(Math.abs(v).toFixed(1)).replace(".", ",");
+const signe = v => (v > 0 ? "+" : "−") + Math.abs(v).toFixed(Math.abs(v) < 0.095 ? 2 : 1).replace(".", ",");
+const n2 = v => String(Math.round(v * 100) / 100).replace(".", ",");
+const pct = v => Math.round(v * 100) + " %";
+// le détail du calcul d'une ligne, en langage simple
+const detailCalcul = (x, p) => {
+  const part = d => {
+    const ec = d.ecart, conf = d.confiance;
+    return `<li>Tu as vu <b>${S.pluriel(d.n, "titre")}</b> ${d.famille && PERS.includes(d.famille) && d.famille !== "pers" ? `où il·elle est à la ${FAM[d.famille]}` : d.famille === "pers" ? "avec cette personne (tous rôles confondus)" : "qui ont ce point commun"}.
+      Tu leur as mis <b>${n2(d.ta_moy)}</b> en moyenne, le public <b>${n2(d.pub_moy)}</b> : un écart brut de <b>${signe(ec)}</b>.</li>
+      <li>Confiance : avec ${S.pluriel(d.n, "titre")}, on retient environ <b>${pct(conf)}</b> d'un écart (plus tu en vois, plus on le croit).</li>
+      <li>Effet propre, une fois tous les autres traits ajustés ensemble (les mêmes films ont d'autres points communs : on ne compte pas deux fois) : <b>${signe(d.effet)}</b>${d.poids != null && Math.abs(d.poids - 1) > 0.01 ? `, compté ici à <b>${pct(d.poids)}</b> (${d.famille === "acteur" ? "selon sa place au générique" : "selon son importance dans ce film"})` : ""} → <b>${signe(d.c)}</b>.</li>`;
+  };
+  if (x.parts) return `<ul>${x.parts.sort((a, b) => Math.abs(b.c) - Math.abs(a.c)).map(d => `<li class="pr-sous"><b>${d.famille === "pers" ? "Toutes fonctions confondues" : FAM[d.famille]}</b> : ${signe(d.c)}<ul>${part(d)}</ul></li>`).join("")}</ul>`;
+  if (x.n != null && x.ta_moy != null) return `<ul>${part(x)}</ul>`;
+  if (x.famille === "affinite") return `<p>Sur ce type de films (même genre, réalisateur, époque, pays ou langue), tes notes collent mieux à ${x.id === "imdb" ? "IMDb" : "Letterboxd"} qu'à la moyenne des deux. La base (${p.imdb != null ? `IMDb ${n2(p.imdb)}` : ""}${p.lb != null ? `, Letterboxd ${n2(p.lb)} → ${n2(p.lb * 2)}/10` : ""}) est donc déplacée de <b>${signe(x.c)}</b> vers cette plateforme.</p>`;
+  if (x.famille === "ami") return `<p>${esc(x.nom)} l'a noté <b>${S.fmtNote(x.note)}</b>, alors que sa moyenne est de <b>${n2(x.moy)}</b> : ${x.note >= x.moy ? "il·elle l'a plus aimé que d'habitude" : "il·elle l'a moins aimé que d'habitude"}.
+    Sur ${S.pluriel(x.n, "titre")} en commun, et surtout sur ces genres-là, quand ${esc(x.nom)} s'écarte de sa moyenne d'un point, tu t'écartes de ta prédiction de <b>${n2(x.accord)}</b> point${Math.abs(x.accord) >= 2 ? "s" : ""} ${x.accord < 0 ? "(dans l'autre sens : vos goûts s'opposent ici)" : ""}. → <b>${signe(x.c)}</b>.</p>`;
+  if (["semblables", "synopsis", "reco_vers", "reco_de"].includes(x.famille)) return `<p>${x.famille === "synopsis" ? "Les films dont le résumé partage le plus de mots rares avec celui-ci" : x.famille === "semblables" ? "Les films qui partagent le plus de personnes, de thèmes et de sagas avec celui-ci" : x.famille === "reco_vers" ? "Les films que tu as vus et qui recommandent celui-ci (TMDB, IMDb, Letterboxd)" : "Les films que celui-ci recommande et que tu as vus"} :
+    ${(x.films || []).map(f => `${esc(f.t)}${f.note != null ? ` (${S.fmtNote(f.note)})` : ""}`).join(", ")}. Tu les as ${x.c > 0 ? "plus" : "moins"} aimés que ce que le reste du calcul prévoyait ; le poids de ce signal est appris sur tes notes → <b>${signe(x.c)}</b>.</p>`;
+  if (x.famille === "ia") return `<p>Des arbres de décision entraînés sur ce qui restait d'erreur après tout le reste (notes du public, durée, année, genres, langue…). Ils captent des combinaisons que les lignes ci-dessus ne voient pas → <b>${signe(x.c)}</b>.</p>`;
+  return "";
+};
 function predictionFiche(vue, cle, t) {
   const z = $("[data-prediction]", vue);
   const note = t && t.note != null;
@@ -347,6 +377,7 @@ function predictionFiche(vue, cle, t) {
       if (z && p.peu != null) { z.hidden = false; z.innerHTML = `<h2>Ta note prédite</h2><p class="mini discret">Note encore ${10 - p.peu} titre${10 - p.peu > 1 ? "s" : ""} pour que Silencio puisse prédire tes notes.</p>`; }
       return;
     }
+    S.versionModele(p.mv);
     if (note && p.avant != null) {
       const zn = $(".ff-note", vue); if (!zn || $(".ff-avant", zn)) return;
       const ec = t.note - p.avant;
@@ -354,15 +385,26 @@ function predictionFiche(vue, cle, t) {
       return;
     }
     if (!z) return;
+    S.complements[cle] = Object.assign(S.complements[cle] || {}, { pred: p.pred });     // la même note sur les affiches
     const pos = p.pourquoi.filter(x => x.c > 0), neg = p.pourquoi.filter(x => x.c < 0);
     const max = Math.max(...p.pourquoi.map(x => Math.abs(x.c)), 0.3);
-    const ligne = x => { const sous = sousTrait(x); return `<div class="pr-l ${x.c > 0 ? "plus" : "moins"}"><span class="pr-v">${signe(x.c)}</span><span class="pr-n">${esc(nomTrait(x))}${sous ? `<small>${esc(sous)}</small>` : ""}</span><i class="pr-b"><u style="width:${Math.round(Math.abs(x.c) / max * 100)}%"></u></i></div>`; };
+    const ligne = x => { const sous = sousTrait(x), det = detailCalcul(x, p);
+      const tete = `<span class="pr-v">${signe(x.c)}</span><span class="pr-n">${esc(nomTrait(x))}${sous ? `<small>${esc(sous)}</small>` : ""}</span><i class="pr-b"><u style="width:${Math.round(Math.abs(x.c) / max * 100)}%"></u></i>`;
+      return det ? `<details class="pr-l ${x.c > 0 ? "plus" : "moins"}"><summary>${tete}</summary><div class="pr-calc">${det}</div></details>` : `<div class="pr-l ${x.c > 0 ? "plus" : "moins"}"><div class="pr-ligne">${tete}</div></div>`; };
+    const somme = l => l.reduce((a, x) => a + x.c, 0);
+    const reste = Math.round((p.pred - p.base - somme(p.pourquoi)) * 100) / 100;
+    const pubs = [p.imdb != null ? `<span>IMDb <b>${n2(p.imdb)}</b></span>` : "", p.lb != null ? `<span>Letterboxd <b>${n2(p.lb)}</b><small> (${n2(p.lb * 2)}/10)</small></span>` : "", p.tmdb != null ? `<span>TMDB <b>${n2(p.tmdb)}</b></span>` : ""].filter(Boolean).join("");
     z.hidden = false;
-    z.innerHTML = `<h2>Ta note prédite</h2><div class="pr-tete"><b class="pr-note">≈ ${S.fmtNote(p.pred)}</b><p class="mini">${p.public != null ? `Point de départ : <b>${S.fmtNote(p.base)}</b>, d'après le public (${String(p.public).replace(".", ",")}) et ta façon de noter par rapport à lui. Puis chaque signal ajoute ou retire des points, selon le poids qu'il a dans tes notes :` : `Point de départ : ta moyenne, <b>${S.fmtNote(p.base)}</b>.`}
-      ${p.fiab?.mae != null ? `<br><span class="discret">En moyenne, Silencio se trompe de ${String(p.fiab.mae).replace(".", ",")} point sur tes ${p.fiab.n} titres notés. <a href="#/stats?o=chiffres#prediction">Fiabilité</a></span>` : ""}</p></div>
-      ${pos.length ? `<h4 class="pr-t">Ce qui fait monter</h4><div class="pr-pourquoi">${pos.map(ligne).join("")}</div>` : ""}
-      ${neg.length ? `<h4 class="pr-t">Pourquoi pas plus haut ?</h4><div class="pr-pourquoi">${neg.map(ligne).join("")}</div>` : ""}
-      ${!p.pourquoi.length ? `<p class="mini discret">Aucune personne ou genre que tu connais assez pour ajuster.</p>` : ""}`;
+    z.innerHTML = `<h2>Ta note prédite</h2>
+      <div class="pr-tete"><b class="pr-note">${S.fmtNote(p.pred)}</b><div class="pr-pubs">${pubs || `<span class="discret">Pas de note du public : départ de ta moyenne</span>`}${p.coeur != null ? `<span class="pr-coeur">${S.ICONES.coeur} coup de cœur probable : <b>${pct(p.coeur)}</b></span>` : ""}</div></div>
+      <p class="pr-somme mini">Départ <b>${n2(p.base)}</b>${p.imdb != null && p.lb != null ? " (moyenne IMDb et Letterboxd, sans retouche)" : ""} ${pos.length ? `+ <b>${n2(somme(pos))}</b> de bonus` : ""} ${neg.length ? `− <b>${n2(-somme(neg))}</b> de malus` : ""}${Math.abs(reste) >= 0.05 ? ` ${reste > 0 ? "+" : "−"} ${n2(Math.abs(reste))} de petits effets${p.pred >= 10 || p.pred <= 0.5 ? " et la borne de l'échelle" : ""}` : ""} = <b>${S.fmtNote(p.pred)}</b>.
+        <span class="discret">Touche une ligne pour voir son calcul.${p.fiab?.mae != null ? ` En moyenne, Silencio se trompe de ${String(p.fiab.mae).replace(".", ",")} point sur tes ${p.fiab.n} titres notés. <a href="#/stats?o=chiffres#prediction">Fiabilité</a>` : ""}</span></p>
+      ${p.pourquoi.length ? `<div class="pr-colonnes">
+        <div><h4 class="pr-t">Ce qui fait monter</h4><div class="pr-pourquoi">${pos.map(ligne).join("") || `<p class="mini discret">Rien de notable.</p>`}</div></div>
+        <div><h4 class="pr-t">Pourquoi pas plus haut ?</h4><div class="pr-pourquoi">${neg.map(ligne).join("") || `<p class="mini discret">Rien ne tire vers le bas.</p>`}</div></div></div>`
+      : `<p class="mini discret">Aucune personne ou genre que tu connais assez pour ajuster : c'est la note du public.</p>`}`;
+    // la même note sur les affiches déjà à l'écran
+    $$(`.vignette[data-cle="${cle}"] .v-pred`).forEach(e => e.textContent = String(p.pred).replace(".", ","));
   }).catch(() => {});
 }
 
@@ -372,10 +414,11 @@ function recosFilm(z, cle, essais = 0) {
   S.api("/api/recos-film/" + cle).then(d => {
     if (!z.isConnected) return;
     (d.r || []).forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a });
+    S.primerPred(d.r, d.mv);
     if (d.r?.length) {
       z.hidden = false;
       z.innerHTML = `<div class="section-titre"><h2>Si tu aimes ce film</h2><span class="mini discret">TMDB, IMDb, Letterboxd · classés par ta note prédite</span></div>
-        <div class="grille grille-recos">${d.r.map(x => S.vignette(x.cle, { sansPred: true, vu: x.vu, badge: x.pred != null ? `≈ ${S.fmtNote(x.pred)}` : undefined, info: x.src.join(", ") })).join("")}</div>`;
+        <div class="grille grille-recos">${d.r.map(x => S.vignette(x.cle, { vu: x.vu, info: x.src.join(", ") })).join("")}</div>`;
     }
     if (d.attente && essais < 2) setTimeout(() => recosFilm(z, cle, essais + 1), 8000);
   }).catch(() => {});
