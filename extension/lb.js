@@ -468,7 +468,10 @@
     if (["film", "films", "lists", "members", "journal", "search"].includes(u)) return null;
     const img = b.querySelector("img.avatar, .avatar img, img[class*='avatar'], img");
     const nom = (liens.map(a => a.textContent.trim()).find(Boolean) || (img && img.getAttribute("alt")) || u).trim();
-    return { u, nom, avatar: (img && (img.getAttribute("src") || "")) || "" };
+    // les avatars sont souvent chargés en différé : la vraie adresse est dans data-src / srcset, src n'est qu'une image vide
+    const src = img ? [img.getAttribute("data-src"), (img.getAttribute("srcset") || img.getAttribute("data-srcset") || "").split(/[ ,]/)[0], img.getAttribute("src")]
+      .find(x => x && /^https:/.test(x) && !/empty|default-avatar|data:/.test(x)) : "";
+    return { u, nom, avatar: src || "" };
   }
   async function amisFilm(ctx, tmdb) {
     pseudo = ctx.pseudo || pseudo;

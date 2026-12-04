@@ -86,8 +86,15 @@ def sans_defilement(page, ou):
 
 
 def capture(page, nom, plein=False):
+    if plein:          # les blocs des stats se dessinent quand ils approchent de l'écran : on fait défiler la page
+        page.evaluate("""async () => { for (let y = 0; y < document.body.scrollHeight; y += 600) { window.scrollTo(0, y); await new Promise(r => setTimeout(r, 60)); } window.scrollTo(0, 0); }""")
     page.wait_for_timeout(450)
     page.screenshot(path=os.path.join(CAPT, nom + ".png"), full_page=plein)
+
+
+def voir_bloc(page, nom):
+    page.wait_for_selector(f"[data-bloc={nom}]", state="attached")
+    page.evaluate(f"document.querySelector('[data-bloc={nom}]').scrollIntoView({{block: 'center'}})")
 
 
 with sync_playwright() as p:
@@ -271,6 +278,7 @@ with sync_playwright() as p:
     pg.wait_for_timeout(500)
     capture(pg, "09c_tel_envois")
     pg.goto(URL + "/#/stats")
+    voir_bloc(pg, "distribution")
     pg.wait_for_selector("[data-bloc=distribution] svg")
     pg.wait_for_timeout(900)
     sans_defilement(pg, "stats")
@@ -525,6 +533,7 @@ with sync_playwright() as p:
         capture(pg, f"18_tel_wrapped_{k}")
         pg.mouse.click(378, 830)
     pg.goto(URL + "/#/stats?o=personnes")
+    voir_bloc(pg, "personnes")
     pg.wait_for_selector("[data-bloc=personnes]")
     pg.wait_for_timeout(700)
     capture(pg, "19_tel_stats_personnes")
@@ -567,13 +576,17 @@ with sync_playwright() as p:
     capture(pp, "22_pc_personne")
     pp.screenshot(path=os.path.join(CAPT, "22b_pc_personne_long.png"), full_page=True)
     pp.goto(URL + "/#/stats?o=chiffres")                                  # v27 : records, contre le public, Top 250
+    voir_bloc(pp, "records")
     pp.wait_for_selector("[data-bloc=records] .records")
+    voir_bloc(pp, "contre_public")
     pp.wait_for_selector("[data-bloc=contre_public] svg")
+    voir_bloc(pp, "top250")
     pp.wait_for_selector("[data-bloc=top250] .t250", timeout=15000)
     pp.locator("[data-bloc=records]").scroll_into_view_if_needed()
     pp.wait_for_timeout(600)
     pp.screenshot(path=os.path.join(CAPT, "23c_pc_stats_chiffres.png"), full_page=True)
     pp.goto(URL + "/#/stats?o=gouts")
+    voir_bloc(pp, "pays")
     pp.wait_for_selector("[data-bloc=pays] svg")
     pp.wait_for_timeout(1500)
     capture(pp, "23_pc_stats")
@@ -668,6 +681,7 @@ with sync_playwright() as p:
     api("/api/action", {"type": "titre", "cle": "m:985", "champs": {"detail": {"image": 9, "musique": 7, "montage": 9, "originalite": 10}}})
     pp.goto(URL + "/#/stats?o=criteres")
     pp.reload()
+    voir_bloc(pp, "crit_moy")
     pp.wait_for_selector("[data-bloc=crit_moy] .barre-h")
     pp.wait_for_timeout(500)
     assert pp.locator("[data-bloc=crit_moy] .barre-h").count() >= 4, "moyennes par critère"
@@ -675,12 +689,15 @@ with sync_playwright() as p:
     api("/api/action", {"type": "abonnement", "abonnement": {"nom": "Pathé", "prix": 21.9, "debut": "2026-09", "fin": "", "sauf": ["2026-10"]}})
     pp.goto(URL + "/#/stats?o=cinemas")
     pp.reload()
+    voir_bloc(pp, "cines")
     pp.wait_for_selector("[data-bloc=cines] .cines-l .ligne")
+    voir_bloc(pp, "depenses")
     pp.wait_for_selector("[data-bloc=depenses] .chiffres")
     txt = pp.inner_text("[data-bloc=depenses]")
     assert "Pathé" in txt and "€" in txt, txt[:200]
     capture(pp, "35_pc_stats_cinemas", plein=True)
     pp.click("[data-bloc=cines] .cines-l .ligne")
+    voir_bloc(pp, "cine_un")
     pp.wait_for_selector("[data-bloc=cine_un] [data-salles] .barre-h")
     capture(pp, "36_pc_stats_un_cinema", plein=True)
     # recherche avancée
@@ -816,6 +833,7 @@ with sync_playwright() as p:
     pp.wait_for_selector(".carte")
     capture(pp, "41_pc_erreurs")
     pp.goto(URL + "/#/stats?o=temps")
+    voir_bloc(pp, "comparer")
     pp.wait_for_selector("[data-bloc=comparer] table")
     capture(pp, "42_pc_stats_temps", plein=True)
     pp.goto(URL + "/#/wrapped/2026-11?image=1")
@@ -857,7 +875,9 @@ with sync_playwright() as p:
     pp.wait_for_selector(".grille .vignette, .vide", timeout=20000)
     capture(pp, "51_pc_decouvrir_predites")
     pp.goto(URL + "/#/stats?o=chiffres")
+    voir_bloc(pp, "prediction")
     pp.wait_for_selector("[data-bloc=prediction] .pf-chiffres", timeout=15000)
+    voir_bloc(pp, "abonnement")
     pp.wait_for_selector("[data-bloc=abonnement] .vide")
     pp.locator("[data-bloc=prediction]").scroll_into_view_if_needed()
     capture(pp, "52_pc_fiabilite")
@@ -878,7 +898,9 @@ with sync_playwright() as p:
     assert api("/api/etat")["profil"]["profil"]["reglages"]["abonnement_cine"]["prix"] == 21.9
     print("Cinémas :", api("/api/geo/cinemas"))
     pp.goto(URL + "/#/stats?o=cinemas")
+    voir_bloc(pp, "abonnement")
     pp.wait_for_selector("[data-bloc=abonnement] .abo-mois")
+    voir_bloc(pp, "carte_cines")
     pp.wait_for_selector("[data-bloc=carte_cines] .cc-liste")
     capture(pp, "53_pc_stats_cinemas", plein=True)
     # listes intelligentes : créer, puis noter un film → la liste se met à jour toute seule

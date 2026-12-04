@@ -2040,3 +2040,14 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 
 /* Wrapped : un titre énorme ne sort jamais de l'écran (« novembre », noms longs) */
 .w-enorme { font-size: clamp(44px, 17vw, 120px); overflow-wrap: anywhere; hyphens: auto; max-width: 100%; }
+
+.pr-n small { display: block; margin-left: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pr-l { align-items: start; }
+.pr-b { margin-top: 7px; }
+
+/* stats : place réservée d'un bloc pas encore dessiné */
+.bloc-attente { height: 180px; border-radius: 2px; background: linear-gradient(90deg, rgba(255,255,255,.03), rgba(255,255,255,.06), rgba(255,255,255,.03)); background-size: 200% 100%; animation: bloc-att 1.4s linear infinite; }
+@keyframes bloc-att { to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .bloc-attente { animation: none; } }
+
+.pf-t { margin: 16px 0 6px; font-size: 13px; color: var(--texte-2); }

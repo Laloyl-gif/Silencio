@@ -38,7 +38,22 @@ class AmisLb:
         with _verrou:
             if time.time() - self.fil.get("t", 0) > FRAIS_FIL:
                 self.demandes.setdefault("fil", time.time())
-            return {"attente": "fil" in self.demandes, **self.fil}
+            # les photos de profil : celles du fil, sinon celles vues sur les pages des films (toujours à jour)
+            av = self.avatars()
+            items = [dict(x, avatar=x.get("avatar") or av.get(x.get("u"), "")) for x in self.fil.get("items") or []]
+            return {"attente": "fil" in self.demandes, **self.fil, "items": items}
+
+    def avatars(self):
+        """u -> photo de profil, d'après tout ce que l'extension a lu (pages des films, critiques, fil)."""
+        av = {}
+        for f in self.films.values():
+            for a in (f.get("amis") or []) + (f.get("critiques") or []):
+                if a.get("u") and _avatar_ok(a.get("avatar")):
+                    av[a["u"]] = a["avatar"]
+        for x in self.fil.get("items") or []:
+            if x.get("u") and _avatar_ok(x.get("avatar")):
+                av.setdefault(x["u"], x["avatar"])
+        return av
 
     def top250_lb(self):
         """Le Top 250 de Letterboxd (liste officielle), relu par l'extension une fois par semaine."""
@@ -91,6 +106,11 @@ class AmisLb:
         return {"ok": True}
 
 
+def _avatar_ok(a):
+    a = str(a or "")
+    return a.startswith("https://") and "empty" not in a and "default-avatar" not in a and not a.startswith("data:")
+
+
 def _note(x):
     try:
         n = float(x)
@@ -118,4 +138,4 @@ def _activite(x):
             "cle": f"m:{tm}" if tm.isdigit() else "", "note": _note(x.get("note")), "coeur": bool(x.get("coeur")),
             "revu": bool(x.get("revu")), "critique": str(x.get("critique") or "")[:600], "quand": str(x.get("quand") or "")[:25],
             "affiche": str(x.get("affiche") or "")[:300], "lien": str(x.get("lien") or "")[:300],
-            "avatar": av if (av := str(x.get("avatar") or "")[:300]).startswith("https://") else ""}
+            "avatar": av if _avatar_ok(av := str(x.get("avatar") or "")[:300]) else ""}

@@ -29,6 +29,7 @@ class TMDB:
         self.stock = stock
         self.dossier = os.path.join(config.CACHE, "tmdb")
         self.d_meta = os.path.join(config.CACHE, "meta")
+        self.gen_meta = 0                       # augmente à chaque fiche écrite (pour savoir si la base a changé)
         self.verrou = threading.Lock()
         self.en_ligne = True
         self._dernier_echec = 0
@@ -150,6 +151,7 @@ class TMDB:
 
     def _enregistrer_meta(self, cle, d):
         ecrire_json(self._f_meta(cle), compacter(cle, d))
+        self.gen_meta += 1
 
     def assurer_metas(self, cles, attendre=False):
         """Télécharge en arrière-plan les fiches qui manquent (ou trop vieilles : 45 jours)."""

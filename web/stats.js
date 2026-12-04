@@ -311,7 +311,14 @@ S.pages.stats = async (vue, args, params) => {
   $("[data-epingles]", vue).innerHTML = ep.map(([id, g]) => `<section class="graph-carte ${g.large !== false ? "large" : ""}" data-g="${id}"><div class="flex"><h3>${esc(g.titre || "Graphique")}</h3><span class="espace"></span><a class="lien" href="#/labo/${id}">Modifier</a></div><div data-zone></div></section>`).join("");
   requestAnimationFrame(() => {
     ep.forEach(([id, g]) => { const z = $(`[data-g="${id}"] [data-zone]`, vue); if (g.phrase) { const r = S.statsPhrase(g.phrase); if (r) S.afficherStatsPhrase(z, r, { epingler: false }); } else St.dessiner(z, g); });
-    for (const b of $$("[data-bloc]", grille)) { try { (BLOC[b.dataset.bloc] || (() => {}))(b, d, pid, f); } catch (e) { console.error(e); $("[data-zone]", b).innerHTML = `<div class="vide petit">${esc(e.message)}</div>`; } }
+    // chaque bloc ne se dessine que quand il approche de l'écran, un par un, sans bloquer la page
+    const file = [];
+    let actif = false;
+    const dessiner = b => { if (b.dataset.fait) return; b.dataset.fait = 1; try { (BLOC[b.dataset.bloc] || (() => {}))(b, d, pid, f); } catch (e) { console.error(e); $("[data-zone]", b).innerHTML = `<div class="vide petit">${esc(e.message)}</div>`; } };
+    const suivant = () => { const b = file.shift(); if (!b) { actif = false; return; } if (b.isConnected) dessiner(b); setTimeout(suivant, 0); };
+    const io = "IntersectionObserver" in window ? new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { io.unobserve(e.target); file.push(e.target); if (!actif) { actif = true; setTimeout(suivant, 0); } } }), { rootMargin: "900px 0px" }) : null;
+    for (const b of $$("[data-bloc]", grille)) { if (!$("[data-zone]", b).innerHTML.trim()) $("[data-zone]", b).innerHTML = `<div class="bloc-attente"></div>`; if (io) io.observe(b); else file.push(b); }
+    if (!io) { actif = true; suivant(); }
   });
 };
 
@@ -712,9 +719,20 @@ BLOC.prediction = (b) => {
         <div><b>${r.biais > 0 ? "+" : ""}${v(r.biais)}</b><span>${Math.abs(r.biais) < 0.1 ? "ni trop haut ni trop bas" : r.biais > 0 ? "prédit un peu trop haut" : "prédit un peu trop bas"}</span></div>
       </div>
       <p class="mini discret">Avec seulement la note IMDb (ajustée à ta façon de noter), l'écart moyen serait de ${v(r.mae_base)} : tes réalisateurs, acteurs, genres… ${r.mae < r.mae_base ? `font gagner ${v(Math.round((r.mae_base - r.mae) * 100) / 100)} point.` : "n'aident pas encore beaucoup."} Chaque film est prédit sans sa propre note, sur ${S.pluriel(r.n, "titre")} noté${r.n > 1 ? "s" : ""}.</p>
+      ${Object.keys(r.poids || {}).length ? `<h4 class="pf-t">Ce qui pèse dans tes notes</h4><div data-pf-poids></div>` : ""}
       <div class="pf-histo"><div class="ph-barres">${bins.map(x => `<i class="${x.x === 0 ? "toi" : ""}" style="height:${Math.max(2, Math.round(x.n / max * 100))}%" title="${x.x > 0 ? "+" : ""}${v(x.x)} : ${x.n}"></i>`).join("")}</div>
         <div class="ph-axe"><span>tu as aimé moins (−4)</span><span>pile</span><span>tu as aimé plus (+4)</span></div></div>
       <div class="pf-cols">${[["Plus aimés que prévu", r.meilleurs], ["Moins aimés que prévu", r.pires], ["Vu juste", r.justes]].filter(([, l]) => l.length).map(([t, l]) => `<div><h4>${t}</h4><div class="pf-films">${l.map(film).join("")}</div></div>`).join("")}</div>`;
+    const zp = $("[data-pf-poids]", b);
+    if (zp) {
+      const LIB = { public: "Le public", popularite: "La notoriété", duree: "La durée", annee: "L'année", format: "Film ou série", real: "Les réalisateurs", scen: "Les scénaristes",
+        acteur: "Les acteurs", musique: "Les compositeurs", image: "Les chefs op", montage: "Les monteurs", decors: "Les décorateurs", costumes: "Les costumes", son: "Le son", vfx: "Les effets",
+        prod: "Les producteurs", casting: "Le casting", pers: "Les personnes, tous rôles", genre: "Les genres", decennie: "La décennie", pays: "Les pays", langue: "La langue",
+        motcle: "Les thèmes", societe: "Les sociétés", saga: "Les sagas", prix: "Les prix reçus", fmt: "Le format", crit: "Tes notes détaillées", knn: "Les films qui ressemblent", amis: "Tes amis" };
+      const l = Object.entries(r.poids || {}).filter(([, v]) => v > 0.005).sort((a, c) => c[1] - a[1]).slice(0, 10);
+      const tot = d3.sum(l, x => x[1]) || 1;
+      G.barresH(zp, l.map(([k, v]) => ({ lib: LIB[k] || k, v: v / tot * 100, txt: Math.round(v / tot * 100) + " %" })));
+    }
   }).catch(() => { zoneDe(b).innerHTML = `<div class="vide petit">Hors ligne.</div>`; });
 };
 // l'abonnement cinéma (Pathé…) : prix réel par séance, mois rentabilisés ou pas

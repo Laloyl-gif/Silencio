@@ -1,6 +1,7 @@
 """Le serveur de Silencio : l'interface web (web/), l'API JSON, et l'entretien en arrière-plan
 (file TMDB, fiches des films, affiches hors ligne, notes IMDb, notifications, synchro GitHub)."""
 import datetime
+import hashlib
 import json
 import mimetypes
 import os
@@ -55,6 +56,7 @@ class App:
         self.notifs = decouverte.Notifications(self.stock, self.tmdb)
         self.port = config.PORT
         self.memo_meta = {}                      # clé -> (date du fichier, fiche)
+        self._verrou_modele = threading.Lock()
         self.pers, self.mc, self.so = {}, {}, {}
         self.img_pool = ThreadPoolExecutor(max_workers=4)
         self.precharge = {"fait": 0, "total": 0}
@@ -549,8 +551,26 @@ class App:
         self.memo_meta[cle] = (mt, m)
         return m
 
-    def base(self):
+    def base_json(self, si=None):
+        """La base, déjà sérialisée, refaite seulement si quelque chose a changé (titres utiles, fiches, notes IMDb
+        ou Letterboxd) : c'est la plus grosse réponse de Silencio, elle part maintenant en quelques millisecondes."""
         cles = self.cles_utiles()
+        sig = hashlib.sha1("|".join([",".join(cles), str(self.tmdb.gen_meta), str(imdb.etat().get("date")), str(len(self._notes_lb())),
+                                     str(getattr(self, "_gen_lb", 0)), str(len(self.pers))]).encode()).hexdigest()[:16]
+        if si and si == sig:
+            return json.dumps({"inchange": True, "sig": sig}).encode()
+        memo = getattr(self, "_base_memo", None)
+        if memo and memo[0] == sig:
+            return memo[1]
+        b = self.base(cles)
+        b["sig"] = sig
+        corps = json.dumps(b, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+        if not b.get("manquants"):
+            self._base_memo = (sig, corps)
+        return corps
+
+    def base(self, cles=None):
+        cles = cles if cles is not None else self.cles_utiles()
         self.tmdb.assurer_metas(cles)
         titres, manquants = {}, 0
         for c in cles:
@@ -1126,6 +1146,7 @@ class App:
         return self._cache_lb
 
     def poser_notes_lb(self, notes):
+        self._gen_lb = getattr(self, "_gen_lb", 0) + 1
         c = self._notes_lb()
         for k, v in (notes or {}).items():
             if isinstance(v, (int, float)) and 0 < v <= 5:
@@ -1516,20 +1537,97 @@ class App:
         if not m:
             return None
         n = imdb.note(m.get("im"))
-        return dict(m, ir=n[0], iv=n[1]) if n else m
+        if n:
+            m = dict(m, ir=n[0], iv=n[1])
+        lb = self._notes_lb().get(cle)
+        return dict(m, lb=lb[0]) if lb else m
 
-    def modele(self):
-        """Le modèle de note prédite, recalculé quand ton profil change."""
+    def _prix_films(self):
+        """{clé: [codes de prix]} d'après les palmarès Wikidata (gardés en cache 30 jours, lus en arrière-plan)."""
+        memo = getattr(self, "_prix_memo", None)
+        if memo is not None and time.time() - memo[0] < 86400:
+            return memo[1]
+        if not getattr(self, "_prix_en_cours", False):
+            self._prix_en_cours = True
+
+            def lire():
+                res = {}
+                try:
+                    for code in config.PRIX:
+                        try:
+                            for f in wiki.palmares(code)["films"]:
+                                res.setdefault(f["cle"], []).append(code)
+                        except Exception:  # noqa: BLE001  (hors ligne : on fera sans ce prix)
+                            pass
+                    self._prix_memo = (time.time(), res)
+                finally:
+                    self._prix_en_cours = False
+            threading.Thread(target=lire, daemon=True).start()
+        return memo[1] if memo else {}
+
+    def _amis_notes(self):
+        """Les notes de tes amis (sur 10) : Silencio, et Letterboxd (ce que l'extension a lu : pages des films, fil)."""
+        res = {}
+        for pid, d in (self.stock.amis or {}).items():
+            nts = {c: t["note"] for c, t in _vivants(d.get("titres")).items() if t.get("note") is not None}
+            if nts:
+                res["s:" + pid] = {"nom": ((d.get("profil") or {}).get("nom") or pid), "notes": nts}
+        try:
+            a = self.amis
+            for c, f in a.films.items():
+                for x in f.get("amis") or []:
+                    if x.get("u") and x.get("note"):
+                        e = res.setdefault("lb:" + x["u"], {"nom": x.get("nom") or x["u"], "notes": {}})
+                        e["notes"][c] = x["note"] * 2
+            for x in a.fil.get("items") or []:
+                if x.get("u") and x.get("note") and x.get("tmdb"):
+                    e = res.setdefault("lb:" + x["u"], {"nom": x.get("nom") or x["u"], "notes": {}})
+                    e["notes"].setdefault("m:" + str(x["tmdb"]), x["note"] * 2)
+        except Exception:  # noqa: BLE001
+            pass
+        return res
+
+    def _construire_modele(self):
         doc = self.stock.doc or {}
+        titres = _vivants(doc.get("titres"))
+        notes = {c: t["note"] for c, t in titres.items() if t.get("note") is not None}
+        metas = {c: m for c in notes for m in [self._meta_ir(c)] if m}
+        details = {c: t["detail"] for c, t in titres.items() if c in notes and isinstance(t.get("detail"), dict)}
+        return prediction.Modele(notes, metas, details=details, amis=self._amis_notes(), prix=self._prix_films())
+
+    def modele(self, attendre=True):
+        """Le modèle de note prédite. Quand ton profil change, l'ancien sert le temps que le nouveau se calcule
+        (en arrière-plan) : rien n'attend. Sans modèle du tout et attendre=False : None, et le calcul démarre."""
         cle_v = (self.stock.pid, self.stock.version)
         memo = getattr(self, "_modele_memo", None)
         if memo and memo[0] == cle_v:
             return memo[1]
-        notes = {c: t["note"] for c, t in _vivants(doc.get("titres")).items() if t.get("note") is not None}
-        metas = {c: m for c in notes for m in [self._meta_ir(c)] if m}
-        mo = prediction.Modele(notes, metas)
-        self._modele_memo = (cle_v, mo, time.time())
-        return mo
+        if not attendre and not (memo and memo[0][0] == cle_v[0]):
+            if not self._verrou_modele.locked():
+                threading.Thread(target=self.modele, daemon=True).start()
+            return None
+        if memo and memo[0][0] == cle_v[0]:
+            if not getattr(self, "_modele_en_cours", False):
+                self._modele_en_cours = True
+
+                def refaire():
+                    try:
+                        time.sleep(1.5)                               # plusieurs notes d'affilée : un seul calcul
+                        v = (self.stock.pid, self.stock.version)
+                        self._modele_memo = (v, self._construire_modele(), time.time())
+                    except Exception:  # noqa: BLE001
+                        pass
+                    finally:
+                        self._modele_en_cours = False
+                threading.Thread(target=refaire, daemon=True).start()
+            return memo[1]
+        with self._verrou_modele:
+            memo = getattr(self, "_modele_memo", None)
+            if memo and memo[0] == cle_v:
+                return memo[1]
+            mo = self._construire_modele()
+            self._modele_memo = (cle_v, mo, time.time())
+            return mo
 
     def _nom_trait(self, fam, i):
         if fam in prediction.PERSONNES:
@@ -1538,6 +1636,8 @@ class App:
             return self.mc.get(str(i), "")
         if fam == "societe":
             return (self.so.get(str(i)) or {}).get("n", "")
+        if fam == "prix":
+            return (config.PRIX.get(i) or ("",))[0]
         return ""
 
     def prediction(self, cle):
@@ -1553,9 +1653,14 @@ class App:
         mo = self.modele()
         if mo.n < prediction.MINI:
             return {"peu": mo.n}
-        d = mo.predire(m, detail=True)
+        d = mo.predire(m, detail=True, cle=cle)
         for x in d["pourquoi"]:
-            x["nom"] = self._nom_trait(x["famille"], x["id"])
+            if x["famille"] == "semblables":
+                x["films"] = [{"cle": c, "t": (self._meta(c) or {}).get("t", ""), "note": next((n for k, n, _ in mo.films if k == c), None)} for c in x["films"]]
+            elif x["famille"] == "critere":
+                x["via"] = [self._nom_trait(f, i) for f, i in x.get("via") or [] if self._nom_trait(f, i)]
+            elif x["famille"] != "ami":
+                x["nom"] = self._nom_trait(x["famille"], x["id"])
         t = _vivants((self.stock.doc or {}).get("titres")).get(cle) or {}
         if cle in mo.loo:
             d["avant"] = round(mo.loo[cle], 1)            # ce qu'on t'aurait prédit sans ta note
@@ -1567,7 +1672,7 @@ class App:
         """Pour des affiches : durée, et note prédite si tu ne l'as pas vu. Les fiches manquantes sont demandées."""
         doc = self.stock.doc or {}
         titres = _vivants(doc.get("titres"))
-        mo = self.modele()
+        mo = self.modele(attendre=False)
         r, manquantes = {}, []
         for c in cles[:300]:
             if not re.fullmatch(r"[mt]:\d+", c):
@@ -1578,12 +1683,12 @@ class App:
                 continue
             x = {"r": m.get("r") or 0, "dep": m.get("dep") or 0, "a": m.get("a"), "iv": m.get("iv") or 0}
             t = titres.get(c) or {}
-            if mo.n >= prediction.MINI and not t.get("vu") and t.get("note") is None:
-                x["pred"] = mo.predire(m)
+            if mo and mo.n >= prediction.MINI and not t.get("vu") and t.get("note") is None:
+                x["pred"] = mo.predire(m, cle=c)
             r[c] = x
         if manquantes:
             self.tmdb.assurer_metas(manquantes)
-        return {"r": r, "attente": manquantes}
+        return {"r": r, "attente": manquantes, "pred_attente": mo is None}
 
     def bilan_prediction(self):
         mo = self.modele()
@@ -1651,7 +1756,7 @@ class App:
         for c, e in cands.items():
             m = self._meta_ir(c)
             complet = bool(m)
-            p = mo.predire(m) if m else mo.predire(e)
+            p = mo.predire(m, cle=c) if m else mo.predire(e, cle=c)
             res.append({"cle": c, "t": (m or e).get("t"), "af": (m or e).get("af"), "a": (m or e).get("a"), "r": (m or {}).get("r"),
                         "pred": p, "complet": complet, "pour": e["pour"][:3], "wl": c in wl})
         res.sort(key=lambda x: -x["pred"])
@@ -1990,7 +2095,7 @@ def fabriquer_handler(app):
                 return self._envoyer(200, {"v": app.stock.version, "sync": app.synchro.etat,
                                            "notifs": sum(1 for n in app.notifs.d["liste"] if not n["lu"])})
             if r == "base":
-                return self._envoyer(200, app.base())
+                return self._envoyer(200, app.base_json(q.get("si")))
             if r == "recherche":
                 return self._envoyer(200, {"r": app.tmdb.recherche(q.get("q", ""), int(q.get("page", 1)))})
             m = re.fullmatch(r"titre/([mt]:\d+)", r)

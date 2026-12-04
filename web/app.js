@@ -191,7 +191,8 @@ S.chargerEtat = chargerEtat;
 let baseEnCours = null;
 S.chargerBase = (forcer) => {
   if (S.base && !forcer) return Promise.resolve(S.base);
-  if (!baseEnCours) baseEnCours = api("/api/base").then(b => { S.base = b; baseEnCours = null; S.statsCache = null; if (S.majListesAuto) S.majListesAuto(3000); setTimeout(() => S.majChrome && S.majChrome(), 0); return b; }).catch(e => { baseEnCours = null; throw e; });
+  // le serveur répond « inchangée » si rien n'a bougé depuis la dernière fois : pas de gros téléchargement ni de recalcul
+  if (!baseEnCours) baseEnCours = api("/api/base" + (S.base?.sig && forcer ? "?si=" + S.base.sig : "")).then(b => { baseEnCours = null; if (b.inchange) return S.base; S.base = b; S.statsCache = null; if (S.majListesAuto) S.majListesAuto(3000); setTimeout(() => S.majChrome && S.majChrome(), 0); return b; }).catch(e => { baseEnCours = null; throw e; });
   return baseEnCours;
 };
 
@@ -288,6 +289,11 @@ const demanderComp = () => {
   S.api("/api/complements?c=" + cles.join(",")).then(r => {
     Object.assign(S.complements, r.r || {});
     $$(".vignette[data-cle]").forEach(v => { if (r.r?.[v.dataset.cle]) peindreComp(v, v.dataset.cle); });
+    // la note prédite se calcule encore côté serveur : on redemande ces affiches un peu plus tard
+    if (r.pred_attente && (compEssais._pred = (compEssais._pred || 0) + 1) <= 4) setTimeout(() => {
+      for (const c of cles) { if (S.complements[c]?.pred == null) { delete S.complements[c]; $$(`.vignette[data-cle="${c}"]`).forEach(v => delete v.dataset.comp); compFile.add(c); } }
+      if (!compMinuterie) compMinuterie = setTimeout(demanderComp, 50);
+    }, 5000);
     const encore = (r.attente || []).filter(c => (compEssais[c] = (compEssais[c] || 0) + 1) <= 3);
     if (encore.length) setTimeout(() => { encore.forEach(c => compFile.add(c)); if (!compMinuterie) compMinuterie = setTimeout(demanderComp, 50); }, 5000);
   }).catch(() => {});
@@ -661,6 +667,6 @@ S.demarrer = async () => {
     } catch { /* hors ligne */ }
   }, 7000);
   // fiches encore manquantes : on recharge la base, sans redessiner la page pendant que tu tapes
-  setInterval(() => { if (S.base?.manquants) S.chargerBase(true).then(() => { if (!pile.length && !document.activeElement?.matches("input, textarea, select")) S.rafraichir(true); }).catch(() => {}); }, 15000);
+  setInterval(() => { if (S.base?.manquants) { const avant = S.base; S.chargerBase(true).then(b => { if (b !== avant && !pile.length && !document.activeElement?.matches("input, textarea, select")) S.rafraichir(true); }).catch(() => {}); } }, 15000);
 };
 })();

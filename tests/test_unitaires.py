@@ -636,6 +636,20 @@ verifier(_mo.mae is not None and _mo.mae < _mo.mae_base, ("note prédite : meill
 _d = _mo.predire({"ir": 7, "re": [0], "g": [18], "a": 2000}, detail=True)
 verifier(_d["pourquoi"] and _d["pourquoi"][0]["famille"] == "real", ("le pourquoi met le réalisateur en tête", _d))
 verifier(prediction.Modele({}, {}).predire({"ir": 7}) > 0, "note prédite sans aucune note : pas d'erreur")
+# notes détaillées et amis : un chef op dont tu notes haut l'image, un ami qui a les mêmes goûts que toi
+_det = {c: {"image": min(10, n + (2 if (_metas[c].get("eq") or {}).get("image") == [900] else 0))} for c, n in list(_notes.items())[:40]}
+for _c in list(_notes)[:30:3]:
+    _metas[_c]["eq"] = {"image": [900]}
+    _notes[_c] = min(10, _notes[_c] + 1)
+_amis = {"lily": {"nom": "Lily", "notes": {c: min(10, max(0.5, n + _r.gauss(0, .3))) for c, n in _notes.items()}}}
+_mo2 = prediction.Modele(_notes, _metas, details=_det, amis=_amis)
+_d2 = _mo2.predire({"k": "m:neuf", "ir": 7, "re": [5], "g": [18], "a": 2000, "eq": {"image": [900]}}, detail=True, cle="m:neuf")
+verifier(any(x["famille"] in ("image", "critere") and x["c"] > 0 for x in _d2["pourquoi"]), ("un chef op aimé fait monter la prédiction", _d2))
+_amis["lily"]["notes"]["m:neuf2"] = 9.5
+_mo3 = prediction.Modele(_notes, _metas, amis=_amis)
+_p_lily = _mo3.predire({"k": "m:neuf2", "ir": 7, "re": [5], "g": [18], "a": 2000}, cle="m:neuf2")
+_p_sans = _mo3.predire({"k": "m:neuf3", "ir": 7, "re": [5], "g": [18], "a": 2000}, cle="m:neuf3")
+verifier(_p_lily > _p_sans, ("l'avis d'un ami qui te ressemble compte", _p_lily, _p_sans, _mo3.resume()))
 n_hist = len(ms.historique)
 ms.action("liste", {"liste": {"id": "lint", "nom": "Intelligente", "regles": {"noteMin": 9, "tri": "note"}, "items": ["m:77"]}})
 ms.action("liste", {"liste": {"id": "lint", "items": ["m:77", "m:78"]}, "silencieux": True})
@@ -645,6 +659,14 @@ ms.action("journal", {"entree": {"id": "jtest1", "cle": "m:91", "date": "2031-01
 ms.action("journal", {"entree": {"id": "jtest2", "cle": "m:92", "date": "2026-01-01", "note": 5}})
 ms.action("nettoyer", {"jids": ["jtest1"], "cles": ["m:92"]})
 verifier(ms.doc["journal"]["jtest1"].get("x") and ms.doc["journal"]["jtest2"].get("x") and (ms.doc["titres"].get("m:92") or {}).get("x", True), "nettoyage : visionnage et film retirés")
+
+# ---- photos de profil du fil des amis : reprises des pages des films quand le fil n'en a pas
+import amis_lb  # noqa: E402
+_al = amis_lb.AmisLb("test_avatars")
+_al.films = {"m:1": {"t": time.time(), "amis": [{"u": "lily", "avatar": "https://a.ltrbxd.com/avatar/lily.jpg", "note": 4}]}}
+_al.fil = {"t": time.time(), "items": [{"u": "lily", "nom": "Lily", "avatar": "", "titre": "X"}, {"u": "max", "nom": "Max", "avatar": "https://s.ltrbxd.com/static/img/avatar-empty.png"}]}
+_f = _al.fil_amis()["items"]
+verifier(_f[0]["avatar"].endswith("lily.jpg") and not _al.avatars().get("max"), ("photo de profil retrouvée pour le fil de l'accueil", _f))
 
 print(f"{OK} vérifications réussies")
 shutil.rmtree(DOSSIER, ignore_errors=True)

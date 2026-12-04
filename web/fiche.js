@@ -313,10 +313,25 @@ function ficheTechnique(det, cle) {
   });
 }
 // note prédite : pas vu → l'estimation et le « pourquoi » ; noté → ce que Silencio t'aurait prédit
-const FAM = { real: "réalisation", scen: "scénario", acteur: "acteur·ice", musique: "musique", image: "photographie", montage: "montage", genre: "genre",
-  decennie: "décennie", pays: "pays", langue: "langue", motcle: "thème", societe: "production", saga: "saga" };
+const FAM = { real: "réalisation", scen: "scénario", acteur: "acteur·ice", musique: "musique", image: "photographie", montage: "montage", decors: "décors",
+  costumes: "costumes", son: "son", vfx: "effets", prod: "production", casting: "casting", pers: "personne", genre: "genre", decennie: "décennie", pays: "pays",
+  langue: "langue", motcle: "thème", societe: "société", saga: "saga", prix: "prix", duree: "durée", fmt: "format", annee: "année de sortie",
+  popularite: "notoriété", format: "film ou série", critere: "tes notes détaillées", semblables: "films qui ressemblent", ami: "ami" };
+const DUREES = { court: "moins d'1 h 25", normal: "1 h 25 à 1 h 55", long: "1 h 55 à 2 h 25", tres_long: "plus de 2 h 25" };
 const nomTrait = x => x.famille === "genre" ? (S.GENRES[x.id] || "genre") : x.famille === "pays" ? S.pays(x.id) : x.famille === "langue" ? S.langue(x.id)
-  : x.famille === "decennie" ? `années ${String(x.id).slice(2)}` : x.famille === "saga" ? "cette saga" : (x.nom || FAM[x.famille]);
+  : x.famille === "decennie" ? `années ${String(x.id).slice(2)}` : x.famille === "saga" ? "cette saga" : x.famille === "duree" ? (x.id ? `durée ${DUREES[x.id] || ""}` : "sa durée")
+  : x.famille === "annee" ? "son année" : x.famille === "popularite" ? "sa notoriété" : x.famille === "format" ? "film ou série" : x.famille === "fmt" ? ({ long: "long métrage", court: "court métrage", docu: "documentaire", docu_serie: "série documentaire", mini: "mini-série", serie: "série", telefilm: "téléfilm" }[x.id] || "format")
+  : x.famille === "critere" ? `ta note ${(S.LIB_CRITERES[x.id] || x.id).toLowerCase()}` : x.famille === "semblables" ? "les films qui y ressemblent"
+  : x.famille === "ami" ? x.nom : (x.nom || FAM[x.famille]);
+const sousTrait = x => {
+  if (x.famille === "critere") return x.via?.length ? `avec ${x.via.join(", ")}` : "";
+  if (x.famille === "semblables") return (x.films || []).slice(0, 3).map(f => `${f.t}${f.note != null ? ` (${S.fmtNote(f.note)})` : ""}`).join(", ");
+  if (x.famille === "ami") return `l'a noté ${S.fmtNote(x.note)}`;
+  if (x.roles?.length) return x.roles.map(r => FAM[r]).join(", ") + `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}`;
+  if (["motcle", "societe", "prix", "genre", "pays", "langue", "decennie", "saga"].includes(x.famille)) return `${FAM[x.famille]}${x.n ? `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}` : ""}`;
+  if (["real", "scen", "acteur", "musique", "image", "montage", "decors", "costumes", "son", "vfx", "prod", "casting", "pers"].includes(x.famille)) return `${FAM[x.famille]}, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}`;
+  return "";
+};
 const signe = v => (v > 0 ? "+" : "−") + String(Math.abs(v).toFixed(1)).replace(".", ",");
 function predictionFiche(vue, cle, t) {
   const z = $("[data-prediction]", vue);
@@ -336,9 +351,9 @@ function predictionFiche(vue, cle, t) {
     if (!z) return;
     const pos = p.pourquoi.filter(x => x.c > 0), neg = p.pourquoi.filter(x => x.c < 0);
     const max = Math.max(...p.pourquoi.map(x => Math.abs(x.c)), 0.3);
-    const ligne = x => `<div class="pr-l ${x.c > 0 ? "plus" : "moins"}"><span class="pr-v">${signe(x.c)}</span><span class="pr-n">${esc(nomTrait(x))}<small>${esc(FAM[x.famille])}${["real", "scen", "acteur", "musique", "image", "montage", "motcle", "societe"].includes(x.famille) ? `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}` : ""}</small></span><i class="pr-b"><u style="width:${Math.round(Math.abs(x.c) / max * 100)}%"></u></i></div>`;
+    const ligne = x => { const sous = sousTrait(x); return `<div class="pr-l ${x.c > 0 ? "plus" : "moins"}"><span class="pr-v">${signe(x.c)}</span><span class="pr-n">${esc(nomTrait(x))}${sous ? `<small>${esc(sous)}</small>` : ""}</span><i class="pr-b"><u style="width:${Math.round(Math.abs(x.c) / max * 100)}%"></u></i></div>`; };
     z.hidden = false;
-    z.innerHTML = `<h2>Ta note prédite</h2><div class="pr-tete"><b class="pr-note">≈ ${S.fmtNote(p.pred)}</b><p class="mini">${p.public != null ? `Point de départ : <b>${S.fmtNote(p.base)}</b>, d'après la note du public (${String(p.public).replace(".", ",")}) et ta façon de noter par rapport à elle.` : `Point de départ : ta moyenne, <b>${S.fmtNote(p.base)}</b>.`}
+    z.innerHTML = `<h2>Ta note prédite</h2><div class="pr-tete"><b class="pr-note">≈ ${S.fmtNote(p.pred)}</b><p class="mini">${p.public != null ? `Point de départ : <b>${S.fmtNote(p.base)}</b>, d'après le public (${String(p.public).replace(".", ",")}) et ta façon de noter par rapport à lui. Puis chaque signal ajoute ou retire des points, selon le poids qu'il a dans tes notes :` : `Point de départ : ta moyenne, <b>${S.fmtNote(p.base)}</b>.`}
       ${p.fiab?.mae != null ? `<br><span class="discret">En moyenne, Silencio se trompe de ${String(p.fiab.mae).replace(".", ",")} point sur tes ${p.fiab.n} titres notés. <a href="#/stats?o=chiffres#prediction">Fiabilité</a></span>` : ""}</p></div>
       ${p.pourquoi.length ? `<div class="pr-pourquoi">${[...pos, ...neg].map(ligne).join("")}</div>` : `<p class="mini discret">Aucune personne ou genre que tu connais assez pour ajuster.</p>`}`;
   }).catch(() => {});
