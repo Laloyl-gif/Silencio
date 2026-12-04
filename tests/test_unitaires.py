@@ -683,17 +683,21 @@ for _i in range(240):
     _n3[_mm["k"]] = max(0.5, min(10, round((_mm["ir"] + ((1.2 if _rr > 140 else -1.2) if _g == 878 else 0) + _rnd.gauss(0, .5)) * 2) / 2))
 _leger = prediction.Modele(_n3, _m3)
 _lourd = prediction.Modele(_n3, _m3, lourd=True)
-verifier(_lourd.mae <= _leger.mae + 0.01 and _leger.mae < _leger.mae_base - 0.2, ("v4 : l'interaction SF longue/courte est captée (combinaisons, IA seulement si utile)", _leger.mae, _lourd.mae, _leger.mae_base))
-_sf_long = _leger.predire({"ir": 7, "re": [999], "g": [878], "a": 2000, "r": 160})
-_sf_court = _leger.predire({"ir": 7, "re": [999], "g": [878], "a": 2000, "r": 95})
-verifier(_sf_long - _sf_court > 1.2, ("v4 : SF longue nettement au-dessus de la SF courte", _sf_long, _sf_court))
+verifier(_leger.mae <= _leger.mae_base + 0.03, ("v5 : sans la durée, le calcul additif ne fait pas pire que la base", _leger.mae, _leger.mae_base))
+verifier(_lourd.mae < _leger.mae - 0.1 and _lourd.arbres, ("v5 : l'IA capte seule une interaction cachée (SF longue/courte)", _leger.mae, _lourd.mae))
+_sf_long = _lourd.predire({"ir": 7, "re": [999], "g": [878], "a": 2000, "r": 160})
+_sf_court = _lourd.predire({"ir": 7, "re": [999], "g": [878], "a": 2000, "r": 95})
+verifier(_sf_long - _sf_court > 0.8, ("v5 : SF longue au-dessus de la SF courte (IA)", _sf_long, _sf_court))
+verifier(not any(f in ("pays", "langue", "fmt", "duree", "societe", "decors", "prod") for f, _, _ in prediction.traits(
+    {"p": ["US"], "l": "en", "fmt": "long", "r": 120, "so": [1], "eq": {"decors": [5], "prod": [6]}, "ca": list(range(10))})), "v5 : pays, langue, format, durée, sociétés, équipe secondaire retirés")
+verifier(len([1 for f, _, _ in prediction.traits({"ca": list(range(10))}) if f == "acteur"]) == 6, "v5 : 6 premiers acteurs seulement")
 _ia = _lourd.exporter_ia()
 _tel = prediction.Modele(_n3, _m3, ia=_ia)
 verifier(_ia and _ia.get("mult") and (_tel.ia_info or {}).get("recue") and _tel.mult == _lourd.mult, "le téléphone reprend les réglages (et l'IA) calculés sur le PC")
 # ---- v33 : note prédite v4 — base brute, somme directe, pas de recentrage, notes au dixième
 verifier(prediction.base_publique({"ir": 8.0, "lb": 4.2}) == 8.2 and prediction.base_publique({"lb": 3.5}) == 7.0, "base : moyenne brute IMDb et Letterboxd ×2")
 _dix_vrais = sum(1 for v in _n3.values() if v >= 9.75)
-_preds = [_leger.predire(_m3[c], cle=c) for c in list(_m3)[:200]]
+_preds = [_lourd.predire(_m3[c], cle=c) for c in list(_m3)[:200]]
 verifier(max(_preds) >= max(_n3.values()) - 0.5 and max(_lourd.loo.values()) >= 9.3 and any(abs(p * 2 - round(p * 2)) > 0.01 for p in _preds), ("pleine dynamique et notes au dixième", max(_preds), _preds[:8]))
 _rnd = _r.Random(4)
 _m4, _n4 = {}, {}
@@ -711,6 +715,19 @@ verifier(any("*" in x["famille"] or x["famille"] == "genre" for x in _h_top["pou
 _x = next(x for x in _h_top["pourquoi"] if x["c"] < 0 and x.get("n"))
 verifier({"ta_moy", "pub_moy", "ecart", "confiance"} <= set(_x) and 0 < _x["confiance"] < 1, ("détail du calcul d'une ligne", _x))
 verifier(abs(_h_top["total"] - (_h_top["base"] + sum(x["c"] for x in _h_top["pourquoi"]))) < 0.02 and 0 <= _h_top["coeur"] <= 1, "somme affichée cohérente, coup de cœur probable")
+# v5 : ta façon de noter (tu notes plus large que le public) débloque les 9 et 10
+_rnd = _r.Random(11)
+_m5, _n5 = {}, {}
+for _i in range(200):
+    _q = _rnd.gauss(7.0, 0.6)
+    _mm = {"k": f"m:{_i}", "ir": round(_q, 1), "lb": round(_q / 2, 2), "re": [_rnd.randrange(80)], "g": [_rnd.choice([18, 35])], "a": 2000}
+    _m5[_mm["k"]] = _mm
+    _n5[_mm["k"]] = max(0.5, min(10, round(6.5 + 1.8 * (_q - 7.0) + _rnd.gauss(0, .5), 1)))
+_mo5 = prediction.Modele(_n5, _m5)
+_d5 = _mo5.predire({"ir": 8.6, "lb": 4.3, "re": [999], "g": [18], "a": 2000}, detail=True)
+verifier(_mo5._facon()["pente"] > 1.4 and _d5["pred"] >= 9.0 and any(x["famille"] == "facon" for x in _d5["pourquoi"]),
+         ("v5 : étirement appris (public 8,6 → 9+), ligne visible", _mo5._facon(), _d5["pred"], _d5["pourquoi"][:3]))
+verifier(_mo5.amp["haut"] >= 1 and _mo5.amp["bas"] >= 1 and "coefs" in _mo5.resume(), ("v5 : amplification jamais sous 1, coefficients exposés", _mo5.amp))
 _ev = prediction.evolution({c: n for c, n in _n4.items()}, _m4, {c: ("2026-06-01" if i % 2 else "2019-01-01") for i, c in enumerate(_n4)})
 verifier(isinstance(_ev, list), "évolution des goûts calculée")
 

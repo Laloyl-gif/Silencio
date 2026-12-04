@@ -1852,7 +1852,7 @@ class App:
         for x in d["pourquoi"]:
             if x["famille"] in ("semblables", "synopsis", "reco_vers", "reco_de"):
                 x["films"] = [{"cle": c, "t": (self._meta(c) or {}).get("t", ""), "note": mo.note_de.get(c)} for c in x["films"]]
-            elif x["famille"] not in ("ami", "affinite", "ia"):
+            elif x["famille"] not in ("ami", "affinite", "ia", "facon", "amplif"):
                 x["nom"] = self._nom_trait(x["famille"], x["id"])
         d["mv"] = getattr(mo, "version", "")
         t = _vivants((self.stock.doc or {}).get("titres")).get(cle) or {}

@@ -318,6 +318,7 @@ const FAM = { real: "réalisation", scen: "scénario", acteur: "acteur·ice", mu
   costumes: "costumes", son: "son", vfx: "effets", prod: "production", casting: "casting", pers: "personne", genre: "genre", decennie: "décennie", pays: "pays",
   langue: "langue", motcle: "thème", societe: "société", saga: "saga", prix: "prix gagné", nom: "nomination", duree: "durée", fmt: "format", niveau: "niveau du public",
   semblables: "films qui ressemblent", ami: "ami", synopsis: "histoires proches", reco_vers: "recommandé par", reco_de: "recommande", ia: "IA", affinite: "plateforme",
+  facon: "ta façon de noter", amplif: "tes goûts tranchés",
   "genre*niveau": "genre × niveau du public", "genre*decennie": "genre × époque", "genre*genre": "deux genres ensemble", "real*genre": "réalisateur × genre",
   "genre*duree": "genre × durée", "pays*genre": "pays × genre" };
 const DUREES = { court: "moins d'1 h 25", normal: "1 h 25 à 1 h 55", long: "1 h 55 à 2 h 25", tres_long: "plus de 2 h 25" };
@@ -335,12 +336,16 @@ const nomTrait = x => {
   return x.famille === "semblables" ? "les films qui y ressemblent" : x.famille === "synopsis" ? "les histoires qui y ressemblent"
     : x.famille === "reco_vers" ? "les films qui le recommandent" : x.famille === "reco_de" ? "les films qu'il recommande"
     : x.famille === "ia" ? "l'IA (ce que le reste n'explique pas)" : x.famille === "affinite" ? `tu suis plutôt ${x.id === "imdb" ? "IMDb" : "Letterboxd"} sur ce type de films`
+    : x.famille === "facon" ? (x.id === "etirement" ? ((x.pente || 1) >= 1 ? (x.c > 0 ? "le public l'adore, et toi encore plus" : "le public le trouve moyen, et toi encore moins") : (x.c > 0 ? "le public est sévère, toi moins" : "le public l'adore, toi un peu moins")) : (x.c > 0 ? "tu notes plus haut que le public" : "tu notes plus bas que le public"))
+    : x.famille === "amplif" ? (x.c > 0 ? "tes goûts sont tranchés : ce qui te plaît monte franchement" : "tes goûts sont tranchés : ce qui te déplaît descend franchement")
     : x.famille === "ami" ? x.nom : nomSimple(x.famille, x.id, x.nom);
 };
 const PERS = ["real", "scen", "acteur", "musique", "image", "montage", "decors", "costumes", "son", "vfx", "prod", "casting", "pers"];
 const sousTrait = x => {
   if (["semblables", "synopsis", "reco_vers", "reco_de"].includes(x.famille)) return (x.films || []).slice(0, 3).map(f => `${f.t}${f.note != null ? ` (${S.fmtNote(f.note)})` : ""}`).join(", ");
   if (x.famille === "ami") return `l'a noté ${S.fmtNote(x.note)}`;
+  if (x.famille === "facon") return x.id === "etirement" ? `quand le public monte d'1 point, tu montes de ${n2(x.pente)}` : `ta moyenne ${n2(x.ta_moy)}, le public ${n2(x.pub_moy)} sur tes films`;
+  if (x.famille === "amplif") return `×${n2(x.facteur)} autour de ta moyenne (${n2(x.ta_moy)})`;
   if (x.roles?.length) return x.roles.map(r => FAM[r]).join(", ") + (x.n ? `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}` : "");
   if (x.famille.includes("*")) return FAM[x.famille] + (x.n ? `, ${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}` : "");
   if (x.n) return `${FAM[x.famille] || ""}${FAM[x.famille] ? ", " : ""}${S.pluriel(x.n, "titre")} vu${x.n > 1 ? "s" : ""}`;
@@ -356,11 +361,19 @@ const detailCalcul = (x, p) => {
     return `<li>Tu as vu <b>${S.pluriel(d.n, "titre")}</b> ${d.famille && PERS.includes(d.famille) && d.famille !== "pers" ? `où il·elle est à la ${FAM[d.famille]}` : d.famille === "pers" ? "avec cette personne (tous rôles confondus)" : "qui ont ce point commun"}.
       Tu leur as mis <b>${n2(d.ta_moy)}</b> en moyenne, le public <b>${n2(d.pub_moy)}</b> : un écart brut de <b>${signe(ec)}</b>.</li>
       <li>Confiance : avec ${S.pluriel(d.n, "titre")}, on retient environ <b>${pct(conf)}</b> d'un écart (plus tu en vois, plus on le croit).</li>
+      ${d.coef != null ? `<li>Coefficient du métier (${FAM[d.famille]}) : <b>${n2(d.coef)}</b>, appris sur tes notes (on ne garde que cette part de l'écart).</li>` : ""}
       <li>Effet propre, une fois tous les autres traits ajustés ensemble (les mêmes films ont d'autres points communs : on ne compte pas deux fois) : <b>${signe(d.effet)}</b>${d.poids != null && Math.abs(d.poids - 1) > 0.01 ? `, compté ici à <b>${pct(d.poids)}</b> (${d.famille === "acteur" ? "selon sa place au générique" : "selon son importance dans ce film"})` : ""} → <b>${signe(d.c)}</b>.</li>`;
   };
   if (x.parts) return `<ul>${x.parts.sort((a, b) => Math.abs(b.c) - Math.abs(a.c)).map(d => `<li class="pr-sous"><b>${d.famille === "pers" ? "Toutes fonctions confondues" : FAM[d.famille]}</b> : ${signe(d.c)}<ul>${part(d)}</ul></li>`).join("")}</ul>`;
   if (x.n != null && x.ta_moy != null) return `<ul>${part(x)}</ul>`;
   if (x.famille === "affinite") return `<p>Sur ce type de films (même genre, réalisateur, époque, pays ou langue), tes notes collent mieux à ${x.id === "imdb" ? "IMDb" : "Letterboxd"} qu'à la moyenne des deux. La base (${p.imdb != null ? `IMDb ${n2(p.imdb)}` : ""}${p.lb != null ? `, Letterboxd ${n2(p.lb)} → ${n2(p.lb * 2)}/10` : ""}) est donc déplacée de <b>${signe(x.c)}</b> vers cette plateforme.</p>`;
+  if (x.famille === "facon" && x.id === "etirement") return `<p>Tes notes s'écartent plus que celles du public : quand le public monte d'un point, tu montes en moyenne de <b>${n2(x.pente)}</b>.
+    Concrètement, d'après tes films : ${(x.exemples || []).map(([pub, toi]) => `public ${n2(pub)} → toi ${S.fmtNote(toi)}`).join(" · ")}.
+    Ici le public est à ${n2(x.public)} (ta moyenne de public : ${n2(x.pub_moy)}) → <b>${signe(x.c)}</b>. La base IMDb/Letterboxd n'est pas retouchée : c'est une ligne à part.</p>`;
+  if (x.famille === "facon") return `<p>Sur tes films, tu mets en moyenne <b>${n2(x.ta_moy)}</b> et le public <b>${n2(x.pub_moy)}</b>. Une fois tout le reste pris en compte, ton décalage propre vaut <b>${signe(x.c)}</b>, sur tous les films.
+    Cette ligne évite que ce décalage aille se cacher dans « anglais » ou « long métrage ».</p>`;
+  if (x.famille === "amplif") return `<p>Mesuré sur tes notes passées (chaque film prédit sans sa propre note) : quand la somme s'éloigne d'1 point de ta moyenne (${n2(x.ta_moy)}) ${x.id === "haut" ? "vers le haut" : "vers le bas"}, tu t'en éloignes en réalité de <b>${n2(x.facteur)}</b> point.
+    La somme donne ${n2(x.somme)}, l'écart à ta moyenne est donc multiplié par ${n2(x.facteur)} → <b>${signe(x.c)}</b>. Jamais de recentrage : ce facteur ne descend pas sous 1.</p>`;
   if (x.famille === "ami") return `<p>${esc(x.nom)} l'a noté <b>${S.fmtNote(x.note)}</b>, alors que sa moyenne est de <b>${n2(x.moy)}</b> : ${x.note >= x.moy ? "il·elle l'a plus aimé que d'habitude" : "il·elle l'a moins aimé que d'habitude"}.
     Sur ${S.pluriel(x.n, "titre")} en commun, et surtout sur ces genres-là, quand ${esc(x.nom)} s'écarte de sa moyenne d'un point, tu t'écartes de ta prédiction de <b>${n2(x.accord)}</b> point${Math.abs(x.accord) >= 2 ? "s" : ""} ${x.accord < 0 ? "(dans l'autre sens : vos goûts s'opposent ici)" : ""}. → <b>${signe(x.c)}</b>.</p>`;
   if (["semblables", "synopsis", "reco_vers", "reco_de"].includes(x.famille)) return `<p>${x.famille === "synopsis" ? "Les films dont le résumé partage le plus de mots rares avec celui-ci" : x.famille === "semblables" ? "Les films qui partagent le plus de personnes, de thèmes et de sagas avec celui-ci" : x.famille === "reco_vers" ? "Les films que tu as vus et qui recommandent celui-ci (TMDB, IMDb, Letterboxd)" : "Les films que celui-ci recommande et que tu as vus"} :

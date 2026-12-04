@@ -2101,3 +2101,6 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .evo-n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .evo-v { font-variant-numeric: tabular-nums; color: var(--texte-2); }
 .evo-l.plus .evo-v b { color: #fff; }
+.coefs { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px 16px; margin-bottom: 14px; font-size: 13px; }
+.coefs div { display: flex; justify-content: space-between; gap: 8px; border-bottom: 1px solid rgba(255,255,255,.08); padding: 4px 0; color: var(--texte-2); }
+.coefs b { color: #fff; font-variant-numeric: tabular-nums; }
