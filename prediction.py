@@ -379,14 +379,28 @@ class Modele:
             brut = [b + _appliquer_arbres(self.arbres, self.pas, xb) for b, xb in zip(brut, Xb)]
             self.ia_info = {k: ia.get(k) for k in ("v", "t", "n", "tours")}
             self.ia_info["recue"] = True
-        # ---- étape 5 : calibrage, séparé selon ce qu'on sait du film (prudence)
+        # ---- étape 5 : calibrage sur la répartition de tes vraies notes (de ½ à 10), avec prudence
+        # Le classement des prédictions brutes est conservé, mais elles sont étalées comme tes vraies notes : si 4 % de
+        # tes notes sont des 10, les 4 % de prédictions les plus hautes donnent 10, ni plus ni moins. Un film dont on sait
+        # peu de choses est d'abord ramené vers le milieu, d'autant plus que ces films-là sont mal prédits.
         ev = [self._evidence(X[k]) for k in range(self.n)]
         self.evid_med = sorted(ev)[self.n // 2]
-        bas = [(brut[k], yy[k], self.poids[k]) for k in range(self.n) if ev[k] <= self.evid_med]
-        haut = [(brut[k], yy[k], self.poids[k]) for k in range(self.n) if ev[k] > self.evid_med]
-        tous = [(brut[k], yy[k], self.poids[k]) for k in range(self.n)]
-        self.cal = {"bas": _isotone(bas) if len(bas) >= 15 else _isotone(tous), "haut": _isotone(haut) if len(haut) >= 15 else _isotone(tous)}
-        fin = [self._borne(_calibrer(self.cal["haut" if ev[k] > self.evid_med else "bas"], brut[k])) for k in range(self.n)]
+        mr = sum(brut) / self.n
+
+        def pente(idx):
+            if len(idx) < 15:
+                return None
+            mx = sum(brut[i] for i in idx) / len(idx)
+            my = sum(yy[i] for i in idx) / len(idx)
+            vx = sum((brut[i] - mx) ** 2 for i in idx)
+            return sum((brut[i] - mx) * (yy[i] - my) for i in idx) / vx if vx > 1e-9 else None
+        pb = pente([k for k in range(self.n) if ev[k] <= self.evid_med])
+        ph = pente([k for k in range(self.n) if ev[k] > self.evid_med])
+        k_bas = min(1.0, max(0.4, pb / ph)) if pb and ph and ph > 0 else 0.8
+        self.prud = (mr, k_bas)
+        adj = [mr + (brut[k] - mr) * (k_bas if ev[k] <= self.evid_med else 1.0) for k in range(self.n)]
+        self.cal = {"R": sorted(adj), "Y": sorted(self.y)}
+        fin = [self._borne(self._etaler(a)) for a in adj]
         self.loo = {c: fin[k] for k, c in enumerate(self.cles)}
         ec = [abs(self.loo[c] - n) for c, n, _ in self.films]
         self.mae = sum(ec) / len(ec)
@@ -626,6 +640,29 @@ class Modele:
         a = x[self.cols.index(("amis", "nb"))] if ("amis", "nb") in self.cols else 0
         return fam + x[k] + x[r] + 2 * a
 
+    def _etaler(self, x):
+        """Prédiction brute → note sur ta propre échelle (même répartition que tes vraies notes)."""
+        R, Y = self.cal["R"], self.cal["Y"]
+        n = len(R)
+        if n < 2:
+            return x
+        if x <= R[0]:
+            q = 0.0
+        elif x >= R[-1]:
+            q = 1.0
+        else:
+            lo, hi = 0, n - 1
+            while hi - lo > 1:
+                mid = (lo + hi) // 2
+                if R[mid] <= x:
+                    lo = mid
+                else:
+                    hi = mid
+            q = (lo + (x - R[lo]) / (R[hi] - R[lo]) if R[hi] > R[lo] else lo) / (n - 1)
+        pos = q * (len(Y) - 1)
+        i = int(pos)
+        return Y[i] if i >= len(Y) - 1 else Y[i] + (Y[i + 1] - Y[i]) * (pos - i)
+
     @staticmethod
     def _borne(v):
         return min(10.0, max(0.5, v))
@@ -644,7 +681,8 @@ class Modele:
         brut = self.mu + sum(contrib)
         ia = _appliquer_arbres(self.arbres, self.pas, _ranger(z, self.seuils)) if self.arbres else 0.0
         ev = self._evidence(x)
-        p = self._borne(_calibrer(self.cal["haut" if ev > self.evid_med else "bas"], brut + ia)) if self.cal else self._borne(brut + ia)
+        adj = (self.prud[0] + (brut + ia - self.prud[0]) * (self.prud[1] if ev <= self.evid_med else 1.0)) if self.cal else brut + ia
+        p = self._borne(self._etaler(adj)) if self.cal else self._borne(adj)
         if not detail:
             return round(p, 1)
         pq, groupes = [], {}
