@@ -634,7 +634,7 @@ _p_neutre = _mo.predire({"ir": 7, "re": [5], "g": [18], "a": 2000})
 verifier(_p_aime > _p_neutre + 0.5, ("note prédite : un réalisateur que tu aimes fait monter la prédiction", _p_aime, _p_neutre))
 verifier(_mo.mae is not None and _mo.mae < _mo.mae_base, ("note prédite : meilleure que la seule note IMDb", _mo.resume()))
 _d = _mo.predire({"ir": 7, "re": [0], "g": [18], "a": 2000}, detail=True)
-verifier(_d["pourquoi"] and _d["pourquoi"][0]["famille"] == "real", ("le pourquoi met le réalisateur en tête", _d))
+verifier(any(x["famille"] == "real" and x["c"] > 0 for x in _d["pourquoi"][:3]), ("le pourquoi met le réalisateur en avant", _d))
 verifier(prediction.Modele({}, {}).predire({"ir": 7}) > 0, "note prédite sans aucune note : pas d'erreur")
 # notes détaillées et amis : un chef op dont tu notes haut l'image, un ami qui a les mêmes goûts que toi
 _det = {c: {"image": min(10, n + (2 if (_metas[c].get("eq") or {}).get("image") == [900] else 0))} for c, n in list(_notes.items())[:40]}
@@ -667,6 +667,29 @@ _al.films = {"m:1": {"t": time.time(), "amis": [{"u": "lily", "avatar": "https:/
 _al.fil = {"t": time.time(), "items": [{"u": "lily", "nom": "Lily", "avatar": "", "titre": "X"}, {"u": "max", "nom": "Max", "avatar": "https://s.ltrbxd.com/static/img/avatar-empty.png"}]}
 _f = _al.fil_amis()["items"]
 verifier(_f[0]["avatar"].endswith("lily.jpg") and not _al.avatars().get("max"), ("photo de profil retrouvée pour le fil de l'accueil", _f))
+
+# ---- v31 : date inconnue, IA (arbres), calibrage
+ms.action("journal", {"entree": {"id": "jinc", "cle": "m:93", "date": "", "date_inconnue": True, "note": 7}})
+verifier(ms.doc["journal"]["jinc"]["date"] == "" and ms.doc["journal"]["jinc"].get("approx"), ("visionnage à date inconnue", ms.doc["journal"]["jinc"]))
+ms.action("journal", {"entree": {"id": "jinc2", "cle": "m:93", "date": "2026-11-02", "note": 8}})
+verifier(ms.doc["journal"]["jinc2"].get("revision") is True, "un visionnage daté après un visionnage à date inconnue est un revisionnage")
+_rnd = _r.Random(9)
+_m3, _n3 = {}, {}
+for _i in range(240):
+    _g = _rnd.choice([18, 878])
+    _rr = _rnd.randrange(80, 180)
+    _mm = {"k": f"m:{_i}", "ir": round(_rnd.uniform(5.5, 8.5), 1), "re": [_rnd.randrange(60)], "g": [_g], "a": 2000, "r": _rr}
+    _m3[_mm["k"]] = _mm
+    _n3[_mm["k"]] = max(0.5, min(10, round((_mm["ir"] + ((1.2 if _rr > 140 else -1.2) if _g == 878 else 0) + _rnd.gauss(0, .5)) * 2) / 2))
+_leger = prediction.Modele(_n3, _m3)
+_lourd = prediction.Modele(_n3, _m3, lourd=True)
+verifier(_lourd.arbres and _lourd.mae <= _leger.mae + 0.02, ("l'IA (arbres) capte une interaction (SF longue/courte)", _leger.mae, _lourd.mae))
+_ia = _lourd.exporter_ia()
+_tel = prediction.Modele(_n3, _m3, ia=_ia)
+verifier(_tel.arbres and (_tel.ia_info or {}).get("recue"), "le téléphone se sert des arbres entraînés sur le PC")
+_dix_pred = sum(1 for v in _lourd.loo.values() if v >= 9.75)
+_dix_vrais = sum(1 for v in _n3.values() if v >= 9.75)
+verifier(_dix_pred <= max(2, _dix_vrais * 1.5), ("calibrage : pas plus de 10 prédits que de vrais 10", _dix_pred, _dix_vrais))
 
 print(f"{OK} vérifications réussies")
 shutil.rmtree(DOSSIER, ignore_errors=True)

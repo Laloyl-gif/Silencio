@@ -176,7 +176,8 @@ function filAmis(z, essais = 0) {
       const aff = m ? S.affiche(m, { taille: "w92" }) : `<div class="affiche">${x.affiche ? `<img loading="lazy" src="${esc(x.affiche)}" alt="" onload="this.classList.add('ok')">` : ""}</div>`;
       const note = x.note10 != null ? `<b class="act-note10">${S.fmtNote(x.note10)}</b>` : `<span class="lb-note">${S.etoilesLb(x.note) || "<em>vu</em>"}</span>`;
       return `<div class="act-ami ${i >= 6 ? "cache" : ""}"><a class="act-aff" href="${lien}" ${x.cle || !x.lien ? "" : `target="_blank" rel="noopener"`}>${aff}</a>
-        <div class="act-corps"><div class="act-tete">${x.avatar ? `<img class="act-pp" src="${esc(x.avatar)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'act-pp vide',textContent:${esc(JSON.stringify(S.initiales(x.nom)))}}))">` : `<span class="act-pp vide" style="background:${S.couleurProfil(x.u || x.nom)}">${esc(S.initiales(x.nom))}</span>`}<b>${esc(x.nom)}</b>${note}${x.coeur ? `<span class="lb-coeur">♥</span>` : ""}${x.revu ? `<span class="lb-revu" title="Revu">↻</span>` : ""}${sources.length > 1 ? `<span class="act-src">${SRC[x.source]}</span>` : ""}<time>${esc(S.fmtDateP(x.quand) || "")}</time></div>
+        <div class="act-corps"><div class="act-tete">${(() => { const ph = x.avatar || S.photoDe(x.source === "silencio" ? x.u : null, x.source === "silencio" ? null : x.u);
+          return ph ? `<img class="act-pp" src="${esc(ph)}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.style.visibility='hidden'">` : `<span class="act-pp vide" style="background:${S.couleurProfil(x.u || x.nom)}">${esc(S.initiales(x.nom))}</span>`; })()}<b>${esc(x.nom)}</b>${note}${x.coeur ? `<span class="lb-coeur">♥</span>` : ""}${x.revu ? `<span class="lb-revu" title="Revu">↻</span>` : ""}${sources.length > 1 ? `<span class="act-src">${SRC[x.source]}</span>` : ""}<time>${esc(S.fmtDateP(x.quand) || "")}</time></div>
         <a class="act-titre" href="${lien}">${esc(x.titre)}${x.annee ? ` <span>${esc(x.annee)}</span>` : ""}</a>
         ${x.critique ? `<p class="act-critique" data-deplier>${esc(x.critique)}</p>` : ""}</div></div>`; };
     z.innerHTML = `<div class="section-titre"><h2>Dernières notes de tes amis</h2><span class="mini discret">${esc(sources.join(", "))}</span></div>
@@ -490,6 +491,7 @@ function rendreTitre(vue, cle, data) {
     ${!tv ? `<section class="ff-section" data-repartition hidden></section>` : ""}
     ${!tv ? `<section class="ff-section" data-amis-lb hidden></section>` : ""}
     <section class="ff-section" data-anecdotes hidden></section>
+    <section class="ff-section" data-recos-film hidden></section>
     <details class="ff-section ff-tech" data-tech><summary><h2>Fiche technique</h2></summary><dl class="tableau-infos">
       ${date ? `<dt>${tv ? "Première diffusion" : "Sortie"}</dt><dd>${S.fmtDate(date)}</dd>` : ""}${sortieFR && sortieFR !== date ? `<dt>En France</dt><dd>${S.fmtDate(sortieFR)}</dd>` : ""}
       ${tv && d.status ? `<dt>Statut</dt><dd>${esc({ "Returning Series": "En cours", Ended: "Terminée", Canceled: "Annulée", "In Production": "En production" }[d.status] || d.status)}</dd>` : ""}
@@ -586,7 +588,7 @@ function monJournal(z, cle, t, journal) {
   const LIB = new Proxy({}, { get: (_, k) => S.libCritere(String(k)) });
   const moyDet = S.moyenneDetail(t.detail);
   const ou = j => j.ou?.type === "cinema" ? `au ${esc(j.ou.cinema || "cinéma")}${j.ou.salle ? `, salle ${esc(j.ou.salle)}` : ""}` : j.ou?.nom ? `sur ${esc(j.ou.nom)}` : "";
-  z.innerHTML = `${journal.length ? journal.map(j => `<button class="toi-vis" data-j="${j.id}"><span class="toi-date">${esc(S.fmtDateP(j.date))}</span><span class="toi-det">${[j.revision ? "revu" : "", ou(j), j.version, (j.avec || []).length ? "avec " + esc(j.avec.map(a => S.amis[a]?.profil?.nom || a).join(", ")) : ""].filter(Boolean).join(", ")}${!j.ou || j.approx ? `<em class="toi-completer">${j.approx ? "date approximative, " : ""}ajouter le lieu, la version…</em>` : ""}</span>${j.note != null ? `<span class="toi-note">${S.fmtNote(j.note)}</span>` : ""}<span class="toi-modifier">Modifier</span>${j.critique ? `<span class="toi-critique">${esc(j.critique)}</span>` : ""}</button>`).join("")
+  z.innerHTML = `${journal.length ? journal.map(j => `<button class="toi-vis" data-j="${j.id}"><span class="toi-date">${esc(S.fmtDateP(j.date))}</span><span class="toi-det">${[(n => n === 1 ? "1er visionnage" : n ? `${n}e visionnage` : "")(S.numVis().j[j.id]), ou(j), j.version, (j.avec || []).length ? "avec " + esc(j.avec.map(a => S.amis[a]?.profil?.nom || a).join(", ")) : ""].filter(Boolean).join(", ")}${!j.ou || (j.approx && j.date) ? `<em class="toi-completer">${j.approx && j.date ? "date approximative, " : ""}ajouter le lieu, la version…</em>` : ""}</span>${j.note != null ? `<span class="toi-note">${S.fmtNote(j.note)}</span>` : ""}<span class="toi-modifier">Modifier</span>${j.critique ? `<span class="toi-critique">${esc(j.critique)}</span>` : ""}</button>`).join("")
       : t.vu ? `<button class="toi-vis" data-sans-date><span class="toi-date">Vu</span><span class="toi-det">sans date dans ton journal<em class="toi-completer">ajouter la date, le cinéma, la version…</em></span><span class="toi-modifier">Compléter</span></button>` : `<p class="toi-vide">Pas encore dans ton journal.</p>`}
     ${det.length ? `<dl class="prog-equipe" style="margin-top:10px">${det.map(([k, v]) => `<dt>${esc(LIB[k] || k)}</dt><dd>${v} sur 10</dd>`).join("")}</dl>` : ""}
     ${et.length ? `<p class="toi-etiquettes">${et.map(e => `<span><a href="#/etiquette/${encodeURIComponent(e)}">${esc(e)}</a> <button data-et-suppr="${esc(e)}" aria-label="Retirer">×</button></span>`).join(", ")}</p>` : ""}
@@ -676,7 +678,8 @@ P.personne = async (vue, args) => {
     if (r.media_type === "tv" && /talk|news|reality/i.test((r.genre_ids || []).join(",")) ) return;
     const c = S.retenir(r); if (!c) return;
     const l = parDept[dept] = parDept[dept] || new Map();
-    const e = l.get(c) || { cle: c, roles: new Set(), date: r.release_date || r.first_air_date || "", pop: r.popularity || 0, votes: r.vote_count || 0, tmdb: r.vote_count >= 20 ? r.vote_average : null };
+    const e = l.get(c) || { cle: c, roles: new Set(), date: r.release_date || r.first_air_date || "", pop: r.popularity || 0, votes: r.vote_count || 0, tmdb: r.vote_count >= 20 ? r.vote_average : null,
+      doc: (r.genre_ids || []).includes(99), tvfilm: (r.genre_ids || []).includes(10770) };
     if (role) e.roles.add(role); l.set(c, e);
   };
   cr.cast.forEach(r => { if (![10767, 10763, 10764].some(g => (r.genre_ids || []).includes(g))) ajout("Acting", r, r.character); });
@@ -689,7 +692,7 @@ P.personne = async (vue, args) => {
   const filmo = [...(parDept[st.dept]?.values() || [])].sort((a, b) => (b.date || "9999").localeCompare(a.date || "9999"));
   const sortis = filmo.filter(f => f.date && f.date <= auj);
   const fmtDe = c => formats?.[c]?.fmt || S.info(c)?.fmt || (c[0] === "t" ? "serie" : null);
-  const compte = f => { const l = sortis.filter(x => (f === "long" ? ["long", null, undefined].includes(fmtDe(x.cle)) && x.cle[0] === "m" : fmtDe(x.cle) === f)); return { n: l.length, v: l.filter(x => vus.has(x.cle)).length }; };
+  const compte = f => { const l = sortis.filter(x => (f === "long" ? x.cle[0] === "m" && (fmtDe(x.cle) ? fmtDe(x.cle) === "long" : !x.doc && !x.tvfilm) : f === "docu" ? (fmtDe(x.cle) === "docu" || (!fmtDe(x.cle) && x.doc)) : fmtDe(x.cle) === f)); return { n: l.length, v: l.filter(x => vus.has(x.cle)).length }; };
   const cLong = compte("long"), cCourt = compte("court"), cDocu = compte("docu"), cSerie = { n: sortis.filter(x => x.cle[0] === "t").length, v: sortis.filter(x => x.cle[0] === "t" && vus.has(x.cle)).length };
   const mesNotes = sortis.filter(x => S.monTitre(x.cle).note != null);
   const fav = S.vivants(S.moi.favoris)[pid];
@@ -698,7 +701,9 @@ P.personne = async (vue, args) => {
   const ordre = [...classement, ...tousVus.filter(c => !classement.includes(c)).sort((a, b) => (S.monTitre(b).note ?? -1) - (S.monTitre(a).note ?? -1))];
   const age = (n, m) => { if (!n) return ""; const f = m ? new Date(m) : new Date(); const a = f.getFullYear() - +n.slice(0, 4) - ((f.getMonth() + 1) * 100 + f.getDate() < +n.slice(5, 7) * 100 + +n.slice(8, 10) ? 1 : 0); return `${a} ans`; };
   const ongletP = S.filtresMemo["pers_o_" + pid] = S.filtresMemo["pers_o_" + pid] || "filmo";
-  const vusN = cLong.v + cDocu.v + cSerie.v, totN = cLong.n + cDocu.n + cSerie.n;
+  // la complétion compte les longs métrages ; « Tout » compte aussi documentaires, courts et séries
+  const tout100 = S.filtresMemo["pers_tout"] === true;
+  const vusN = tout100 ? cLong.v + cDocu.v + cCourt.v + cSerie.v : cLong.v, totN = tout100 ? cLong.n + cDocu.n + cCourt.n + cSerie.n : cLong.n;
   const notesP = mesNotes.map(x => S.monTitre(x.cle).note);
   const moyP = notesP.length ? Math.round(moyenne(notesP) * 10) / 10 : null;
   const ligneCompte = (lib, c) => c.n ? `<dt>${lib}</dt><dd><b>${c.v}</b> sur ${c.n}</dd>` : "";
@@ -713,7 +718,7 @@ P.personne = async (vue, args) => {
     </header>
     ${totN ? (() => { const tri = mesNotes.map(x => ({ c: x.cle, n: S.monTitre(x.cle).note })).sort((a, b) => b.n - a.n); const best = tri[0], pire = tri.length > 1 ? tri[tri.length - 1] : null;
       const mini = (x, lib) => x ? `<a class="pc-film" href="#/titre/${x.c}">${S.affiche(S.info(x.c) || {}, { taille: "w92" })}<span><em>${lib}</em><b>${esc(S.nomTitre(S.info(x.c) || {}))}</b><i>${S.fmtNote(x.n)}</i></span></a>` : "";
-      return `<section class="pers-chiffres"><div class="pc-vus"><span>Vus</span><b>${vusN}<small> / ${totN}</small></b><i class="pc-barre"><u style="width:${Math.round(vusN / totN * 100)}%"></u></i></div>
+      return `<section class="pers-chiffres"><div class="pc-vus"><span>Vus <button class="lien pc-mode" data-pc-tout title="Compter aussi documentaires, courts et séries">${tout100 ? "tout" : "longs métrages"}</button></span><b>${vusN}<small> / ${totN}</small></b><i class="pc-barre"><u style="width:${Math.round(vusN / totN * 100)}%"></u></i></div>
         <div class="pc-moy"><span>Ta moyenne</span><b>${moyP != null ? S.fmtNote(moyP) : "–"}</b><small>${S.pluriel(mesNotes.length, "film noté", "films notés")}</small></div>
         ${mini(best, "Ton meilleur")}${mini(pire, "Ton moins aimé")}</section>`; })() : ""}
     ${(() => { const connus = [...(parDept[d.known_for_department]?.values() || parDept[depts[0]]?.values() || [])].filter(f => f.date).sort((a, b) => b.votes - a.votes).slice(0, 4);
@@ -721,8 +726,8 @@ P.personne = async (vue, args) => {
     ${d.biography ? `<p class="prog-synopsis" data-bio>${esc(d.biography)}</p>` : ""}
     <div class="onglets onglets-film" style="margin-top:26px">${[["filmo", "Filmographie"], ["classement", "Classement"], ["courbe", "Ta frise"], ["prix", "Prix"], ["collab", "Collaborateurs"]].map(([k, l]) => `<button data-op="${k}" class="${ongletP === k ? "actif" : ""}">${l}</button>`).join("")}</div>
     <div data-panneau="filmo"><div class="onglets">${depts.map(dp => `<button data-dept="${esc(dp)}" class="${dp === st.dept ? "actif" : ""}">${esc(DEPT[dp] || dp)}</button>`).join("")}</div>
-      <div class="filtres"><div class="segments" data-vu><button data-v="tous">Tous</button><button data-v="vus">Vus</button><button data-v="pasvus">Pas vus</button></div>
-        <select class="champ" data-tri-filmo style="width:auto;height:36px;font-size:13px">${[["date", "Plus récents"], ["ancien", "Plus anciens"], ["note", "Ta note"], ["imdb", "Note IMDb"], ["tmdb", "Note TMDB"], ["pop", "Popularité"], ["votes", "Nombre de votes"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></div>
+      <div class="filtres"><div class="segments" data-fmt-f><button data-v="long">Longs métrages</button><button data-v="tout">Tout</button></div><div class="segments" data-vu><button data-v="tous">Tous</button><button data-v="vus">Vus</button><button data-v="pasvus">Pas vus</button></div>
+        <select class="champ" data-tri-filmo style="width:auto;height:36px;font-size:13px">${[["date", "Plus récents"], ["ancien", "Plus anciens"], ["note", "Ta note"], ["pred", "Ta note prédite (pas vus)"], ["imdb", "Note IMDb"], ["tmdb", "Note TMDB"], ["pop", "Popularité"], ["votes", "Nombre de votes"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></div>
       <div class="grille" data-filmo></div></div>
     <div data-panneau="classement">${ordre.length ? `<div class="lignes classement" data-classement>${ordre.map((c, i) => `<div class="ligne" data-cle="${c}"><span class="rang">${i + 1}</span>${S.affiche(S.info(c) || {}, { taille: "w92" })}<a class="corps" href="#/titre/${c}"><b>${esc(S.nomTitre(S.info(c)))}</b><span>${S.info(c)?.a || ""}</span></a><span class="note-txt">${S.fmtNote(S.monTitre(c).note)}</span><span class="poignee" aria-label="Déplacer"></span></div>`).join("")}</div>` : S.vide("Aucun titre vu")}</div>
     <div data-panneau="courbe">${mesNotes.length > 1 ? `<div data-courbe></div>` : ""}${ordre.length ? `<div class="frise">${ordre.slice().sort((a, b) => (S.info(a)?.a || 0) - (S.info(b)?.a || 0)).map(c => `<a class="frise-film" href="#/titre/${c}"><span class="frise-an">${S.info(c)?.a || ""}</span>${S.affiche(S.info(c) || {}, { taille: "w92" })}<span class="note-txt">${S.fmtNote(S.monTitre(c).note)}</span></a>`).join("")}</div>${mesNotes.length > 1 ? `<a class="lien-souligne" data-labo href="#/labo">Comparer dans le labo</a>` : ""}` : S.vide("Aucun de ses films vu")}</div>
@@ -741,18 +746,29 @@ P.personne = async (vue, args) => {
     requestAnimationFrame(() => G.points(cz.lastElementChild, { series, x: { format: d3.format("d") }, y: { domaine: [0, 10] }, hauteur: 260 }));
   };
   const remplirFilmo = () => {
-    const l = filmo.filter(f => st.vu === "tous" || (st.vu === "vus" ? vus.has(f.cle) : !vus.has(f.cle)));
+    const estLong = f => { const fm = fmtDe(f.cle); return f.cle[0] === "m" && (fm ? fm === "long" : !f.doc && !f.tvfilm); };
+    const l = filmo.filter(f => (st.fmt === "tout" || estLong(f)) && (st.vu === "tous" || (st.vu === "vus" ? vus.has(f.cle) : !vus.has(f.cle))));
     // tri : date, ta note, IMDb, TMDB, popularité, votes (les titres sans valeur vont à la fin)
     const val = f => ({ note: S.monTitre(f.cle).note, imdb: S.info(f.cle)?.ir, tmdb: f.tmdb, pop: f.pop, votes: f.votes })[st.tri];
     if (st.tri === "ancien") l.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
     else if (st.tri === "note") l.sort((a, b) => S.comparerNotes(a.cle, b.cle));
+    else if (st.tri === "pred") l.sort((a, b) => (vus.has(a.cle) - vus.has(b.cle)) || ((S.complements[b.cle]?.pred ?? -1) - (S.complements[a.cle]?.pred ?? -1)));
     else if (st.tri !== "date") l.sort((a, b) => (val(b) ?? -1) - (val(a) ?? -1));
     // l'année et la durée sont en haut de l'affiche ; en bas, seulement ce qui sert au tri choisi
     const info = f => { const v = val(f);
       return !f.date ? "à venir" : st.tri === "tmdb" && v ? `TMDB ${S.fmtNote(Math.round(v * 10) / 10)}` : st.tri === "votes" && v ? `${S.fmtNombre(v)} votes` : st.tri === "pop" && v ? `popularité ${Math.round(v)}` : ""; };
     $("[data-filmo]", vue).innerHTML = l.map(f => S.vignette(f.cle, { vu: vus.has(f.cle), info: info(f) })).join("") || S.vide("Rien ici");
     $$("[data-vu] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === st.vu));
+    $$("[data-fmt-f] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === (st.fmt || "long")));
+    // tri par note prédite : on attend les prédictions des titres pas vus, puis on retrie
+    if (st.tri === "pred" && l.some(f => !vus.has(f.cle) && S.complements[f.cle]?.pred == null) && !remplirFilmo.attente) {
+      remplirFilmo.attente = true;
+      const manque = l.filter(f => !vus.has(f.cle) && S.complements[f.cle]?.pred == null).map(f => f.cle).slice(0, 250);
+      S.api("/api/complements?c=" + manque.join(",")).then(r => { Object.assign(S.complements, r.r || {}); setTimeout(() => { remplirFilmo.attente = false; if (vue.isConnected) remplirFilmo(); }, r.pred_attente ? 4000 : 0); }).catch(() => { remplirFilmo.attente = false; });
+    }
   };
+  $$("[data-fmt-f] button", vue).forEach(b => b.onclick = () => { st.fmt = b.dataset.v; remplirFilmo(); });
+  { const bt = $("[data-pc-tout]", vue); if (bt) bt.onclick = () => { S.filtresMemo["pers_tout"] = !tout100; S.rafraichir(true); }; }
   $$("[data-vu] button", vue).forEach(b => b.onclick = () => { st.vu = b.dataset.v; remplirFilmo(); });
   const triF = $("[data-tri-filmo]", vue); triF.value = st.tri || "date"; triF.onchange = () => { st.tri = triF.value; remplirFilmo(); };
   $$("[data-dept]", vue).forEach(b => b.onclick = () => { st.dept = b.dataset.dept; S.rafraichir(true); });

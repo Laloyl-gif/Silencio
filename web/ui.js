@@ -123,7 +123,7 @@ const RECHERCHE_PLATEFORMES = {
 S.lienPlateforme = (id, titre, secours) => (RECHERCHE_PLATEFORMES[id] ? RECHERCHE_PLATEFORMES[id](encodeURIComponent(titre)) : secours);
 
 // ------------------------------------------------------------------ dates partielles (« 2019 », « 2019-03 », « 2019-03-12 »)
-S.fmtDateP = (d, court) => !d ? "" : d.length === 4 ? d : d.length === 7 ? S.fmtDate(d, court) : S.fmtDate(d, court);
+S.fmtDateP = (d, court) => !d ? "Date inconnue" : d.length === 4 ? d : d.length === 7 ? S.fmtDate(d, court) : S.fmtDate(d, court);
 
 // ------------------------------------------------------------------ ajout d'un visionnage
 S.ouvrirAjout = (cle, ex, o) => {
@@ -170,8 +170,8 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   const recents = [...new Map(Object.values(S.vivants(S.moi.journal)).filter(j => j.ou?.type === "cinema" && j.ou.cinema).sort((a, b) => (b.date || "").localeCompare(a.date || "")).map(j => [j.ou.cinema, j.ou])).values()]
     .filter(c => !habituels.some(h => h.nom === c.cinema) && assez(c.cinema)).slice(0, 3);
   const mesCinemas = [...habituels.filter(h => assez(h.nom) || (e.ou?.type === "cinema" && e.ou.cinema === h.nom)).map(h => ({ cinema: h.nom, habituel: h })), ...recents];
-  const precisionInit = e.date.length === 4 ? "annee" : e.date.length === 7 ? "mois" : "jour";
-  const moment = o.suite || o.sansDate ? "autre" : e.date === S.aujourdhui() ? "auj" : e.date === S.hier() ? "hier" : "autre";
+  const precisionInit = !e.date ? "inconnue" : e.date.length === 4 ? "annee" : e.date.length === 7 ? "mois" : "jour";
+  const moment = o.suite || o.sansDate || !e.date ? "autre" : e.date === S.aujourdhui() ? "auj" : e.date === S.hier() ? "hier" : "autre";
   let cinema = e.ou?.type === "cinema" ? { nom: e.ou.cinema || "", salle: e.ou.salle || "" } : null;
   // compagnons récurrents (Réglages) qui ne sont pas déjà des amis Silencio
   const prenomsAmis = Object.values(S.amis).map(a => (a.profil?.nom || "").split(" ")[0].toLowerCase());
@@ -184,7 +184,7 @@ function formulaire(modale, corps, cle, ex, o = {}) {
     </section>
     <div class="aj-lignes">
       <div class="aj-ligne"><span>Date</span><div class="aj-choix" data-moment><button data-v="auj">Aujourd'hui</button><button data-v="hier">Hier</button><button data-v="autre">Autre</button></div></div>
-      <div class="aj-ligne aj-sous-ligne cache" data-autre><span></span><div><div class="aj-choix" data-precision><button data-v="jour">Jour</button><button data-v="mois">Mois</button><button data-v="annee">Année</button></div><div data-saisie-date></div></div></div>
+      <div class="aj-ligne aj-sous-ligne cache" data-autre><span></span><div><div class="aj-choix" data-precision><button data-v="jour">Jour</button><button data-v="mois">Mois</button><button data-v="annee">Année</button><button data-v="inconnue">Je ne sais plus</button></div><div data-saisie-date></div></div></div>
       <div class="aj-ligne"><span>Version</span><div class="aj-choix" data-version><button data-v="VO">VO</button><button data-v="VF">VF</button><button data-imax-puce class="${e.imax ? "actif" : ""}">IMAX</button></div></div>
       <div class="aj-ligne"><span>Au cinéma</span><label class="interrupteur"><input type="checkbox" data-cine ${cinema ? "checked" : ""}><span></span></label></div>
       <div class="bloc-cine ${cinema ? "" : "cache"}" data-bloc-cine>
@@ -226,8 +226,13 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   let mo = moment, precision = precisionInit, date = e.date;
   const saisie = () => {
     const z = $("[data-saisie-date]", corps);
-    const an = (date || S.aujourdhui()).slice(0, 4), mois = (date.length >= 7 ? date : S.aujourdhui()).slice(0, 7);
-    z.innerHTML = precision === "jour" ? `<input class="champ" type="date" value="${date.length === 10 ? date : S.aujourdhui()}" max="${S.aujourdhui()}">`
+    const an = (date || S.aujourdhui()).slice(0, 4), mois = ((date || "").length >= 7 ? date : S.aujourdhui()).slice(0, 7);
+    if (precision === "inconnue") {
+      z.innerHTML = `<span class="mini discret">Il compte dans ton journal, sans entrer dans les stats par mois ni par année. Il passe avant tes autres visionnages (c'est le premier).</span>`; date = "";
+      if (!ex && typeof rev !== "undefined") { rev = false; const b = $("[data-rev]", corps); if (b) b.classList.remove("actif"); }
+      return;
+    }
+    z.innerHTML = precision === "jour" ? `<input class="champ" type="date" value="${(date || "").length === 10 ? date : S.aujourdhui()}" max="${S.aujourdhui()}">`
       : precision === "mois" ? `<input class="champ" type="month" value="${mois}" max="${S.aujourdhui().slice(0, 7)}">`
       : `<input class="champ" type="number" min="1900" max="${S.aujourdhui().slice(0, 4)}" value="${an}" inputmode="numeric">`;
     const i = $("input", z); const lire = () => { date = i.value || date; }; i.oninput = lire; lire();
@@ -326,6 +331,8 @@ function formulaire(modale, corps, cle, ex, o = {}) {
     }
     const entree = { id: ex?.id, cle, date: (mo === "autre" ? date : mo === "hier" ? S.hier() : S.aujourdhui()), note: e.note, coeur: e.coeur, coeur_choisi: coeurChoisi, revision: rev, critique: $("[data-critique]", corps).value.trim(), critique_privee: $("[data-critique-privee]", corps).checked, prive: $("[data-prive]", corps).checked, ou, prix, avec, version, imax: ou?.type === "cinema" && imax };
     if (o.suite) entree.approx = false;
+    if (mo === "autre" && precision === "inconnue") { entree.date = ""; entree.approx = true; entree.date_inconnue = true; }
+    else if (ex && !ex.date) entree.approx = false;
     $("[data-ok]", pied).disabled = true;
     try {
       await S.agir("journal", { entree }, { toast: ex ? "Modifié" : "Ajouté au journal", sansRendu: true });

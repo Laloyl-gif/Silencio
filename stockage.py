@@ -28,7 +28,7 @@ PRIVEES = ("miroirs", "abonnements", "duels")          # sections jamais montré
 CHAMPS_TITRE = {"note", "coeur", "vu", "etiquettes", "citations", "detail", "collection", "prive", "affiche", "fond"}
 CHAMPS_JOURNAL = {"cle", "date", "note", "revision", "critique", "critique_privee", "ou", "prix", "avec", "version",
                   "prive", "coeur", "approx", "imax"}
-CHAMPS_PROFIL = {"nom", "bio", "banniere", "reglages", "accueil", "couleur"}
+CHAMPS_PROFIL = {"nom", "bio", "banniere", "reglages", "accueil", "couleur", "photo", "lb", "photos_lb"}
 
 
 def maintenant():
@@ -450,9 +450,13 @@ class Stock:
         ancien = self.doc["journal"].get(jid)
         nouveau = jid not in self.doc["journal"] or (ancien or {}).get("x")
         e["note"] = _note(e.get("note"))
-        e["date"] = (e.get("date") or time.strftime("%Y-%m-%d"))[:10]
+        if (d.get("entree") or {}).get("date_inconnue"):
+            e["date"], e["approx"] = "", True              # vu, mais on ne sait plus quand
+        else:
+            e["date"] = (e.get("date") or time.strftime("%Y-%m-%d"))[:10]
         if "revision" not in e:
-            e["revision"] = self._deja_vu(cle, jid, e["date"])
+            # une date inconnue passe avant toutes les autres : c'est le premier visionnage connu
+            e["revision"] = False if e["date"] == "" else self._deja_vu(cle, jid, e["date"])
         if ancien and not ancien.get("x"):
             e = dict({k: v for k, v in ancien.items() if k not in ("maj",)}, **e)
         self._poser(trace, "journal", jid, e)

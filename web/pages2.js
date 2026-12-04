@@ -217,9 +217,9 @@ function rendreJournal(z, doc, pid) {
     let mois = "", html = "";
     for (const e of res.slice(0, 600)) {
       const mo = e.date?.slice(0, 7) || "";
-      if (mo !== mois) { mois = mo; html += `<div class="mois-titre">${esc(S.fmtDate(mo) || "Sans date")}</div>`; }
+      if (mo !== mois) { mois = mo; html += `<div class="mois-titre">${esc(S.fmtDate(mo) || "Date inconnue")}</div>`; }
       const m = S.info(e.cle) || {};
-      html += `<div class="glisse"><div class="fond-g">Revu</div><div class="fond-d">À voir</div><a class="ligne" href="#/titre/${e.cle}" data-cle="${e.cle}" data-j="${e.id}"><div class="jour"><b>${+(e.date || "").slice(8, 10) || ""}</b><span>${e.date ? S.JOURS[new Date(e.date + "T12:00").getDay()].slice(0, 3) : ""}</span></div>${S.affiche(m, { taille: "w154" })}<div class="corps"><b>${esc(S.nomTitre(m))}</b><span>${esc([m.a, e.revision ? "revu" : "", e.ou?.type === "cinema" ? (e.ou.cinema ? "au " + e.ou.cinema : "au cinéma") : e.ou?.nom ? "sur " + e.ou.nom : "", e.critique ? "critique" : "", e.prive ? "caché" : ""].filter(Boolean).join(", "))}</span></div><div class="droite">${e.note != null ? `<span class="note-txt ${(doc.titres?.[e.cle] || {}).coeur ? "cc" : ""}">${S.fmtNote(e.note)}</span>` : ""}${estMoi(pid) ? `<button class="modif-j" data-editer="${e.id}">modifier</button>` : ""}</div></a></div>`;
+      html += `<div class="glisse"><div class="fond-g">Revu</div><div class="fond-d">À voir</div><a class="ligne" href="#/titre/${e.cle}" data-cle="${e.cle}" data-j="${e.id}"><div class="jour"><b>${+(e.date || "").slice(8, 10) || ""}</b><span>${e.date ? S.JOURS[new Date(e.date + "T12:00").getDay()].slice(0, 3) : ""}</span></div>${S.affiche(m, { taille: "w154" })}<div class="corps"><b>${esc(S.nomTitre(m))}${S.badgeRevu(S.numVis(doc).j[e.id] || 0)}</b><span>${esc([m.a, !e.date ? "date inconnue" : "", e.ou?.type === "cinema" ? (e.ou.cinema ? "au " + e.ou.cinema : "au cinéma") : e.ou?.nom ? "sur " + e.ou.nom : "", e.critique ? "critique" : "", e.prive ? "caché" : ""].filter(Boolean).join(", "))}</span></div><div class="droite">${e.note != null ? `<span class="note-txt ${(doc.titres?.[e.cle] || {}).coeur ? "cc" : ""}">${S.fmtNote(e.note)}</span>` : ""}${estMoi(pid) ? `<button class="modif-j" data-editer="${e.id}">modifier</button>` : ""}</div></a></div>`;
     }
     $("[data-l]", z).innerHTML = html || S.vide("Rien au journal", "Le bouton + ajoute un visionnage en deux secondes.");
     $$("[data-editer]", z).forEach(b => b.onclick = ev => { ev.preventDefault(); const e = l.find(x => x.id === b.dataset.editer); S.ouvrirAjout(e.cle, e); });
@@ -511,29 +511,48 @@ function decouvrirAccueil(vue) {
     for (const k of Object.keys(l)) S.api("/api/palmares/" + k).then(pp => { const b = $(`[data-pk="${k}"]`, z); if (!b) return; const v = pp.films.filter(f => vus.has(f.cle)).length; $("i", b).style.width = Math.max(1.5, 100 * v / (pp.films.length || 1)) + "%"; $(".val", b).textContent = `${v}/${pp.films.length}`; }).catch(() => {});
   }).catch(() => {});
 }
-// les notes prédites les plus hautes (films ou séries pas vus, de personnes que tu connais bien)
-function chargerPredites(type, essais = 0) {
-  const k = "predites_" + type;
+// les notes prédites les plus hautes (pas vus : personnes que tu connais bien, recommandations de tes films préférés)
+function chargerPredites(type, formats) {
+  formats = formats || S.filtresMemo.predites_fmt || "long";
+  const k = "predites_" + type + "_" + formats;
   if (S.memo[k] && !S.memo[k].attente) return Promise.resolve(S.memo[k]);
-  return S.api("/api/predictions?type=" + type).then(d => {
+  return S.api(`/api/predictions?type=${type}&formats=${formats}`).then(d => {
     (d.r || []).forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a, r: x.r });
     S.memo[k] = d;
     return d;
   }).catch(() => ({ r: [] }));
 }
 function predites(z) {
-  let type = S.filtresMemo.predites_type || "m";
+  let type = S.filtresMemo.predites_type || "m", fmt = S.filtresMemo.predites_fmt || "long";
   const peindre = (d, essais = 0) => {
     if (!z.isConnected) return;
     if (d.peu != null) { z.innerHTML = S.vide("Pas encore assez de notes", `Note encore ${10 - d.peu} titres pour que Silencio prédise tes notes.`); return; }
-    z.innerHTML = `<div class="segments" data-type style="margin-bottom:12px"><button data-v="m" class="${type === "m" ? "actif" : ""}">Films</button><button data-v="t" class="${type === "t" ? "actif" : ""}">Séries</button></div>
-      <p class="mini discret" style="margin:0 0 12px">Des titres pas encore vus, de réalisateurs, acteurs, scénaristes, compositeurs que tu as vus au moins trois fois et que tu aimes, classés par note prédite.${d.fiab != null ? ` Écart moyen de l'algorithme sur tes notes : ${String(d.fiab).replace(".", ",")}.` : ""}${d.attente ? " Les fiches de certains titres se chargent : l'ordre s'affinera." : ""}</p>
-      ${d.r?.length ? `<div class="grille">${d.r.map(x => S.vignette(x.cle, { sansPred: true, info: x.pour.join(", "), badge: `≈ ${S.fmtNote(x.pred)}` })).join("")}</div>` : S.vide("Rien pour l'instant", "Il faut avoir vu plusieurs films des mêmes personnes.")}`;
-    $$("[data-type] button", z).forEach(b => b.onclick = () => { type = S.filtresMemo.predites_type = b.dataset.v; z.innerHTML = S.chargement(); chargerPredites(type).then(peindre); });
-    if (d.attente && essais < 3) setTimeout(() => { S.memo["predites_" + type] = null; chargerPredites(type).then(x => peindre(x, essais + 1)); }, 9000);
+    z.innerHTML = `<div class="filtres" style="margin-bottom:12px"><div class="segments" data-type><button data-v="m" class="${type === "m" ? "actif" : ""}">Films</button><button data-v="t" class="${type === "t" ? "actif" : ""}">Séries</button></div>
+      ${type === "m" ? `<div class="segments" data-fmt><button data-v="long" class="${fmt === "long" ? "actif" : ""}">Longs métrages</button><button data-v="long_docu" class="${fmt === "long_docu" ? "actif" : ""}">+ documentaires</button><button data-v="tout" class="${fmt === "tout" ? "actif" : ""}">Tout</button></div>` : ""}</div>
+      <p class="mini discret" style="margin:0 0 12px">Des titres pas encore vus : de personnes que tu as vues au moins trois fois et que tu aimes, et recommandés par tes films préférés (TMDB, IMDb, Letterboxd). Classés prudemment : un titre dont on sait peu de choses passe derrière un titre bien connu.${d.fiab != null ? ` Écart moyen de l'algorithme sur tes notes : ${String(d.fiab).replace(".", ",")}.` : ""}${d.attente ? " Des fiches se chargent : l'ordre s'affinera." : ""}</p>
+      ${d.r?.length ? `<div class="grille">${d.r.map(x => S.vignette(x.cle, { sansPred: true, info: x.pour.join(", "), badge: `≈ ${S.fmtNote(x.pred)}` })).join("")}</div>` : S.vide("Rien pour l'instant", "Il faut avoir vu plusieurs films des mêmes personnes.")}
+      <div class="section" data-filmos-aimer style="margin-top:28px"></div>`;
+    const recharger = () => { z.innerHTML = S.chargement(); chargerPredites(type, fmt).then(peindre); };
+    $$("[data-type] button", z).forEach(b => b.onclick = () => { type = S.filtresMemo.predites_type = b.dataset.v; recharger(); });
+    $$("[data-fmt] button", z).forEach(b => b.onclick = () => { fmt = S.filtresMemo.predites_fmt = b.dataset.v; recharger(); });
+    if (type === "m") filmosAimer($("[data-filmos-aimer]", z));
+    if (d.attente && essais < 3) setTimeout(() => { S.memo["predites_" + type + "_" + fmt] = null; chargerPredites(type, fmt).then(x => peindre(x, essais + 1)); }, 9000);
   };
   z.innerHTML = S.chargement();
-  chargerPredites(type).then(peindre);
+  chargerPredites(type, fmt).then(peindre);
+}
+// les filmos que tu vas le plus aimer : les réalisateurs dont il te reste les meilleurs films à voir
+function filmosAimer(z, essais = 0) {
+  if (!z) return;
+  const peindre = d => {
+    if (!z.isConnected || !d.r?.length) return;
+    z.innerHTML = `<div class="section-titre"><h2>Les filmos que tu vas le plus aimer</h2></div><p class="mini discret" style="margin:-4px 0 12px">Les réalisateurs dont il te reste les films les plus prometteurs (longs métrages, moyenne des 5 meilleures notes prédites).</p>
+      <div class="fa-liste">${d.r.slice(0, 12).map(x => `<div class="fa-l"><a class="fa-tete" href="#/personne/${x.pid}">${x.photo ? `<img src="${S.img(x.photo, "w185")}" alt="" loading="lazy">` : `<span class="avatar">${esc(S.initiales(x.nom))}</span>`}
+        <span><b>${esc(x.nom)}</b><small>≈ ${S.fmtNote(Math.round(x.moy * 10) / 10)} · ${x.vus} vu${x.vus > 1 ? "s" : ""}, ${x.reste} à voir</small></span></a>
+        <div class="fa-films">${x.films.map(f => `<a href="#/titre/${f.cle}" title="${esc(f.t)} (${f.a}) : ≈ ${S.fmtNote(f.pred)}">${S.affiche({ af: f.af, t: f.t }, { taille: "w154" })}<span>≈ ${S.fmtNote(f.pred)}</span></a>`).join("")}</div></div>`).join("")}</div>`;
+  };
+  if (S.memo.filmosAimer) return peindre(S.memo.filmosAimer);
+  S.api("/api/filmos-a-aimer").then(d => { if (!d.attente) S.memo.filmosAimer = d; peindre(d); if (d.attente && essais < 2) setTimeout(() => filmosAimer(z, essais + 1), 10000); }).catch(() => {});
 }
 function pourToi(z) {
   const peindre = r => {
@@ -656,11 +675,41 @@ P.palmares = (vue, args) => {
   S.api("/api/palmares/" + args[0]).then(p => {
     const vus = new Set(St.donnees().T.map(t => t.cle));
     p.films.forEach(f => { if (!S.info(f.cle)) S.infos[f.cle] = { k: f.cle, ty: "m", t: f.titre, a: f.annee }; });
-    const v = p.films.filter(f => vus.has(f.cle)).length;
-    vue.innerHTML = `<div class="entete"><h1>${esc(p.nom)}</h1></div><div class="carte" style="margin-bottom:16px"><div class="flex"><b style="font-size:22px">${v}/${p.films.length}</b><span class="muet">films vus</span></div><div class="jauge" style="margin-top:10px"><i style="width:${100 * v / (p.films.length || 1)}%"></i></div></div><div class="filtres"><div class="segments" data-vu><button data-v="tous" class="actif">Tous</button><button data-v="pasvus">Pas vus</button></div></div><div class="grille" data-g></div><p class="mini discret">Source : Wikidata. Les affiches s'affichent quand la fiche du film a été ouverte une fois.</p>`;
-    const peindre = mode => { $("[data-g]", vue).innerHTML = [...p.films].reverse().filter(f => mode === "tous" || !vus.has(f.cle)).map(f => S.vignette(f.cle, { vu: vus.has(f.cle), sous: f.annee || "" })).join(""); };
-    $$("[data-vu] button", vue).forEach(b => b.onclick = () => { $$("[data-vu] button", vue).forEach(x => x.classList.toggle("actif", x === b)); peindre(b.dataset.v); });
-    peindre("tous");
+    const v = p.films.filter(f => vus.has(f.cle));
+    const notes = v.map(f => S.noteEff(S.monTitre(f.cle))).filter(n => n != null);
+    const st = S.filtresMemo["palm_" + args[0]] = S.filtresMemo["palm_" + args[0]] || { vu: "tous", tri: "recent" };
+    vue.innerHTML = `<div class="entete"><h1>${esc(p.nom)}</h1></div>
+      <div class="carte" style="margin-bottom:16px"><div class="flex"><b style="font-size:22px">${v.length}/${p.films.length}</b><span class="muet">films vus${notes.length ? ` · ta moyenne ${S.fmtNote(Math.round(moyenne(notes) * 10) / 10)}` : ""}</span></div>
+        <div class="jauge" style="margin-top:10px"><i style="width:${100 * v.length / (p.films.length || 1)}%"></i></div><p class="mini" data-prochain style="margin:10px 0 0"></p></div>
+      <div class="filtres"><div class="segments" data-vu><button data-v="tous">Tous</button><button data-v="pasvus">Pas vus</button><button data-v="vus">Vus</button></div>
+        <select class="champ" data-tri style="width:auto"><option value="recent">Plus récents</option><option value="ancien">Plus anciens</option><option value="pred">Ta note prédite</option><option value="note">Ta note</option><option value="imdb">Note IMDb</option></select></div>
+      <div class="grille" data-g></div>`;
+    const predDe = c => S.complements[c]?.pred;
+    const peindre = () => {
+      let l = p.films.filter(f => st.vu === "tous" || (st.vu === "vus" ? vus.has(f.cle) : !vus.has(f.cle)));
+      const an = f => f.annee || 0;
+      if (st.tri === "recent") l.sort((a, b) => an(b) - an(a));
+      else if (st.tri === "ancien") l.sort((a, b) => an(a) - an(b));
+      else if (st.tri === "note") l.sort((a, b) => S.comparerNotes(a.cle, b.cle));
+      else if (st.tri === "imdb") l.sort((a, b) => (S.info(b.cle)?.ir || S.complements[b.cle]?.ir || 0) - (S.info(a.cle)?.ir || S.complements[a.cle]?.ir || 0));
+      else if (st.tri === "pred") l.sort((a, b) => (vus.has(a.cle) - vus.has(b.cle)) || ((predDe(b.cle) ?? -1) - (predDe(a.cle) ?? -1)));
+      $("[data-g]", vue).innerHTML = l.map(f => S.vignette(f.cle, { vu: vus.has(f.cle), info: f.annee ? `${p.nom.split(" ")[0]} ${f.annee}` : "" })).join("") || S.vide("Rien ici");
+      $$("[data-vu] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === st.vu));
+      const prochain = p.films.filter(f => !vus.has(f.cle) && predDe(f.cle) != null).sort((a, b) => predDe(b.cle) - predDe(a.cle))[0];
+      $("[data-prochain]", vue).innerHTML = prochain ? `Le prochain à voir selon ta note prédite : <a href="#/titre/${prochain.cle}"><b>${esc(S.nomTitre(S.info(prochain.cle) || { t: prochain.titre }))}</b></a> (≈ ${S.fmtNote(predDe(prochain.cle))})` : "";
+    };
+    $$("[data-vu] button", vue).forEach(b => b.onclick = () => { st.vu = b.dataset.v; peindre(); });
+    const tri = $("[data-tri]", vue); tri.value = st.tri; tri.onchange = () => { st.tri = tri.value; peindre(); };
+    peindre();
+    // les notes prédites des films pas vus (par paquets), puis on redessine
+    const manque = p.films.filter(f => !vus.has(f.cle) && S.complements[f.cle]?.pred == null).map(f => f.cle);
+    const paquets = []; for (let i = 0; i < manque.length; i += 150) paquets.push(manque.slice(i, i + 150));
+    const charger = (essais = 0) => Promise.all(paquets.map(pq => S.api("/api/complements?c=" + pq.join(",")).then(r => { Object.assign(S.complements, r.r || {}); return r; }))).then(rs => {
+      if (!vue.isConnected) return;
+      peindre();
+      if (rs.some(r => r.pred_attente || (r.attente || []).length) && essais < 4) setTimeout(() => charger(essais + 1), 6000);
+    }).catch(() => {});
+    if (paquets.length) charger();
   }).catch(e => vue.innerHTML = S.vide(e.horsLigne ? "Hors ligne" : "Erreur", esc(e.message)));
 };
 P.motcle = (vue, args) => {

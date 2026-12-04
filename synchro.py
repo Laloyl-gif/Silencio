@@ -17,7 +17,7 @@ import time
 
 import config
 from reseau import ErreurHTTP, HorsLigne, requete
-from stockage import chiffrer, dechiffrer, fusionner, separer, SECTIONS, maintenant
+from stockage import chiffrer, dechiffrer, ecrire_json, fusionner, lire_json, separer, SECTIONS, maintenant
 import compte
 
 DOSSIER = "profils"
@@ -210,7 +210,28 @@ class Synchro:
                 memo.pop("sha_pub", None)
                 return False
             raise
+        try:
+            self._sync_ia(fichiers, memo, pid, nom_aff)
+        except (ErreurHTTP, ValueError, OSError):
+            pass                                          # la note prédite n'empêche jamais la synchro du profil
         return True
+
+    def _sync_ia(self, fichiers, memo, pid, nom_aff):
+        """L'IA de note prédite entraînée sur le PC part sur GitHub ; le téléphone la récupère et s'en sert."""
+        nom = f"{pid}.ia.gz"
+        f = os.path.join(config.CACHE, f"ia_{pid}.json")
+        local = lire_json(f) or {}
+        sha = fichiers.get(nom)
+        if local and not local.get("recue") and local.get("t", 0) > memo.get("ia_t", 0):
+            memo["sha_ia"] = self._ecrire(nom, _gz(local), sha, f"{nom_aff} : note prédite (IA)")
+            memo["ia_t"] = local.get("t", 0)
+        elif sha and sha != memo.get("sha_ia"):
+            d = json.loads(gzip.decompress(self._lire(nom)).decode("utf-8"))
+            if d.get("t", 0) > local.get("t", 0):
+                d["recue"] = True
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                ecrire_json(f, d)
+            memo["sha_ia"] = sha
 
     # ---- boucle de fond
     def demarrer(self):

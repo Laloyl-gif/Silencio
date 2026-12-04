@@ -38,7 +38,21 @@ S.METIERS = { real: "Réalisation", scen: "Scénario", image: "Image", musique: 
 S.COULEURS = ["#5b8cff", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
 S.couleurProfil = id => { let h = 0; for (const c of String(id)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return ["#8796ff", "#f2a65a", "#4fd1b5", "#e98bb5", "#c3a6ff", "#f2c14e", "#7fc8f8", "#ef7d7d"][h % 8]; };
 S.initiales = nom => (nom || "?").split(/\s+/).map(m => m[0]).join("").slice(0, 2).toUpperCase();
-S.avatar = (id, nom, taille) => `<span class="avatar" style="background:${S.couleurProfil(id)}${taille ? `;width:${taille}px;height:${taille}px;font-size:${taille * .42}px` : ""}">${esc(S.initiales(nom))}</span>`;
+// photo de profil : la tienne et celles de tes amis Silencio (lues sur Letterboxd par l'extension, synchronisées),
+// et celles des comptes Letterboxd suivis (par pseudo)
+S.photoDe = (id, u) => {
+  const p = id && (id === S.etat?.appareil?.profil ? S.moi?.profil : S.amis?.[id]?.profil);
+  if (p?.photo) return p.photo;
+  if (u) { const k = String(u); if (S.moi?.profil?.photos_lb?.[k]) return S.moi.profil.photos_lb[k];
+    for (const a of Object.values(S.amis || {})) { if (a.profil?.lb && a.profil.lb.toLowerCase() === k.toLowerCase() && a.profil.photo) return a.profil.photo; if (a.profil?.photos_lb?.[k]) return a.profil.photos_lb[k]; } }
+  return "";
+};
+S.avatar = (id, nom, taille, u) => {
+  const st = taille ? `;width:${taille}px;height:${taille}px;font-size:${taille * .42}px` : "";
+  const ph = S.photoDe(id, u);
+  return ph ? `<img class="avatar avatar-img" src="${esc(ph)}" alt="" loading="lazy" referrerpolicy="no-referrer" style="background:${S.couleurProfil(id || u)}${st}" onerror="this.outerHTML='<span class=&quot;avatar&quot; style=&quot;background:${S.couleurProfil(id || u)}${st}&quot;>${esc(S.initiales(nom)).replace(/'/g, "")}</span>'">`
+    : `<span class="avatar" style="background:${S.couleurProfil(id || u)}${st}">${esc(S.initiales(nom))}</span>`;
+};
 // recherches récentes (gardées sur cet appareil)
 S.recherchesRecentes = () => { try { return JSON.parse(localStorage.getItem("silencio-recherches") || "[]"); } catch { return []; } };
 S.retenirRecherche = q => { try { const l = q ? [q, ...S.recherchesRecentes().filter(x => x.toLowerCase() !== q.toLowerCase())].slice(0, 8) : []; localStorage.setItem("silencio-recherches", JSON.stringify(l)); } catch { /* stockage indisponible */ } };
@@ -137,6 +151,24 @@ S.comparerNotes = (a, b, doc = S.moi) => {
 // cinémas habituels (prix par défaut, prix IMAX) et compagnons habituels : proposés en boutons à l'ajout
 S.CINEMAS_DEFAUT = [{ nom: "Pathé Valenciennes", code: "P0617", prix: 0, prix_imax: 8 }, { nom: "L'Arsenal Valenciennes", code: "", recherche: "Arsenal Valenciennes", prix: 5.9 }];
 // compagnons récurrents (une puce chacun à l'ajout d'un film) et groupes (un bouton coche tout le groupe)
+// numéro de chaque visionnage d'un titre (1er, 2e…) : les dates inconnues passent en premier, puis dans l'ordre des dates
+let numMemo = null;
+S.numVis = (doc = S.moi) => {
+  if (numMemo && numMemo.doc === doc && numMemo.v === S.version) return numMemo.r;
+  const par = {};
+  for (const [id, e] of Object.entries(S.vivants(doc?.journal || {}))) (par[e.cle] = par[e.cle] || []).push([id, e]);
+  const r = { j: {}, n: {} };
+  for (const [c, l] of Object.entries(par)) {
+    l.sort((a, b) => (a[1].date || "").localeCompare(b[1].date || "") || (a[1].maj || 0) - (b[1].maj || 0));
+    // un titre marqué « revu » dès son premier visionnage connu : il avait été vu avant Silencio
+    const avant = l[0] && l[0][1].revision ? 1 : 0;
+    l.forEach(([id], i) => r.j[id] = i + 1 + avant);
+    r.n[c] = l.length + avant;
+  }
+  numMemo = { doc, v: S.version, r };
+  return r;
+};
+S.badgeRevu = n => n >= 2 ? `<span class="badge-revu" title="${n}e visionnage">Revu ×${n}</span>` : "";
 S.CONSEILLERS_DEFAUT = ["Regelegorilla", "Mehdi Omais"];   // proposés dans « conseillé par » de la watchlist
 S.PERSONNES_DEFAUT = ["Lily", "Etienne", "Frère", "Coco", "Guillaume", "Matthieu", "Antoine"];
 S.COMPAGNONS_DEFAUT = [{ nom: "Soirée Coco", personnes: ["Coco", "Guillaume", "Matthieu"] }, { nom: "Soirée Antoine", personnes: ["Coco", "Guillaume", "Matthieu", "Antoine"] }];
@@ -255,9 +287,10 @@ S.vignette = (cle, o = {}) => {
     <div class="v-bas">${o.info ? `<span class="v-info">${esc(o.info)}</span>` : ""}<div class="v-ligne">${note != null ? `<b class="v-note">${S.fmtNote(note)}</b>` : ""}${md != null ? `<span class="v-det" title="Moyenne de tes notes détaillées">◆ ${fmt1(md)}</span>` : ""}
       <span class="v-pub">${m.ir ? `<i>IMDb</i> ${fmt1(m.ir)}` : ""}${m.lb ? `${m.ir ? "<br>" : ""}<i>LB</i> ${fmt1(m.lb)}` : ""}</span></div></div></div>`;
   const pasVu = !t.vu && t.note == null && !o.sansWl;
+  const nVis = !o.sansRevu && S.moi ? (S.numVis().n[cle] || 0) : 0;
   const wl = S.dansWatchlist(cle);
   const pred = pasVu && !o.sansPred && cp.pred != null && S.reglage("pred_affiches", true) !== false ? `<span class="v-pred" title="Ta note prédite">≈ ${fmt1(cp.pred)}</span>` : "";
-  const surFin = sur.replace('<div class="v-ligne">', `<div class="v-ligne">${pred}`)
+  const surFin = sur.replace('<div class="v-ligne">', `<div class="v-ligne">${pred}`).replace('<div class="v-haut">', `<div class="v-haut">${nVis >= 2 ? `<span class="v-revu">×${nVis}</span>` : ""}`)
     + (pasVu ? `<button type="button" class="v-wl ${wl ? "dedans" : ""}" data-wl-rapide="${cle}" title="${wl ? "Dans ta watchlist (modifier)" : "Ajouter à ta watchlist"}" aria-label="Watchlist">${wl ? "✓" : "+"}</button>` : "");
   return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}"${o.sansPred ? " data-sans-pred" : ""} title="${esc(S.nomTitre(m))}${m.a ? " (" + m.a + ")" : ""}"><div class="v-img">${S.affiche(m, { vu: o.vu })}${surFin}</div>${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}<small class="leg-meta">${esc(meta)}</small></div>`}</a>`;
 };

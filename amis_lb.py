@@ -20,11 +20,12 @@ class AmisLb:
         self.films = d.get("films") or {}
         self.fil = d.get("fil") or {}
         self.top250 = d.get("top250") or {}
+        self.photos = d.get("photos") or {}          # u -> photo de profil Letterboxd ("_moi" : la tienne)
         self.demandes = {}                     # clé du film -> heure de la demande (et "fil", "top250")
 
     def _ecrire(self):
         os.makedirs(os.path.dirname(self.f), exist_ok=True)
-        ecrire_json(self.f, {"films": self.films, "fil": self.fil, "top250": self.top250})
+        ecrire_json(self.f, {"films": self.films, "fil": self.fil, "top250": self.top250, "photos": self.photos})
 
     def film(self, cle, forcer=False):
         """Ce qu'on sait déjà ; une nouvelle lecture est demandée à l'extension si c'est absent ou ancien."""
@@ -45,7 +46,7 @@ class AmisLb:
 
     def avatars(self):
         """u -> photo de profil, d'après tout ce que l'extension a lu (pages des films, critiques, fil)."""
-        av = {}
+        av = {u: a for u, a in self.photos.items() if u != "_moi" and _avatar_ok(a)}
         for f in self.films.values():
             for a in (f.get("amis") or []) + (f.get("critiques") or []):
                 if a.get("u") and _avatar_ok(a.get("avatar")):
@@ -83,10 +84,16 @@ class AmisLb:
                                    "amis": [_ami(a) for a in (e.get("amis") or [])[:80] if isinstance(a, dict)],
                                    "critiques": [_critique(c) for c in (e.get("critiques") or [])[:20] if isinstance(c, dict)],
                                    "histo": [int(x) for x in (e.get("histo") or [])[:10] if str(x).isdigit()],
+                                   "similaires": [{"slug": str(x.get("slug") or "")[:120], "titre": str(x.get("titre") or "")[:200], "annee": str(x.get("annee") or "")[:4]}
+                                                  for x in (e.get("similaires") or [])[:12] if isinstance(x, dict) and x.get("titre")],
                                    "erreur": str(e.get("erreur") or "")[:200]}
             if isinstance(corps.get("fil"), list):
                 self.demandes.pop("fil", None)
-                items = [_activite(x) for x in corps["fil"][:150] if isinstance(x, dict)]
+                brut = [x for x in corps["fil"][:300] if isinstance(x, dict)]
+                for x in brut:      # photos seules (la tienne, et celles des comptes suivis sans activité)
+                    if (x.get("moi") or x.get("photo_seule")) and _avatar_ok(x.get("avatar")):
+                        self.photos["_moi" if x.get("moi") else str(x.get("u"))[:60]] = str(x["avatar"])[:300]
+                items = [_activite(x) for x in brut if not x.get("moi") and not x.get("photo_seule")]
                 items.sort(key=lambda x: x.get("quand") or "", reverse=True)
                 self.fil = {"t": time.time(), "items": items[:80]}
             elif corps.get("fil_erreur"):

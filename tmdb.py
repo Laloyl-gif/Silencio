@@ -3,6 +3,7 @@
 import hashlib
 import json
 import os
+import re
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -380,6 +381,28 @@ def _format(type_, d, duree, genres):
     return "long"
 
 
+_VIDES = set("""alors aussi autre autres avant avec avoir bien cette ceux chez comme comment dans des deux donc dont elle elles
+encore entre être fait faire font leur leurs lors mais même meme ne nous ont par pas pendant peu peut plus pour quand que
+qui sans ses son sont sous sur tous tout toute toutes très tres une vers vous votre was were with what when where which while
+their there these they this that from have into after about over under than then them only also film films histoire
+year years jeune jeunes vie their his her him she the and for les aux est une son ans after""".split())
+
+
+def mots_synopsis(txt):
+    """Les mots porteurs d'un synopsis (sans accents, sans mots vides), pour rapprocher des histoires proches."""
+    import unicodedata
+    t = unicodedata.normalize("NFKD", txt.lower())
+    t = "".join(ch for ch in t if not unicodedata.combining(ch))
+    mots = re.findall(r"[a-z]{4,}", t)
+    vus, res = set(), []
+    for m in mots:
+        r = m[:-1] if m.endswith("s") and len(m) > 4 else m
+        if r not in _VIDES and r not in vus:
+            vus.add(r)
+            res.append(r)
+    return res[:40]
+
+
 def compacter(cle, d):
     """Garde d'une fiche TMDB complète ce qui sert aux stats : ~1 Ko par film."""
     type_ = "tv" if cle.startswith("t:") else "movie"
@@ -443,6 +466,10 @@ def compacter(cle, d):
         "vt": d.get("vote_average") or 0, "nv": d.get("vote_count") or 0, "pop": round(d.get("popularity") or 0, 1),
         "col": (d.get("belongs_to_collection") or {}).get("id"),
         "fmt": _format(type_, d, duree, genres),
+        # pour la note prédite : les titres que TMDB recommande / juge proches, et les mots importants du synopsis
+        "rec": [x["id"] for x in ((d.get("recommendations") or {}).get("results") or [])[:20] if x.get("id")],
+        "sim": [x["id"] for x in ((d.get("similar") or {}).get("results") or [])[:12] if x.get("id")],
+        "sy": mots_synopsis(d.get("overview") or ""),
     }
     if type_ == "tv":
         m["so"] = [s["id"] for s in (d.get("networks") or [])][:4] + m["so"][:4]

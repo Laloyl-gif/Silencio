@@ -124,7 +124,8 @@ class Refract:
                 note10 = float(note) if note is not None else None          # Refract note sur 10
             except (TypeError, ValueError):
                 note10 = None
-            items.append({"u": str(u.get("username") or u.get("id") or ""), "nom": u.get("name") or u.get("username") or "",
+            av = next((v for v in (u.get("avatar_url"), u.get("avatar"), u.get("image"), u.get("picture"), u.get("photo")) if isinstance(v, str) and v.startswith("https://")), "")
+            items.append({"u": str(u.get("username") or u.get("id") or ""), "nom": u.get("name") or u.get("username") or "", "avatar": av,
                           "titre": film.get("title") or "", "annee": str(film.get("year") or (film.get("release_date") or "")[:4]),
                           "tmdb": str(tmdb or ""), "note": note10 / 2 if note10 else None, "note10": note10, "coeur": bool(it.get("liked") or it.get("favorite")),
                           "critique": (critique or "")[:600], "quand": str(it.get("created_at") or it.get("watched_at") or it.get("date") or "")[:10],

@@ -516,7 +516,20 @@
       histo = barres.map(b => { const t = (b.querySelector("a, i, span") || b).getAttribute("title") || b.getAttribute("data-original-title") || b.textContent || "";
         const m = t.replace(/[\s\u202f.,]/g, "").match(/^(\d+)/); return m ? +m[1] : 0; }).slice(0, 10);
     } catch (e) { if (e instanceof Bloque) throw e; }
-    return { slug: f.slug, amis, critiques, histo };
+    // les « Similar films » de Letterboxd (pour la note prédite de Silencio)
+    const similaires = [];
+    try {
+      const ds = await pageDoc(`/film/${f.slug}/similar/`);
+      for (const p of ds ? ds.querySelectorAll("[data-film-slug], [data-item-slug]") : []) {
+        const slug = p.getAttribute("data-film-slug") || p.getAttribute("data-item-slug") || "";
+        const brut = p.getAttribute("data-film-name") || p.getAttribute("data-item-name") || p.querySelector("img")?.getAttribute("alt") || "";
+        const an = p.getAttribute("data-film-release-year") || (brut.match(/\((\d{4})\)\s*$/) || [])[1] || "";
+        const titre = brut.replace(/\s*\(\d{4}\)\s*$/, "").trim();
+        if (slug && slug !== f.slug && titre && !similaires.some(x => x.slug === slug)) similaires.push({ slug, titre, annee: an });
+        if (similaires.length >= 12) break;
+      }
+    } catch (e) { /* page absente : tant pis */ }
+    return { slug: f.slug, amis, critiques, histo, similaires };
   }
   // le Top 250 officiel de Letterboxd (liste publique), page par page
   async function top250(ctx) {
@@ -544,9 +557,15 @@
     pseudo = ctx.pseudo || pseudo;
     if (!pseudo) throw new Error("pseudo Letterboxd absent");
     const suivis = new Map();
+    let monAvatar = "";
     for (let page = 1; page <= 4; page++) {
       const doc = await pageDoc(`/${pseudo}/following/${page > 1 ? `page/${page}/` : ""}`);
       if (!doc) break;
+      if (page === 1) {   // ta propre photo, dans l'en-tête de ton profil (pour la montrer à tes amis Silencio)
+        const im = doc.querySelector(".profile-header .avatar img, .profile-avatar img, .profile-summary .avatar img, section.profile-header img");
+        const cand = im ? [im.getAttribute("data-src"), (im.getAttribute("srcset") || "").split(/[ ,]/)[0], im.getAttribute("src")] : [];
+        monAvatar = cand.find(x => x && /^https:/.test(x) && !/empty|default-avatar/.test(x)) || "";
+      }
       const avant = suivis.size;
       for (const b of doc.querySelectorAll("table.person-table tbody tr, li.person-summary, .person-summary")) {
         const p = personneDe(b);
@@ -576,6 +595,9 @@
       }
     };
     for (let i = 0; i < liste.length; i += 4) await Promise.all(liste.slice(i, i + 4).map(p => un(p).catch(() => {})));
+    if (monAvatar) items.push({ u: pseudo, moi: true, avatar: monAvatar, titre: "" });
+    // les photos des comptes suivis, même ceux sans activité récente
+    for (const p of liste) if (p.avatar && !items.some(x => x.u === p.u)) items.push({ u: p.u, nom: p.nom, avatar: p.avatar, photo_seule: true, titre: "" });
     return items;
   }
 

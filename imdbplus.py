@@ -83,3 +83,19 @@ def fiche(im):
             raise ValueError("IMDb n'a rien renvoyé")
         return r
     return _cache("fiche_" + im, 30 * 86400, calcul) or {}
+
+
+def semblables(im):
+    """Les titres « Plus comme ça » d'IMDb pour un film : [ids IMDb] (gardé 60 jours)."""
+    def calcul():
+        t = gql("query T($id: ID!) { title(id: $id) { moreLikeThisTitles(first: 12) { edges { node { id } } } } }", {"id": im}).get("title")
+        if t is None:
+            raise ValueError("IMDb n'a rien renvoyé")
+        return [(e.get("node") or {}).get("id") for e in ((t.get("moreLikeThisTitles") or {}).get("edges") or []) if (e.get("node") or {}).get("id")]
+    return _cache("mlt_" + im, 60 * 86400, calcul) or []
+
+
+def semblables_connus(im):
+    """Comme semblables(), mais seulement si c'est déjà en cache (ne touche jamais au réseau)."""
+    c = lire_json(os.path.join(config.CACHE, "imdb", "mlt_" + im + ".json"))
+    return (c or {}).get("r") or []

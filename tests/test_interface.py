@@ -68,7 +68,17 @@ Synchro(lily).cycle()
 
 erreurs = []
 _hook = sys.excepthook
-sys.excepthook = lambda *a: (print("Erreurs navigateur au moment de l'échec :", erreurs[-8:]), _hook(*a))
+def _hook_echec(*a):
+    print("Erreurs navigateur au moment de l'échec :", erreurs[-3:])
+    try:
+        serveur.terminate()
+        print("Fin du journal serveur :\n" + "\n".join(serveur.communicate(timeout=10)[0].decode(errors="replace").splitlines()[-40:]))
+    except Exception:  # noqa: BLE001
+        pass
+    _hook(*a)
+
+
+sys.excepthook = _hook_echec
 from playwright.sync_api import sync_playwright  # noqa: E402
 
 TEL = {"viewport": {"width": 390, "height": 844}, "device_scale_factor": 2, "is_mobile": True, "has_touch": True}
@@ -542,6 +552,7 @@ with sync_playwright() as p:
     pc = nav.new_context(**PC)
     pc.route("**/favicon.ico", lambda r: r.fulfill(status=200, content_type="image/png", body=ICONE))
     pc.route("https://tile.openstreetmap.org/**", lambda r: r.fulfill(status=200, content_type="image/png", body=ICONE))
+    pc.route("https://a.ltrbxd.com/**", lambda r: r.fulfill(status=200, content_type="image/png", body=ICONE))
     pp = pc.new_page()
     pp.on("console", lambda m: erreurs.append(("pc", m.text)) if m.type == "error" else None)
     pp.on("pageerror", lambda e: erreurs.append(("pc", str(e))))
@@ -935,6 +946,35 @@ with sync_playwright() as p:
     pp.locator(".modale button").filter(has_text="Supprimer").first.click()
     pp.wait_for_timeout(800)
     assert not any(e.get("date") == "2031-01-01" and not e.get("x") for e in api("/api/etat")["profil"]["journal"].values()), "reste de test supprimé"
+
+    # ---- v31 : date inconnue et revisionnages numérotés, photos de profil, palmarès, filmo en longs métrages
+    api("/api/action", {"type": "journal", "entree": {"cle": "m:1018", "date": "", "date_inconnue": True}})
+    pp.evaluate("Silencio.chargerEtat()")
+    pp.goto(URL + "/#/titre/m:1018")
+    pp.wait_for_selector(".toi-vis")
+    txt = pp.evaluate("[...document.querySelectorAll('.toi-vis')].map(e => e.textContent).join(' | ')")
+    assert "Date inconnue" in txt and "1er visionnage" in txt and "e visionnage" in txt, ("visionnage à date inconnue numéroté", txt)
+    pp.goto(URL + "/#/profil?o=journal")
+    pp.wait_for_selector(".badge-revu", timeout=8000)
+    capture(pp, "62_pc_journal_revus")
+    api("/api/action", {"type": "profil", "champs": {"photos_lb": {"lily_lb": "https://a.ltrbxd.com/lily.jpg"}, "photo": "https://a.ltrbxd.com/moi.jpg"}})
+    pp.evaluate("Silencio.chargerEtat()")
+    pp.goto(URL + "/#/")
+    pp.wait_for_timeout(800)
+    assert pp.evaluate("Silencio.photoDe(null, 'lily_lb')") == "https://a.ltrbxd.com/lily.jpg", "photo d'un compte Letterboxd suivi, synchronisée dans le profil"
+    pp.goto(URL + "/#/personne/5602")
+    pp.wait_for_selector("[data-fmt-f] button.actif[data-v='long']")
+    pp.select_option("[data-tri-filmo]", "pred")
+    pp.wait_for_timeout(800)
+    pp.goto(URL + "/#/decouvrir/predites")
+    pp.wait_for_selector("[data-fmt] button.actif[data-v='long'], .vide", timeout=20000)
+    capture(pp, "63_pc_predites_formats")
+    pp.goto(URL + "/#/titre/m:11423")
+    pp.wait_for_selector("[data-prediction]:not([hidden]) .pr-note", timeout=15000)
+    pp.locator("[data-prediction]").scroll_into_view_if_needed()
+    capture(pp, "64_pc_pourquoi")
+    print("Prédiction v3 :", api("/api/prediction/m:11423"))
+    print("Bilan :", {k: v for k, v in api("/api/prediction-bilan").items() if k in ("mae", "mae_base", "ia", "par_mois", "duree")})
     nav.close()
 
     # ---- téléphone : profil et stats, à la recherche de textes qui se chevauchent
