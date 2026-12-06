@@ -724,6 +724,7 @@ BLOC.prediction = (b) => {
         <div><b>${v(r.mae)}</b><span>écart moyen</span></div>
         <div><b>${pct(r.a_demi)}</b><span>à 0,5 près</span></div>
         <div><b>${pct(r.a_un)}</b><span>à 1 point près</span></div>
+        ${r.progression ? `<div><b>${S.fmtNombre(r.progression.calcules)}</b><span>films prédits${r.progression.telephone ? " (sur ton PC)" : ` sur ${S.fmtNombre(r.progression.candidats)} trouvés`}</span></div>` : ""}
         <div><b>${v(r.moy_pred)} / ${v(r.moy_note)}</b><span>moyenne prédite / ta moyenne</span></div>
         <div><b>${r.biais > 0 ? "+" : ""}${v(r.biais)}</b><span>${Math.abs(r.biais) < 0.1 ? "ni trop haut ni trop bas" : r.biais > 0 ? "prédit un peu trop haut" : "prédit un peu trop bas"}</span></div>
       </div>
@@ -733,7 +734,7 @@ BLOC.prediction = (b) => {
         <div class="abo-mois pf-mois">${r.par_mois.map(([m, e, n]) => `<div class="abo-m" title="${S.fmtDate(m)} : écart moyen ${String(e).replace(".", ",")} sur ${n} titres"><i style="height:${Math.max(4, Math.round(e / mx * 100))}%"></i><span>${String(e).replace(".", ",")}</span><small>${new Date(m + "-15").toLocaleDateString("fr-FR", { month: "short" }).replace(".", "")}</small></div>`).join("")}</div>`; })() : ""}
       ${r.ia ? `<p class="mini discret">IA entraînée ${r.ia.recue ? "sur ton PC (reçue par la synchro)" : "ici"} le ${new Date(r.ia.t * 1000).toLocaleDateString("fr-FR")} sur ${r.ia.n} titres ; ${r.ia.utile === false ? "elle ne faisait pas mieux que le reste du calcul sur des films qu'elle n'avait pas vus, elle est donc mise de côté pour l'instant" : "elle n'est gardée que si elle fait mieux"} ; réentraînée tous les 10 titres notés.</p>` : `<p class="mini discret">L'IA (arbres de décision) s'entraîne sur le PC à partir de 60 titres notés, puis tous les 10 ; le téléphone la reçoit par la synchro.</p>`}
       ${r.facon ? `<h4 class="pf-t">Ta façon de noter</h4><p class="mini discret">Sur tes films, tu mets ${v(r.facon.ta_moy)} en moyenne, le public ${v(r.facon.pub_moy)}. Quand le public monte d'un point, tu montes de ${v(r.facon.pente)}.
-        Ton écart au public est ensuite mesuré type de film par type de film${r.repartition ? ", et les notes prédites suivent la répartition de tes vraies notes (autant de 9 prédits que de 9 donnés, en proportion)" : ""}.${r.mae_somme != null ? ` Avant cette répartition, l'écart moyen était de ${v(r.mae_somme)}.` : ""}</p>` : ""}
+        Ton écart au public est ensuite mesuré type de film par type de film${r.repartition ? ", les notes prédites sont calquées sur la répartition de tes vraies notes" : ""}${r.contraste ? `, puis l'écart à ta moyenne est amplifié ×${v(r.contraste)} (réglable dans Réglages) et étiré encore au-dessus de ${v(r.haut_etire[0])}` : ""}.${r.mae_somme != null ? ` Avant cette répartition, l'écart moyen était de ${v(r.mae_somme)}.` : ""}</p>` : ""}
       ${(r.types || []).length ? `<h4 class="pf-t">Les types de film où tu t'écartes le plus du public</h4>
         <div class="evo-liste">${r.types.map(x => { const nom = S.nomTypeFilm(x);
           return `<div class="evo-l ${x.ecart > 0 ? "plus" : "moins"}"><span class="evo-n">${esc(nom)}</span><span class="evo-v"><b>${x.ecart > 0 ? "+" : "−"}${v(Math.abs(x.ecart))}</b></span><small>toi ${v(x.ta_moy)} · public ${v(x.pub_moy)} · ${x.n} titres</small></div>`; }).join("")}</div>` : ""}

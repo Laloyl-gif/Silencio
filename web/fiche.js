@@ -343,7 +343,7 @@ const nomTrait = x => {
     : x.famille === "ia" ? "l'IA (ce que le reste n'explique pas)" : x.famille === "affinite" ? `tu suis plutôt ${x.id === "imdb" ? "IMDb" : "Letterboxd"} sur ce type de films`
     : x.famille === "facon" ? (x.id === "etirement" ? ((x.pente || 1) >= 1 ? (x.c > 0 ? "le public l'adore, et toi encore plus" : "le public le trouve moyen, et toi encore moins") : (x.c > 0 ? "le public est sévère, toi moins" : "le public l'adore, toi un peu moins")) : (x.c > 0 ? "tu notes plus haut que le public" : "tu notes plus bas que le public"))
     : x.famille === "type" ? "ce type de film"
-    : x.famille === "repartition" ? (x.c > 0 ? "comme tes vraies notes : tu mets beaucoup de notes hautes" : "comme tes vraies notes : tu sais aussi être sévère")
+    : x.famille === "repartition" ? (x.c > 0 ? "tes goûts tranchés : ce qui te plaît monte" : "tes goûts tranchés : ce qui te plaît moins descend")
     : x.famille === "amplif" ? (x.c > 0 ? "tes goûts sont tranchés : ce qui te plaît monte franchement" : "tes goûts sont tranchés : ce qui te déplaît descend franchement")
     : x.famille === "ami" ? x.nom : nomSimple(x.famille, x.id, x.nom);
 };
@@ -380,7 +380,11 @@ const detailCalcul = (x, p) => {
   if (x.famille === "type") return `<p>Ton écart au public, mesuré type de film par type de film, puis combiné : un type précis et vu souvent pèse plus (confiance), ta moyenne générale (${signe(x.global)}) ne compte que pour ${pct(x.poids_global)}.</p>
     <table class="pr-types"><tr><th>Type</th><th>Films</th><th>Toi / public</th><th>Écart</th><th>Poids</th></tr>${(x.types || []).map(t => `<tr><td>${esc(nomTrait(t))}<small>${FAM[t.famille] || ""}${t.ecart < 0 && t.hautes > 0.05 ? ` · ${pct(t.hautes)} de 8,5+ : malus ${t.hautes >= 0.4 ? "effacé" : "adouci"}` : ""}</small></td><td>${t.n}</td><td>${n2(t.ta_moy)} / ${n2(t.pub_moy)}</td><td>${signe(t.ecart)}</td><td>${pct(t.poids)}</td></tr>`).join("")}</table>
     <p>Un malus s'adoucit quand tu as aussi beaucoup de 8,5+ dans ce type (20 % de 8,5+ : malus divisé par deux). Somme pondérée → <b>${signe(x.c)}</b>.</p>`;
-  if (x.famille === "repartition") return `<p>Tes notes prédites sont calquées sur la répartition de tes vraies notes : si 12 % de tes films ont 9 ou plus, 12 % des films prédits aussi. La somme des lignes donnait <b>${n2(x.somme)}</b> ; à ce rang parmi tes prédictions, tes vraies notes valent <b>${S.fmtNote(p.pred)}</b> → <b>${signe(x.c)}</b>. L'ordre des films ne change jamais.</p>`;
+  if (x.famille === "repartition") return `<p>Trois étapes, qui ne changent jamais l'ordre des films :</p><ul>
+    <li>la somme des lignes (<b>${n2(x.somme)}</b>) est calquée sur la répartition de tes vraies notes (autant de 8 et de 9, en proportion) ;</li>
+    <li>puis l'écart à ta moyenne (${n2(x.ta_moy)}) est amplifié ×${n2(x.contraste || 1)}, vers le haut comme vers le bas (réglable dans Réglages → Tes notes : cohérence, égalités, prédiction) ;</li>
+    <li>enfin, au-dessus de ${n2((x.haut || [8.2])[0])}, l'écart est encore étiré ×${n2((x.haut || [0, 1.6])[1])} pour les films qui se détachent.</li></ul>
+    <p>Résultat : <b>${S.fmtNote(p.pred)}</b> → <b>${signe(x.c)}</b>.</p>`;
   if (x.n != null && x.ta_moy != null) return `<ul>${part(x)}</ul>`;
   if (x.famille === "affinite") return `<p>Sur ce type de films (même genre, réalisateur, époque, pays ou langue), tes notes collent mieux à ${x.id === "imdb" ? "IMDb" : "Letterboxd"} qu'à la moyenne des deux. La base (${p.imdb != null ? `IMDb ${n2(p.imdb)}` : ""}${p.lb != null ? `, Letterboxd ${n2(p.lb)} → ${n2(p.lb * 2)}/10` : ""}) est donc déplacée de <b>${signe(x.c)}</b> vers cette plateforme.</p>`;
   if (x.famille === "facon" && x.id === "etirement") return `<p>Tes notes s'écartent plus que celles du public : quand le public monte d'un point, tu montes en moyenne de <b>${n2(x.pente)}</b>.

@@ -23,12 +23,12 @@ import random
 import time
 
 MINI = 10
-VERSION_IA = 7
+VERSION_IA = 8
 
 PERSONNES = {"real", "scen", "acteur", "musique", "image", "montage", "pers"}
 ROLES = ("scen", "musique", "image", "montage")
 # coefficients de départ des métiers (part de l'écart retenue, en plus de la confiance) ; ajustés ensuite sur tes notes
-COEF0 = {"real": 1.0, "scen": 0.8, "image": 0.5, "musique": 0.4, "montage": 0.4, "acteur": 0.5, "pers": 0.5}
+COEF0 = {"real": 1.0, "scen": 0.8, "image": 0.85, "musique": 0.4, "montage": 0.4, "acteur": 0.5, "pers": 0.5}
 ACTEURS_2 = 0.6                     # acteurs 4 à 6 : 0,6 × le coefficient des acteurs (0,5 → 0,3)
 # pénalité ridge par famille : la confiance vaut n / (n + λ) (1 film 50 %, 3 films 75 %, 10 films 91 % pour les personnes)
 LAMBDA = {"real": 1.0, "scen": 1.0, "acteur": 1.0, "musique": 1.0, "image": 1.0, "montage": 1.0, "pers": 1.0,
@@ -44,7 +44,9 @@ TYPES = {"genre": (1.0, 4), "motcle": (1.2, 12), "genre*decennie": (1.5, 6), "ge
          "notoriete": (0.8, 6), "decennie": (0.6, 6), "motcle*decennie": (1.5, 8), "cinephile": (1.2, 6)}
 MINI_TYPE = {"genre": 3, "motcle": 8, "motcle*decennie": 5, "genre*decennie": 5, "genre*genre": 5, "genre*niveau": 5, "notoriete": 5,
              "decennie": 5, "cinephile": 5}
-HAUT_ETIRE = (8.5, 1.5)           # au-dessus de 8,5, l'écart est étiré ×1,5 (plus de 9 pour ce qui se détache vraiment)
+HAUT_ETIRE = (8.3, 1.5)           # au-dessus de 8,3, l'écart est étiré ×1,5 (plus de 9 pour ce qui se détache vraiment)
+CONTRASTE = 1.25                  # tes goûts tranchés : l'écart à ta moyenne est amplifié, vers le haut comme vers le bas
+MINI_COEF = {"real": 1.0, "image": 0.65}        # la réalisation et la photo ne descendent jamais sous ce coefficient
 # les vrais sous-genres et thèmes de cinéma parmi les mots-clés TMDB (le reste — « réalisatrice », « adapté d'un roman »,
 # « suite », « scène après le générique »… — ne dit rien de tes goûts et n'est pas utilisé)
 SOUS_GENRES = {
@@ -84,7 +86,7 @@ ROLE_CRITERES = {"real": ("realisation",), "scen": ("scenario", "dialogues"), "a
                  "musique": ("musique", "chansons"), "montage": ("montage",)}
 POIDS_GLOBAL = 0.3
 NOTORIETE = [(10000, "confidentiel"), (75000, "peu_connu"), (400000, "connu"), (10 ** 12, "blockbuster")]
-PLAFOND_REAL, PLAFOND_PERS = 2.5, 1.5
+PLAFOND_REAL, PLAFOND_PERS, PLAFOND_IMAGE = 2.5, 1.5, 1.9
 ETOILES_MIN = {3: 0.2, 2: 0.12, 1: 0.06, 0: 0.02}
 LAMBDA_ETOILE = 3.0
 ESTIME = {"saga": 4.0, "real": 3.0, "scen": 1.5, "image": 1.0, "acteur": 0.7, "genre*decennie": 0.5, "genre": 0.3}
@@ -343,12 +345,13 @@ def _boosting(Xb, y, tours=120, prof=3, pas=0.06, seed=7):
 
 class Modele:
     def __init__(self, notes, metas, details=None, amis=None, prix=None, dates=None, duels=None, recos=None, ia=None,
-                 lourd=False, coeurs=None, noms=None, etoiles=None, themes_ok=None, conseils=None):
+                 lourd=False, coeurs=None, noms=None, etoiles=None, themes_ok=None, conseils=None, contraste=None):
         t0 = time.time()
         self.metas, self.details, self.prix, self.noms = metas, details or {}, prix or {}, noms or {}
         self.amis, self.recos_ext, self.coeurs = amis or {}, recos or {}, coeurs or {}
         self.etoiles = {str(k): int(v) for k, v in (etoiles or {}).items()}
         self.themes_ok = set(themes_ok) if themes_ok is not None else None
+        self.contraste = float(contraste) if contraste else CONTRASTE
         self.conseils = {c: list(v) for c, v in (conseils or {}).items() if v}
         self.films = [(c, float(n), metas[c]) for c, n in notes.items() if n is not None and metas.get(c)]
         self.n = len(self.films)
@@ -426,7 +429,7 @@ class Modele:
         self.coefs = dict(COEF0)
         self.facteurs = self._facteurs_details()
         for r, f in self.facteurs.get("roles", {}).items():       # tes notes détaillées : le point de départ des coefficients
-            self.coefs[r] = max(1.0, COEF0[r] * f) if r == "real" else COEF0[r] * f
+            self.coefs[r] = max(MINI_COEF.get(r, 0.0), COEF0[r] * f)
         self.prior, self.plancher = [0.0] * p, [None] * p
         self._appliquer_coefs()
         self._appliquer_mult()
@@ -499,8 +502,8 @@ class Modele:
                 def ecrire_coef(v, r=r):
                     self.coefs[r] = v
                     self._appliquer_coefs()
-                chercher(lambda r=r: self.coefs[r], ecrire_coef, (1.4, 0.7) if r == "real" else (0.6, 1.5),
-                         (1.0, 2.0) if r == "real" else (0.05, 1.6))
+                chercher(lambda r=r: self.coefs[r], ecrire_coef, (1.4, 0.7) if r in MINI_COEF else (0.6, 1.5),
+                         (MINI_COEF[r], 2.0) if r in MINI_COEF else (0.05, 1.6))
             for g_ in GROUPES:
                 def ecrire_mult(v, g_=g_):
                     self.mult[g_] = v
@@ -712,7 +715,7 @@ class Modele:
     def _somme(self, l, beta, extra=None, detail=False):
         """(part des réalisateurs, le reste) avec le plafond doux par personne (±2,5 réalisateur, ±1,5 sinon)."""
         reel = reste = 0.0
-        par, reals = {}, set()
+        par, reals, images = {}, set(), set()
         for j, x in l:
             c = beta[j] * x
             pid = self.pid_de[j]
@@ -722,11 +725,13 @@ class Modele:
                 par[pid] = par.get(pid, 0.0) + c
                 if self.fam_de[j] == "real":
                     reals.add(pid)
+                elif self.fam_de[j] == "image":
+                    images.add(pid)
         for pid, c in (extra or {}).items():
             par[pid] = par.get(pid, 0.0) + c
         caps = {}
         for pid, c in par.items():
-            v = _plafond(c, PLAFOND_REAL if pid in reals else PLAFOND_PERS)
+            v = _plafond(c, PLAFOND_REAL if pid in reals else PLAFOND_IMAGE if pid in images else PLAFOND_PERS)
             if pid in self.etoiles:                  # une personne étoilée garde toujours un petit bonus, tous rôles confondus
                 v = max(v, ETOILES_MIN[self.etoiles[pid]])
             caps[pid] = (c, v)
@@ -756,6 +761,8 @@ class Modele:
 
     def _mapper(self, v):
         v = self._mapper_brut(v)
+        mu = getattr(self, "mu", 6.5)
+        v = mu + (v - mu) * getattr(self, "contraste", CONTRASTE)     # amplifie ce que tu aimes et ce que tu n'aimes pas
         s_, f = HAUT_ETIRE
         return s_ + (v - s_) * f if v > s_ else v
 
@@ -1218,7 +1225,7 @@ class Modele:
             if i in self.etoiles and v == ETOILES_MIN[self.etoiles[i]] and brut < v:
                 x.update(minimum_etoiles=v, brut=round(brut, 2))
             elif abs(brut - v) >= 0.02:
-                x.update(plafond=PLAFOND_REAL if e["famille"] == "real" else PLAFOND_PERS, brut=round(brut, 2))
+                x.update(plafond=PLAFOND_REAL if e["famille"] == "real" else PLAFOND_IMAGE if e["famille"] == "image" else PLAFOND_PERS, brut=round(brut, 2))
             lignes.append(x)
         if abs(aff) >= 0.01:
             ir, lb, _ = notes_publiques(m)
@@ -1249,7 +1256,8 @@ class Modele:
             lignes.append({"famille": "ia", "id": "", "c": round(ia, 3)})
         rep = self._borne(self._mapper(somme)) - self._borne(somme)
         if abs(rep) >= 0.01:
-            lignes.append({"famille": "repartition", "id": "", "c": round(rep, 3), "somme": round(somme, 2), "ta_moy": round(self.mu, 2)})
+            lignes.append({"famille": "repartition", "id": "", "c": round(rep, 3), "somme": round(somme, 2), "ta_moy": round(self.mu, 2),
+                           "contraste": self.contraste, "haut": list(HAUT_ETIRE)})
         lignes = [d for d in lignes if abs(d["c"]) >= 0.02]
         lignes.sort(key=lambda d: -abs(d["c"]))
         ir, lb, vt = notes_publiques(m)
@@ -1321,6 +1329,7 @@ class Modele:
                 "facon": self._facon(), "etoiles": self.mu_etoile, "types": self.types_marquants(),
                 "erreurs_types": self.erreurs_par_type() if self.loo else [], "criteres": self.facteurs.get("criteres", [])[:20],
                 "coefs_depart": self.facteurs.get("roles", {}),
+                "contraste": self.contraste, "haut_etire": list(HAUT_ETIRE),
                 "repartition": bool(self.rep), "mae_somme": round(self.mae_somme, 2) if getattr(self, "mae_somme", None) is not None else None}
 
 

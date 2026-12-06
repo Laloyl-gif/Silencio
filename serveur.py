@@ -1713,14 +1713,15 @@ class App:
             if l:
                 conseils[c] = l
         return dict(notes=notes, metas=metas, details=details, amis=self._amis_notes(), prix=prix, noms=noms,
-                    dates=dates, duels=duels, recos=recos, coeurs=coeurs, etoiles=etoiles, themes_ok=themes_ok, conseils=conseils)
+                    dates=dates, duels=duels, recos=recos, coeurs=coeurs, etoiles=etoiles, themes_ok=themes_ok, conseils=conseils,
+                    contraste=((doc.get("profil") or {}).get("reglages") or {}).get("contraste_pred"))
 
     def _construire_modele(self, lourd=False):
         e = self._entrees_modele()
         ia = None if lourd else lire_json(self.f_ia())
         mo = prediction.Modele(e["notes"], e["metas"], details=e["details"], amis=e["amis"], prix=e["prix"], dates=e["dates"],
                                duels=e["duels"], recos=e["recos"], ia=ia, lourd=lourd, coeurs=e["coeurs"], noms=e["noms"],
-                               etoiles=e["etoiles"], themes_ok=e["themes_ok"], conseils=e["conseils"])
+                               etoiles=e["etoiles"], themes_ok=e["themes_ok"], conseils=e["conseils"], contraste=e["contraste"])
         mo.version = f"{self._sig_modele()[:8]}-{int(time.time())}"
         if lourd:
             x = mo.exporter_ia()
@@ -1822,6 +1823,7 @@ class App:
         for pid, f in sorted(_vivants(doc.get("favoris")).items()):
             h.update(f"f{pid}:{f.get('niveau', 3)};".encode())
         h.update(f"d{len(_vivants(doc.get('duels')))}j{len(_vivants(doc.get('journal')))}".encode())
+        h.update(f"c{((doc.get('profil') or {}).get('reglages') or {}).get('contraste_pred')}".encode())
         sig = h.hexdigest()[:16]
         self._sig_memo = ((self.stock.pid, self.stock.version), sig)
         return sig
@@ -1984,6 +1986,14 @@ class App:
             x["nom"] = self._nom_trait(x["famille"], x["id"])
         for x in res.get("erreurs_types") or []:
             x["nom"] = self._nom_trait(x["famille"], x["id"])
+        try:
+            if self.est_android():
+                n = len(self._preds_telephone())
+                res["progression"] = {"calcules": n, "candidats": n, "telephone": True}
+            else:
+                res["progression"] = self.progression()
+        except Exception:  # noqa: BLE001
+            pass
         res["mv"] = getattr(mo, "version", "")
         return res
 

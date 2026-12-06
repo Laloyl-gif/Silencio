@@ -882,12 +882,18 @@ function rubriqueDepartage(z) {
   z.innerHTML = `<h3>Égalités</h3><p class="pf-intro">Tes classements (top %, rang dans l'année, dans la filmographie de quelqu'un, tri par note) se font sur la moyenne de tes notes détaillées, sinon sur ta note. À égalité, Silencio départage dans cet ordre :</p>
     <div class="dep-liste">${ordre.map((k, i) => `<div class="dep-l"><span class="dep-n">${i + 1}</span><b>${lib[k]}</b><button class="lien" data-haut="${k}" ${i ? "" : "disabled"} aria-label="Monter">↑</button><button class="lien" data-bas="${k}" ${i < ordre.length - 1 ? "" : "disabled"} aria-label="Descendre">↓</button><button class="lien" data-coupe="${k}">Ne pas utiliser</button></div>`).join("")}
     ${coupes.map(k => `<div class="dep-l off"><span class="dep-n">–</span><b>${lib[k]}</b><button class="lien" data-remet="${k}">Utiliser</button></div>`).join("")}</div>
-    <div class="ligne-champ" style="margin-top:14px"><span class="libelle-champ" style="width:auto;flex:1">Note prédite sur les affiches des films pas vus</span><label class="interrupteur"><input type="checkbox" data-pred-aff ${S.reglage("pred_affiches", true) !== false ? "checked" : ""}><span></span></label></div>`;
+    <h3 style="margin-top:22px">Note prédite</h3>
+    <div class="ligne-champ" style="margin-top:14px"><span class="libelle-champ" style="width:auto;flex:1">Note prédite sur les affiches des films pas vus</span><label class="interrupteur"><input type="checkbox" data-pred-aff ${S.reglage("pred_affiches", true) !== false ? "checked" : ""}><span></span></label></div>
+    <div class="ligne-champ contraste-pred" style="margin-top:14px"><span class="libelle-champ" style="width:auto;flex:1">Contraste des notes prédites<small class="discret" style="display:block">Plus c'est haut, plus ce que tu vas aimer monte et ce que tu n'aimeras pas descend.</small></span>
+      <input type="range" min="1" max="1.8" step="0.05" value="${S.reglage("contraste_pred", 1.25) || 1.25}" data-contraste><b data-contraste-v>×${String(S.reglage("contraste_pred", 1.25) || 1.25).replace(".", ",")}</b></div>`;
   const bouger = (k, d) => { const o = [...ordre], i = o.indexOf(k); o.splice(i, 1); o.splice(i + d, 0, k); enregistrer(o); };
   $$("[data-haut]", z).forEach(b => b.onclick = () => bouger(b.dataset.haut, -1));
   $$("[data-bas]", z).forEach(b => b.onclick = () => bouger(b.dataset.bas, 1));
   $$("[data-coupe]", z).forEach(b => b.onclick = () => enregistrer(ordre.filter(k => k !== b.dataset.coupe)));
   $$("[data-remet]", z).forEach(b => b.onclick = () => enregistrer([...ordre, b.dataset.remet]));
+  const ct = $("[data-contraste]", z);
+  ct.oninput = () => { $("[data-contraste-v]", z).textContent = "×" + String(ct.value).replace(".", ","); };
+  ct.onchange = () => S.agir("profil", { champs: { reglages: { contraste_pred: +ct.value } } }, { toast: `Contraste ×${String(ct.value).replace(".", ",")} : les notes prédites se recalculent`, sansAnnuler: true, sansRendu: true });
   $("[data-pred-aff]", z).onchange = ev => S.agir("profil", { champs: { reglages: { pred_affiches: ev.target.checked } } }, { toast: ev.target.checked ? "Notes prédites affichées" : "Notes prédites masquées", sansAnnuler: true, sansRendu: true });
 }
 

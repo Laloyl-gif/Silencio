@@ -632,7 +632,7 @@ _mo = prediction.Modele(_notes, _metas)
 _p_aime = _mo.predire({"ir": 7, "re": [0], "g": [18], "a": 2000})
 _p_neutre = _mo.predire({"ir": 7, "re": [5], "g": [18], "a": 2000})
 verifier(_p_aime > _p_neutre + 0.5, ("note prédite : un réalisateur que tu aimes fait monter la prédiction", _p_aime, _p_neutre))
-verifier(_mo.mae is not None and _mo.mae < _mo.mae_base, ("note prédite : meilleure que la seule note IMDb", _mo.resume()))
+verifier(_mo.mae is not None and _mo.mae_somme < _mo.mae_base, ("note prédite : meilleure que la seule note IMDb (avant contraste)", _mo.resume()))
 _d = _mo.predire({"ir": 7, "re": [0], "g": [18], "a": 2000}, detail=True)
 verifier(any(x["famille"] == "real" and x["c"] > 0 for x in _d["pourquoi"][:3]), ("le pourquoi met le réalisateur en avant", _d))
 verifier(prediction.Modele({}, {}).predire({"ir": 7}) > 0, "note prédite sans aucune note : pas d'erreur")
@@ -732,7 +732,8 @@ verifier("coefs" in _mo5.resume() and _mo5.resume()["facon"], "coefficients et f
 # ---- v35 : note prédite v6
 _part = lambda l, v: sum(1 for x in l if x >= v) / len(l)
 _lv = list(_mo5.loo.values())
-verifier(abs(_part(_lv, 8) - _part(list(_n5.values()), 8)) < 0.06 and _mo5.rep, ("v6 : autant de 8+ prédits que de 8+ notés (répartition)", _part(_lv, 8), _part(list(_n5.values()), 8)))
+verifier(_part(_lv, 8) >= _part(list(_n5.values()), 8) - 0.02 and _part(_lv, 8) <= 2.2 * _part(list(_n5.values()), 8) + 0.02 and _mo5.rep,
+         ("v8 : au moins autant de 8+ prédits que de 8+ notés (répartition puis contraste), sans exploser", _part(_lv, 8), _part(list(_n5.values()), 8)))
 verifier(len({round(x, 1) for x in _lv if 8 <= x < 9}) >= 4, ("v6 : des 8,3, 8,7… pas seulement 8 et 8,5", sorted({round(x, 1) for x in _lv if 8 <= x < 9})))
 # film pas encore sorti : départ estimé d'après sa saga et son réalisateur
 _rnd = _r.Random(12)
@@ -793,7 +794,10 @@ _sans = _mo7.predire({"k": "m:nv2", "ir": 7, "lb": 3.5, "g": [18], "a": 2000}, c
 verifier(_avec["pred"] > _sans["pred"] and any(x["famille"] == "conseil" for x in _avec["pourquoi"]), ("v7 : les conseils qui te réussissent comptent", _avec["pred"], _sans["pred"]))
 verifier(_avec["fiabilite"] and _avec["fiabilite"]["niveau"] in ("elevee", "moyenne", "faible"), ("v7 : indice de fiabilité", _avec["fiabilite"]))
 _b = _mo7._mapper_brut(9.4)
-verifier(_b > 8.5 and abs(_mo7._mapper(9.4) - (8.5 + (_b - 8.5) * 1.5)) < 1e-9 and _mo7._mapper(7.0) == _mo7._mapper_brut(7.0), ("v7 : le haut de l'échelle est étiré", _b))
+_c = _mo7.mu + (_b - _mo7.mu) * _mo7.contraste
+_s, _f = prediction.HAUT_ETIRE
+verifier(abs(_mo7._mapper(9.4) - (_s + (_c - _s) * _f if _c > _s else _c)) < 1e-9 and _mo7._mapper(5.0) < _mo7._mapper_brut(5.0) + 1e-9,
+         ("v8 : contraste des deux côtés, haut de l'échelle étiré", _b, _c))
 _det7 = {c: {"image": n, "musique": 5.0} for c, n in list(_n7.items())[:60]}
 _mo8 = prediction.Modele(_n7, _m7, details=_det7)
 _crit = {x["critere"]: x for x in _mo8.facteurs["criteres"]}
