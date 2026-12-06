@@ -214,6 +214,10 @@ class Synchro:
             self._sync_ia(fichiers, memo, pid, nom_aff)
         except (ErreurHTTP, ValueError, OSError):
             pass                                          # la note prédite n'empêche jamais la synchro du profil
+        try:
+            self._sync_decouvrir(fichiers, memo, pid, nom_aff)
+        except (ErreurHTTP, ValueError, OSError):
+            pass
         return True
 
     def _sync_ia(self, fichiers, memo, pid, nom_aff):
@@ -232,6 +236,26 @@ class Synchro:
                 os.makedirs(os.path.dirname(f), exist_ok=True)
                 ecrire_json(f, d)
             memo["sha_ia"] = sha
+
+    def _sync_decouvrir(self, fichiers, memo, pid, nom_aff):
+        """Découvrir précalculé sur le PC (candidats et leurs fiches) : le téléphone le reçoit sans rien télécharger."""
+        nom = f"{pid}.decouvrir.gz"
+        f = os.path.join(config.CACHE, f"decouvrir_{pid}.json")
+        local = lire_json(f) or {}
+        sha = fichiers.get(nom)
+        if local and not local.get("recue") and local.get("t", 0) > memo.get("dec_t", 0):
+            memo["sha_dec"] = self._ecrire(nom, _gz(local), sha, f"{nom_aff} : Découvrir précalculé")
+            memo["dec_t"] = local.get("t", 0)
+        elif sha and sha != memo.get("sha_dec"):
+            d = json.loads(gzip.decompress(self._lire(nom)).decode("utf-8"))
+            if d.get("t", 0) > local.get("t", 0):
+                if getattr(self, "recevoir_bundle", None):
+                    self.recevoir_bundle(d)
+                d.pop("metas", None)
+                d["recue"] = True
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                ecrire_json(f, d)
+            memo["sha_dec"] = sha
 
     # ---- boucle de fond
     def demarrer(self):

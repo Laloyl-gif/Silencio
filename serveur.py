@@ -54,6 +54,7 @@ class App:
         self.stock = Stock()
         self.tmdb = TMDB(self.stock)
         self.synchro = Synchro(self.stock)
+        self.synchro.recevoir_bundle = lambda d: self.recevoir_bundle(d)
         self.notifs = decouverte.Notifications(self.stock, self.tmdb)
         self.port = config.PORT
         self.memo_meta = {}                      # clé -> (date du fichier, fiche)
@@ -585,6 +586,10 @@ class App:
         self.pers.update({str(k): v for k, v in d.get("pers", {}).items()})
         self.mc.update({str(k): v for k, v in d.get("mc", {}).items()})
         self.so.update({str(k): v for k, v in d.get("so", {}).items()})
+        if m.get("col") and m.get("coln"):
+            if not hasattr(self, "_noms_sagas"):
+                self._noms_sagas = {}
+            self._noms_sagas[str(m["col"])] = m["coln"]
         self.memo_meta[cle] = (mt, m)
         return m
 
@@ -1686,15 +1691,17 @@ class App:
         recos = {c: [tuple(x) for x in l] for c, l in (lire_json(self._f_recos_ext()) or {}).get("r", {}).items()}
         prix, noms = self._prix_films()
         coeurs = {c: True for c, t in titres.items() if t.get("coeur")}
+        etoiles = {str(pid): f.get("niveau", 3) for pid, f in _vivants(doc.get("favoris")).items()}
         return dict(notes=notes, metas=metas, details=details, amis=self._amis_notes(), prix=prix, noms=noms,
-                    dates=dates, duels=duels, recos=recos, coeurs=coeurs)
+                    dates=dates, duels=duels, recos=recos, coeurs=coeurs, etoiles=etoiles)
 
     def _construire_modele(self, lourd=False):
         e = self._entrees_modele()
         ia = None if lourd else lire_json(self.f_ia())
         mo = prediction.Modele(e["notes"], e["metas"], details=e["details"], amis=e["amis"], prix=e["prix"], dates=e["dates"],
-                               duels=e["duels"], recos=e["recos"], ia=ia, lourd=lourd, coeurs=e["coeurs"], noms=e["noms"])
-        mo.version = f"{self.stock.version}-{int(time.time())}"
+                               duels=e["duels"], recos=e["recos"], ia=ia, lourd=lourd, coeurs=e["coeurs"], noms=e["noms"],
+                               etoiles=e["etoiles"])
+        mo.version = f"{self._sig_modele()[:8]}-{int(time.time())}"
         if lourd:
             x = mo.exporter_ia()
             if x:
@@ -1705,18 +1712,18 @@ class App:
         return mo
 
     def _entrainement_lourd(self):
-        """Sur le PC : la grosse IA est réentraînée tous les 25 films notés (en arrière-plan)."""
+        """Sur le PC : la grosse IA est réentraînée tous les 10 films notés (en arrière-plan)."""
         if self.est_android() or getattr(self, "_ia_en_cours", False):
             return
         n = sum(1 for t in _vivants((self.stock.doc or {}).get("titres")).values() if t.get("note") is not None)
         ia = lire_json(self.f_ia()) or {}
-        if n < 60 or (ia.get("n_notes") and n < ia["n_notes"] + 25 and ia.get("v") == prediction.VERSION_IA and not ia.get("recue")):
+        if n < 60 or (ia.get("n_notes") and n < ia["n_notes"] + 10 and ia.get("v") == prediction.VERSION_IA and not ia.get("recue")):
             return
         self._ia_en_cours = True
 
         def entrainer():
             try:
-                cle_v = (self.stock.pid, self.stock.version)
+                cle_v = (self.stock.pid, self._sig_modele())
                 mo = self._construire_modele(lourd=True)
                 self._modele_memo = (cle_v, mo, time.time())
             except Exception:  # noqa: BLE001
@@ -1781,10 +1788,28 @@ class App:
                 self._recos_en_cours = False
         threading.Thread(target=travail, daemon=True).start()
 
+    def _sig_modele(self):
+        """Ce dont dépend la note prédite (tes notes, coups de cœur, dates, duels, étoiles, notes détaillées) : ajouter un
+        film à la watchlist ou changer une étiquette ne refait pas le modèle, et les notes affichées ne bougent pas."""
+        memo = getattr(self, "_sig_memo", None)
+        if memo and memo[0] == (self.stock.pid, self.stock.version):
+            return memo[1]
+        doc = self.stock.doc or {}
+        h = hashlib.sha1()
+        for c, t in sorted(_vivants(doc.get("titres")).items()):
+            if t.get("note") is not None:
+                h.update(f"{c}:{t['note']}:{int(bool(t.get('coeur')))}:{json.dumps(t.get('detail'), sort_keys=True) if t.get('detail') else ''};".encode())
+        for pid, f in sorted(_vivants(doc.get("favoris")).items()):
+            h.update(f"f{pid}:{f.get('niveau', 3)};".encode())
+        h.update(f"d{len(_vivants(doc.get('duels')))}j{len(_vivants(doc.get('journal')))}".encode())
+        sig = h.hexdigest()[:16]
+        self._sig_memo = ((self.stock.pid, self.stock.version), sig)
+        return sig
+
     def modele(self, attendre=True):
         """Le modèle de note prédite. Quand ton profil change, l'ancien sert le temps que le nouveau se calcule
         (en arrière-plan) : rien n'attend. Sans modèle du tout et attendre=False : None, et le calcul démarre."""
-        cle_v = (self.stock.pid, self.stock.version)
+        cle_v = (self.stock.pid, self._sig_modele())
         memo = getattr(self, "_modele_memo", None)
         if memo and memo[0] == cle_v:
             return memo[1]
@@ -1799,7 +1824,7 @@ class App:
                 def refaire():
                     try:
                         time.sleep(1.5)                               # plusieurs notes d'affilée : un seul calcul
-                        v = (self.stock.pid, self.stock.version)
+                        v = (self.stock.pid, self._sig_modele())
                         self._modele_memo = (v, self._construire_modele(), time.time())
                         self._entrainement_lourd()
                     except Exception:  # noqa: BLE001
@@ -1816,6 +1841,7 @@ class App:
             self._modele_memo = (cle_v, mo, time.time())
             self._entrainement_lourd()
             self.maj_recos_ext()
+            self.precalcul()
             return mo
 
     def _nom_trait(self, fam, i):
@@ -1825,10 +1851,14 @@ class App:
             return f"{self._nom_trait(a, x) or x}|{self._nom_trait(b, y) or y}"
         if fam == "nom":
             return (config.PRIX.get(i) or ("",))[0]
+        if fam in ("notoriete", "decennie", "genre", "niveau"):
+            return ""                      # nommés côté appli
         if fam in prediction.PERSONNES:
             return (self.pers.get(str(i)) or {}).get("n", "")
         if fam == "motcle":
             return self.mc.get(str(i), "")
+        if fam == "saga":
+            return getattr(self, "_noms_sagas", {}).get(str(i), "")
         if fam == "societe":
             return (self.so.get(str(i)) or {}).get("n", "")
         if fam == "prix":
@@ -1852,8 +1882,15 @@ class App:
         for x in d["pourquoi"]:
             if x["famille"] in ("semblables", "synopsis", "reco_vers", "reco_de"):
                 x["films"] = [{"cle": c, "t": (self._meta(c) or {}).get("t", ""), "note": mo.note_de.get(c)} for c in x["films"]]
-            elif x["famille"] not in ("ami", "affinite", "ia", "facon", "amplif"):
+            elif x["famille"] == "type":
+                for y in x["types"]:
+                    y["nom"] = self._nom_trait(y["famille"], y["id"])
+            elif x["famille"] not in ("ami", "affinite", "ia", "facon", "amplif", "repartition"):
                 x["nom"] = self._nom_trait(x["famille"], x["id"])
+        for y in d.get("sources") or []:
+            y["nom"] = self._nom_trait(y["famille"], y["id"])
+            if y["famille"] == "saga" and not y["nom"]:
+                y["nom"] = (m.get("coln") or "la saga")
         d["mv"] = getattr(mo, "version", "")
         t = _vivants((self.stock.doc or {}).get("titres")).get(cle) or {}
         if cle in mo.loo:
@@ -1879,7 +1916,7 @@ class App:
                  "lb": m.get("lb"), "vt": m.get("vt") if (m.get("nv") or 0) >= 50 else None}
             t = titres.get(c) or {}
             if mo and mo.n >= prediction.MINI and not t.get("vu") and t.get("note") is None:
-                x["pred"] = mo.predire(m, cle=c)
+                x["pred"] = self.pred_rapide(mo, c, m)
             r[c] = x
         if manquantes:
             self.tmdb.assurer_metas(manquantes)
@@ -1921,89 +1958,229 @@ class App:
             res["evolution"] = [x for x in evo if x["nom"] or x["famille"] in ("genre", "pays", "langue", "decennie", "duree")][:16]
         except Exception:  # noqa: BLE001
             res["evolution"] = []
+        for x in res.get("types") or []:
+            x["nom"] = self._nom_trait(x["famille"], x["id"])
         res["mv"] = getattr(mo, "version", "")
         return res
 
-    def predictions_decouvrir(self, type_="m", formats="long"):
-        """Les titres pas vus avec la plus haute note prédite : ceux des personnes que tu as vues plusieurs fois et
-        aimées, et ceux que recommandent tes films préférés (TMDB, IMDb, Letterboxd). Seuls les titres dont la fiche
-        complète est chargée sont montrés : la note est alors exactement celle de la fiche et des affiches."""
-        mo = self.modele()
-        if mo.n < prediction.MINI:
-            return {"peu": mo.n, "r": []}
+    # ------------------------------------------------------------------ Découvrir : candidats, précalcul, pages
+    def pred_rapide(self, mo, c, m):
+        """La note prédite d'un titre, gardée pour la version du modèle en cours (même valeur partout)."""
+        mv = getattr(mo, "version", "")
+        cache = getattr(self, "_preds", None)
+        if not cache or cache[0] != mv:
+            cache = self._preds = (mv, {})
+        p = cache[1].get(c)
+        if p is None:
+            p = cache[1][c] = mo.predire(m, cle=c)
+        return p
+
+    def _f_decouvrir(self):
+        return os.path.join(config.CACHE, f"decouvrir_{self.stock.pid}.json")
+
+    def _construire_pool(self, type_, mo):
+        """Les candidats de Découvrir : filmographies des personnes que tu aimes et de celles que tu suis (étoiles),
+        recommandations de tes films préférés, films populaires et les mieux notés de TMDB."""
         doc = self.stock.doc or {}
         titres = _vivants(doc.get("titres"))
-        wl = _vivants(doc.get("watchlist"))
-        auj = time.strftime("%Y-%m-%d")
-        cands = {}
+        pas_vu = lambda c: not (titres.get(c) or {}).get("vu") and (titres.get(c) or {}).get("note") is None
+        pool = {}
         fam_tmdb = {"Director": "real", "Screenplay": "scen", "Writer": "scen", "Original Music Composer": "musique",
                     "Director of Photography": "image", "Editor": "montage"}
-        pas_vu = lambda c: not (titres.get(c) or {}).get("vu") and (titres.get(c) or {}).get("note") is None
-        for _, (fam, pid), _n in mo.personnes_aimees(mini=3, nb=30):
+
+        def ajouter(c, pour=None, reco=0.0):
+            if c[0] != type_ or not pas_vu(c):
+                return
+            e = pool.setdefault(c, {"pour": [], "reco": 0.0})
+            if pour and pour not in e["pour"]:
+                e["pour"].append(pour)
+            e["reco"] += reco
+
+        personnes = [(fam, pid) for _, (fam, pid), _n in mo.personnes_aimees(mini=2, nb=60)]
+        personnes += [("tous", str(pid)) for pid in _vivants(doc.get("favoris"))]
+        vus = set()
+        for fam, pid in personnes:
+            if pid in vus:
+                continue
+            vus.add(pid)
             try:
                 cr = self.tmdb.credits_personne(pid)
             except Exception:  # noqa: BLE001
                 continue
-            lignes = [(x, "acteur") for x in (cr.get("cast") or []) if fam == "acteur" and (x.get("order") or 0) < 8]
-            lignes += [(x, fam_tmdb.get(x.get("job"))) for x in (cr.get("crew") or []) if fam_tmdb.get(x.get("job")) == fam]
-            for x, f in lignes:
+            nom = self._nom_trait("real", pid)
+            lignes = [x for x in (cr.get("cast") or []) if (fam in ("acteur", "tous")) and (x.get("order") or 0) < 10]
+            lignes += [x for x in (cr.get("crew") or []) if fam_tmdb.get(x.get("job")) and (fam == "tous" or fam_tmdb.get(x.get("job")) == fam)]
+            for x in lignes:
                 mt = x.get("media_type") or "movie"
-                if (type_ == "m") != (mt == "movie"):
+                if (x.get("vote_count") or 0) < 30:
                     continue
-                c = cle_titre(mt, x["id"])
-                if not pas_vu(c):
+                ajouter(cle_titre(mt, x["id"]), nom)
+        for c, w in sorted(mo.recos_aimees().items(), key=lambda x: -x[1])[:400]:
+            ajouter(c, "recommandé par tes films préférés", w)
+        tt = "tv" if type_ == "t" else "movie"
+        for tri, mini, pages in (("popularity.desc", 300, 10), ("vote_average.desc", 2000, 15), ("vote_count.desc", 5000, 10)):
+            for page in range(1, pages + 1):
+                try:
+                    d = self.tmdb.decouvrir(tt, sort_by=tri, page=page, **{"vote_count.gte": mini})
+                except Exception:  # noqa: BLE001
+                    break
+                for x in d.get("results") or []:
+                    ajouter(cle_titre(tt, x["id"]))
+        for c in _vivants(doc.get("watchlist")):
+            ajouter(c)
+        return pool
+
+    def _pool_perime(self, p, mo):
+        return not p or time.time() - p[0] > 12 * 3600 or (mo and abs(mo.n - p[2]) >= 5)
+
+    def _pool(self, type_, mo):
+        """Le pool de candidats : construit sur le PC (refait toutes les 12 h, ou après 5 nouvelles notes, en fond),
+        reçu du PC sur le téléphone."""
+        if not hasattr(self, "_pools"):
+            self._pools = {}
+        p = self._pools.get(type_)
+        if p and not self._pool_perime(p, mo):
+            return p[1]
+        if self.est_android():
+            l = ((lire_json(self._f_decouvrir()) or {}).get("pool") or {}).get(type_) or []
+            if l:
+                pool = {c: {"pour": pour, "reco": r} for c, pour, r in l}
+                self._pools[type_] = (time.time(), pool, mo.n if mo else 0)
+                return pool
+        if not p and mo:
+            self._pools[type_] = p = (time.time(), self._construire_pool(type_, mo), mo.n)
+        elif p:
+            self.precalcul(forcer=not getattr(self, "_precalc_en_cours", False))     # refait en fond, l'ancien sert d'ici là
+        return p[1] if p else {}
+
+    def precalcul(self, forcer=False):
+        """En fond : candidats de Découvrir, leurs fiches et leurs notes prédites (sur le PC, envoyés au téléphone)."""
+        if getattr(self, "_precalc_en_cours", False) or (not forcer and time.time() - getattr(self, "_precalc_t", 0) < 600):
+            return
+        self._precalc_en_cours, self._precalc_t = True, time.time()
+
+        def travail():
+            try:
+                mo = self.modele(attendre=False)
+                if not mo or mo.n < prediction.MINI:
+                    self._precalc_t = 0                       # pas encore de modèle : on réessaiera au prochain appel
+                    return
+                android = self.est_android()
+                for type_ in ("m", "t"):
+                    p = getattr(self, "_pools", {}).get(type_)
+                    if not android and p and self._pool_perime(p, mo):
+                        self._pools[type_] = (time.time(), self._construire_pool(type_, mo), mo.n)
+                    pool = self._pool(type_, mo)
+                    cles = list(pool)
+                    if not android:
+                        for k in range(0, len(cles), 200):
+                            self.tmdb.assurer_metas(cles[k:k + 200], attendre=True)
+                    for c in cles:
+                        m = self._meta_ir(c)
+                        if m:
+                            self.pred_rapide(mo, c, m)
+                if not android:
+                    self._ecrire_bundle(mo)
+            except Exception:  # noqa: BLE001  (hors ligne : on réessaiera)
+                pass
+            finally:
+                self._precalc_en_cours = False
+        threading.Thread(target=travail, daemon=True).start()
+
+    def _ecrire_bundle(self, mo):
+        """Pour le téléphone : les candidats et leurs fiches (sans rien à retélécharger), toutes les 6 h au plus."""
+        f = self._f_decouvrir()
+        ancien = lire_json(f) or {}
+        if time.time() - ancien.get("t", 0) < 6 * 3600 and not ancien.get("recue"):
+            return
+        preds = (getattr(self, "_preds", None) or ("", {}))[1]
+        pool, metas = {}, {}
+        for type_ in ("m", "t"):
+            p = (self._pools.get(type_) or (0, {}))[1]
+            l = sorted(p.items(), key=lambda x: -(preds.get(x[0]) or 0))[:1500 if type_ == "m" else 500]
+            pool[type_] = [[c, e["pour"][:3], round(e["reco"], 2)] for c, e in l]
+            for c, _ in l:
+                d = self.tmdb.meta(c)
+                if d:
+                    metas[c] = d
+        ecrire_json(f, {"t": time.time(), "pool": pool, "metas": metas})
+        if getattr(self, "synchro", None):
+            self.synchro.demander(30)
+
+    def recevoir_bundle(self, d):
+        """Sur le téléphone : les fiches envoyées par le PC rejoignent celles d'ici (sans écraser les plus récentes)."""
+        for c, x in (d.get("metas") or {}).items():
+            f = self.tmdb._f_meta(c)
+            if not os.path.exists(f):
+                os.makedirs(os.path.dirname(f), exist_ok=True)
+                ecrire_json(f, x)
+        self.tmdb.gen_meta += 1
+        self._pools = {}
+        self._precalc_t = 0
+
+    def predictions_decouvrir(self, type_="m", formats="long", liste="top", debut=0, nb=40):
+        """Les titres pas vus avec la plus haute note prédite, par pages (liste infinie). « pepites » : les films peu
+        connus ; « surprises » : là où ta note prédite dépasse le plus celle du public. Seuls les titres dont la fiche
+        complète est chargée sont montrés : la note est exactement celle de la fiche et des affiches."""
+        mo = self.modele()
+        if mo.n < prediction.MINI:
+            return {"peu": mo.n, "r": []}
+        self.precalcul()
+        doc = self.stock.doc or {}
+        titres = _vivants(doc.get("titres"))
+        wl = _vivants(doc.get("watchlist"))
+        auj = time.strftime("%Y-%m-%d")
+        mv = getattr(mo, "version", "")
+        pool = self._pool(type_, mo)
+        cle_cache = (mv, type_, formats, (getattr(self, "_pools", {}).get(type_) or (0,))[0])
+        memo = getattr(self, "_dec_memo", {})
+        tout = memo.get(cle_cache)
+        if tout is None or (tout["attente"] and time.time() - tout["t"] > 5):
+            res, attente, t0, manquantes = [], 0, time.time(), []
+            preds = (getattr(self, "_preds", None) or ("", {}))
+            preds = preds[1] if preds[0] == mv else {}
+            for c, e in pool.items():
+                t = titres.get(c) or {}
+                if t.get("vu") or t.get("note") is not None:
                     continue
-                date = x.get("release_date") or x.get("first_air_date") or ""
-                if not date or date > auj or (x.get("vote_count") or 0) < 40:
+                m = self._meta_ir(c)
+                if not m:
+                    attente += 1
+                    manquantes.append(c)
                     continue
-                g = x.get("genre_ids") or []
-                if formats != "tout" and (10770 in g or (99 in g and formats == "long")):
-                    continue
-                e = cands.setdefault(c, {"k": c, "t": x.get("title") or x.get("name"), "af": x.get("poster_path"), "a": int(date[:4]),
-                                         "g": g, "vt": x.get("vote_average"), "nv": x.get("vote_count"), "eq": {}, "ca": [], "re": [], "pour": []})
-                if f == "acteur":
-                    e["ca"].append(pid)
-                elif f == "real":
-                    e["re"].append(pid)
-                else:
-                    e["eq"].setdefault(f, []).append(pid)
-                nom = self._nom_trait(fam, pid)
-                if nom and nom not in e["pour"]:
-                    e["pour"].append(nom)
-        # recommandés par tes films préférés
-        recos = sorted(mo.recos_aimees().items(), key=lambda x: -x[1])
-        for c, w in recos[:250]:
-            if c[0] != type_ or not pas_vu(c):
-                continue
-            e = cands.setdefault(c, {"k": c, "pour": []})
-            e["reco"] = w
-        res, a_completer = [], []
-        for c, e in cands.items():
-            m = self._meta_ir(c)
-            if m:
                 if formats == "long" and m.get("fmt") not in (None, "long"):
                     continue
                 if formats == "long_docu" and m.get("fmt") not in (None, "long", "docu"):
                     continue
                 if (m.get("ds") or "")[:10] > auj or (m.get("nv") or 0) < 30:
                     continue
-            else:
-                a_completer.append(c)            # fiche pas encore chargée : on la demande, et on ne montre rien d'ici là
-                continue                         # (une note calculée sur une fiche partielle ne serait pas celle de la fiche)
-            d = mo.predire(m, cle=c)
-            pub = prediction.base_publique(m)
-            pour = e["pour"][:3] + (["recommandé par tes films préférés"] if e.get("reco") and len(e["pour"]) < 3 else [])
-            res.append({"cle": c, "t": m.get("t"), "af": m.get("af"), "a": m.get("a"), "r": m.get("r"), "pred": d,
-                        "pub": round(pub, 1) if pub is not None else None, "ir": m.get("ir"), "lb": m.get("lb"),
-                        "vt": m.get("vt") if (m.get("nv") or 0) >= 50 else None,
-                        "ecart": round(d - pub, 1) if pub is not None else None, "pour": pour, "wl": c in wl})
-        res.sort(key=lambda x: -x["pred"])
-        surprises = sorted((x for x in res if x["ecart"] is not None and x["ecart"] > 0), key=lambda x: -x["ecart"])[:20]
-        a_completer = a_completer[:150]
-        if a_completer:
-            self.tmdb.assurer_metas(a_completer)
-        return {"r": res[:80], "surprises": surprises, "attente": len(a_completer), "fiab": mo.resume()["mae"],
-                "mv": getattr(mo, "version", "")}
+                p = preds.get(c)
+                if p is None:
+                    if time.time() - t0 > 2.5:          # le reste est calculé en fond
+                        attente += 1
+                        continue
+                    p = self.pred_rapide(mo, c, m)
+                pub = prediction.base_publique(m)
+                res.append({"cle": c, "t": m.get("t"), "af": m.get("af"), "a": m.get("a"), "r": m.get("r"), "pred": p,
+                            "pub": round(pub, 1) if pub is not None else None, "ir": m.get("ir"), "lb": m.get("lb"),
+                            "vt": m.get("vt") if (m.get("nv") or 0) >= 50 else None, "iv": m.get("iv") or 0,
+                            "ecart": round(p - pub, 1) if pub is not None else None, "pour": e["pour"][:3], "wl": c in wl})
+            res.sort(key=lambda x: (-x["pred"], -(x["iv"] or 0)))
+            tout = {"r": res, "attente": attente, "t": time.time(), "n_pool": len(pool)}
+            self._dec_memo = {cle_cache: tout}
+            if manquantes:
+                self.tmdb.assurer_metas(manquantes[:300])          # les fiches qui manquent, tout de suite (en fond)
+            if attente:
+                self.precalcul(forcer=time.time() - getattr(self, "_precalc_t", 0) > 60)
+        res = tout["r"]
+        if liste == "pepites":
+            res = [x for x in res if (x["iv"] or 0) < 60000 and x["pred"] >= 6]
+        elif liste == "surprises":
+            res = sorted((x for x in res if x["ecart"] is not None and x["ecart"] > 0), key=lambda x: -x["ecart"])
+        page = res[debut:debut + nb]
+        return {"r": page, "total": len(res), "suite": debut + nb < len(res), "attente": tout["attente"] if debut == 0 else 0, "candidats": tout.get("n_pool"),
+                "fiab": mo.resume()["mae"], "mv": mv, "liste": liste}
+
 
     def recos_film(self, cle):
         """« Si tu aimes ce film » : recommandations TMDB, IMDb et Letterboxd réunies, classées par ta note prédite."""
@@ -2047,7 +2224,7 @@ class App:
                 continue
             t = titres.get(c2) or {}
             vu = bool(t.get("vu") or t.get("note") is not None)
-            p = None if vu or not mo or mo.n < prediction.MINI else mo.predire(m2, cle=c2)
+            p = None if vu or not mo or mo.n < prediction.MINI else self.pred_rapide(mo, c2, m2)
             res.append({"cle": c2, "t": m2.get("t"), "af": m2.get("af"), "a": m2.get("a"), "vu": vu, "note": t.get("note"), "pred": p, "src": sorted(src)})
         res.sort(key=lambda x: (x["vu"], -(x["pred"] if x["pred"] is not None else (x["note"] or 0))))
         if manque:
@@ -2086,7 +2263,7 @@ class App:
                 if not m:
                     a_completer.append(c)         # la note n'est montrée qu'une fois la fiche complète chargée (même note que la fiche)
                     continue
-                p = mo.predire(m, cle=c)
+                p = self.pred_rapide(mo, c, m)
                 reste.append({"cle": c, "t": x.get("title"), "af": x.get("poster_path"), "a": int(d[:4]), "pred": p})
             if not reste:
                 continue
@@ -2467,7 +2644,8 @@ def fabriquer_handler(app):
             if r == "complements":
                 return self._envoyer(200, app.complements([c for c in (q.get("c") or "").split(",") if c]))
             if r == "predictions":
-                return self._envoyer(200, app.predictions_decouvrir(q.get("type") or "m", q.get("formats") or "long"))
+                return self._envoyer(200, app.predictions_decouvrir(q.get("type") or "m", q.get("formats") or "long", q.get("liste") or "top",
+                                                                    int(q.get("debut") or 0), min(80, int(q.get("nb") or 40))))
             m = re.fullmatch(r"recos-film/([mt]:\d+)", r)
             if m:
                 return self._envoyer(200, app.recos_film(m.group(1)))

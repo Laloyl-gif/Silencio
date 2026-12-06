@@ -485,7 +485,7 @@ function decouvrirAccueil(vue) {
     <div class="section" data-palmares></div>`;
   const rangee = (titre, cles, lien) => `<div class="section-titre"><h2>${titre}</h2>${lien ? `<a class="lien" href="${lien}">Tout voir</a>` : ""}</div><div class="rangee">${cles.map(c => S.vignette(c)).join("")}</div>`;
   const recos = r => { r.forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a ? +x.a : null, vt: x.vt }); $("[data-pourtoi]", vue).innerHTML = r.length ? rangee("Pour toi", r.slice(0, 16).map(x => x.cle), "#/decouvrir/pourtoi") : ""; };
-  chargerPredites("m").then(d => {
+  chargerPredites("m", "long", "top", 0, 24).then(d => {
     const z = $("[data-predites]", vue); if (!z || !d.r?.length) return;
     z.innerHTML = `<div class="section-titre"><h2>Tes plus grosses notes prédites</h2><a class="lien" href="#/decouvrir/predites">Tout voir</a></div><p class="mini discret" style="margin:-4px 0 10px">Des films pas encore vus, de personnes que tu as vues plusieurs fois et aimées.</p><div class="rangee">${d.r.filter(x => !x.wl).slice(0, 16).map(x => S.vignette(x.cle, { info: x.pour.slice(0, 2).join(", ") })).join("")}</div>`;
   });
@@ -512,37 +512,61 @@ function decouvrirAccueil(vue) {
   }).catch(() => {});
 }
 // les notes prédites les plus hautes (pas vus : personnes que tu connais bien, recommandations de tes films préférés)
-function chargerPredites(type, formats) {
+function chargerPredites(type, formats, liste = "top", debut = 0, nb = 40) {
   formats = formats || S.filtresMemo.predites_fmt || "long";
-  const k = "predites_" + type + "_" + formats;
-  if (S.memo[k] && !S.memo[k].attente) { S.primerPred([...(S.memo[k].r || []), ...(S.memo[k].surprises || [])], S.memo[k].mv); return Promise.resolve(S.memo[k]); }
-  return S.api(`/api/predictions?type=${type}&formats=${formats}`).then(d => {
-    [...(d.r || []), ...(d.surprises || [])].forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a, r: x.r });
-    S.primerPred([...(d.r || []), ...(d.surprises || [])], d.mv);
-    S.memo[k] = d;
+  return S.api(`/api/predictions?type=${type}&formats=${formats}&liste=${liste}&debut=${debut}&nb=${nb}`).then(d => {
+    (d.r || []).forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a, r: x.r });
+    S.primerPred(d.r || [], d.mv);
     return d;
   }).catch(() => ({ r: [] }));
 }
+// Découvrir, notes prédites : trois listes sans fin (on charge 40 titres de plus en approchant du bas)
+const LISTES_PRED = [["top", "Meilleures notes prédites"], ["pepites", "Pépites"], ["surprises", "Surprises à venir"], ["filmos", "Filmographies à finir"]];
+const INTRO_PRED = {
+  top: "Des titres pas encore vus, classés par ta note prédite (la même que sur leur fiche) : filmographies des personnes que tu aimes ou que tu suis, recommandations de tes films préférés, films populaires et les mieux notés.",
+  pepites: "Des films peu connus (moins de 60 000 votes IMDb) que tu devrais aimer.",
+  surprises: "Là où ta note prédite dépasse le plus celle du public : des films que le public sous-estime, d'après tes goûts.",
+};
 function predites(z) {
-  let type = S.filtresMemo.predites_type || "m", fmt = S.filtresMemo.predites_fmt || "long";
-  const peindre = (d, essais = 0) => {
-    if (!z.isConnected) return;
-    if (d.peu != null) { z.innerHTML = S.vide("Pas encore assez de notes", `Note encore ${10 - d.peu} titres pour que Silencio prédise tes notes.`); return; }
-    z.innerHTML = `<div class="filtres" style="margin-bottom:12px"><div class="segments" data-type><button data-v="m" class="${type === "m" ? "actif" : ""}">Films</button><button data-v="t" class="${type === "t" ? "actif" : ""}">Séries</button></div>
-      ${type === "m" ? `<div class="segments" data-fmt><button data-v="long" class="${fmt === "long" ? "actif" : ""}">Longs métrages</button><button data-v="long_docu" class="${fmt === "long_docu" ? "actif" : ""}">+ documentaires</button><button data-v="tout" class="${fmt === "tout" ? "actif" : ""}">Tout</button></div>` : ""}</div>
-      <p class="mini discret" style="margin:0 0 12px">Des titres pas encore vus : de personnes que tu as vues au moins trois fois et que tu aimes, et recommandés par tes films préférés (TMDB, IMDb, Letterboxd). Classés par ta note prédite, la même que sur leur fiche.${d.fiab != null ? ` Écart moyen de l'algorithme sur tes notes : ${String(d.fiab).replace(".", ",")}.` : ""}${d.attente ? " Des fiches se chargent : l'ordre s'affinera." : ""}</p>
-      ${d.r?.length ? `<div class="grille">${d.r.map(x => S.vignette(x.cle, { info: x.pour.join(", ") })).join("")}</div>` : S.vide("Rien pour l'instant", "Il faut avoir vu plusieurs films des mêmes personnes.")}
-      ${d.surprises?.length ? `<div class="section" style="margin-top:28px"><div class="section-titre"><h2>Surprises à venir</h2></div><p class="mini discret" style="margin:-4px 0 12px">Là où ta note prédite dépasse le plus celle du public : des films que le public sous-estime, d'après tes goûts.</p>
-        <div class="grille">${d.surprises.map(x => S.vignette(x.cle, { info: `+${S.fmtNote(x.ecart)} sur le public (${S.fmtNote(x.pub)})` })).join("")}</div></div>` : ""}
-      <div class="section" data-filmos-aimer style="margin-top:28px"></div>`;
-    const recharger = () => { z.innerHTML = S.chargement(); chargerPredites(type, fmt).then(peindre); };
-    $$("[data-type] button", z).forEach(b => b.onclick = () => { type = S.filtresMemo.predites_type = b.dataset.v; recharger(); });
-    $$("[data-fmt] button", z).forEach(b => b.onclick = () => { fmt = S.filtresMemo.predites_fmt = b.dataset.v; recharger(); });
-    if (type === "m") filmosAimer($("[data-filmos-aimer]", z));
-    if (d.attente && essais < 3) setTimeout(() => { S.memo["predites_" + type + "_" + fmt] = null; chargerPredites(type, fmt).then(x => peindre(x, essais + 1)); }, 9000);
+  let type = S.filtresMemo.predites_type || "m", fmt = S.filtresMemo.predites_fmt || "long", liste = S.filtresMemo.predites_liste || "top";
+  const cle = () => `predites_${type}_${fmt}_${liste}`;
+  const peindre = () => {
+    z.innerHTML = `<div class="filtres" style="margin-bottom:10px"><div class="segments" data-liste>${LISTES_PRED.filter(([k]) => type === "m" || k !== "filmos").map(([k, l]) => `<button data-v="${k}" class="${liste === k ? "actif" : ""}">${l}</button>`).join("")}</div></div>
+      <div class="filtres" style="margin-bottom:12px"><div class="segments" data-type><button data-v="m" class="${type === "m" ? "actif" : ""}">Films</button><button data-v="t" class="${type === "t" ? "actif" : ""}">Séries</button></div>
+      ${type === "m" && liste !== "filmos" ? `<div class="segments" data-fmt><button data-v="long" class="${fmt === "long" ? "actif" : ""}">Longs métrages</button><button data-v="long_docu" class="${fmt === "long_docu" ? "actif" : ""}">+ documentaires</button><button data-v="tout" class="${fmt === "tout" ? "actif" : ""}">Tout</button></div>` : ""}</div>
+      ${liste === "filmos" ? `<div class="section" data-filmos-aimer></div>` : `<p class="mini discret" data-intro style="margin:0 0 12px">${INTRO_PRED[liste]}</p><div class="grille" data-grille></div><div class="sentinelle" data-sentinelle></div>`}`;
+    $$("[data-liste] button", z).forEach(b => b.onclick = () => { liste = S.filtresMemo.predites_liste = b.dataset.v; peindre(); });
+    $$("[data-type] button", z).forEach(b => b.onclick = () => { type = S.filtresMemo.predites_type = b.dataset.v; if (type === "t" && liste === "filmos") liste = "top"; peindre(); });
+    $$("[data-fmt] button", z).forEach(b => b.onclick = () => { fmt = S.filtresMemo.predites_fmt = b.dataset.v; peindre(); });
+    if (liste === "filmos") { filmosAimer($("[data-filmos-aimer]", z)); return; }
+    const grille = $("[data-grille]", z), sent = $("[data-sentinelle]", z), intro = $("[data-intro]", z);
+    const e = S.memo[cle()] = S.memo[cle()] || { r: [], suite: true, attente: 0 };
+    const info = x => liste === "surprises" ? `+${S.fmtNote(x.ecart)} sur le public (${S.fmtNote(x.pub)})` : (x.pour || []).slice(0, 2).join(", ");
+    const ajouter = l => grille.insertAdjacentHTML("beforeend", l.map(x => S.vignette(x.cle, { info: info(x) })).join(""));
+    const finIntro = d => { intro.innerHTML = INTRO_PRED[liste] + (d.fiab != null ? ` Écart moyen sur tes notes : ${String(d.fiab).replace(".", ",")}.` : "") + (e.total != null ? ` ${e.total} titres.` : "") + (e.attente ? " Des fiches se chargent en fond : la liste s'allonge et s'affine." : ""); };
+    let essais = 0;
+    const charger = () => {
+      if (e.charge || !e.suite || !z.isConnected) return;
+      e.charge = true;
+      if (!e.r.length) grille.innerHTML = S.chargement();
+      chargerPredites(type, fmt, liste, e.r.length, 40).then(d => {
+        e.charge = false;
+        if (!z.isConnected) return;
+        if (d.peu != null) { grille.outerHTML = S.vide("Pas encore assez de notes", `Note encore ${10 - d.peu} titres pour que Silencio prédise tes notes.`); return; }
+        if (!e.r.length) grille.innerHTML = "";
+        const neufs = (d.r || []).filter(x => !e.r.some(y => y.cle === x.cle));
+        e.r.push(...neufs); e.suite = !!d.suite; e.total = d.total; e.attente = d.attente; e.mv = d.mv;
+        ajouter(neufs); finIntro(d);
+        if (!e.r.length) grille.outerHTML = S.vide("Rien pour l'instant", d.attente ? "Les fiches se chargent en fond, reviens dans un instant." : "Il faut avoir vu plusieurs films des mêmes personnes.");
+        // des fiches arrivent encore : on recommence la première page (l'ordre s'affine), sans perdre la place
+        if (d.attente && e.r.length < 80 && essais++ < 4) setTimeout(() => { if (!z.isConnected || e.r.length > 40) return; e.r = []; e.suite = true; grille.innerHTML = ""; charger(); }, 8000);
+        else if (e.suite && sent.getBoundingClientRect().top < innerHeight + 900) charger();
+      }).catch(() => { e.charge = false; });
+    };
+    if (e.r.length) { ajouter(e.r); S.primerPred(e.r, e.mv); finIntro(e); } else charger();
+    new IntersectionObserver((ents, obs) => { if (!z.isConnected) { obs.disconnect(); return; } if (ents.some(x => x.isIntersecting)) charger(); }, { rootMargin: "900px 0px" }).observe(sent);
   };
-  z.innerHTML = S.chargement();
-  chargerPredites(type, fmt).then(peindre);
+  peindre();
 }
 // les filmos que tu vas le plus aimer : les réalisateurs dont il te reste les meilleurs films à voir
 function filmosAimer(z, essais = 0) {

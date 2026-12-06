@@ -242,12 +242,88 @@ S.agir = async (type, donnees = {}, opts = {}) => {
     appliquer(r.modifs); S.version = r.version;
     if (opts.toast !== false && r.modifs?.length) toast(opts.toast || r.libelle || "Enregistré", type === "annuler" || opts.sansAnnuler ? null : { texte: "Annuler", fn: () => S.agir("annuler", {}, { toast: "Annulé" }) });
     const nouveaux = (r.modifs || []).map(m => m[0] === "journal" ? m[2]?.cle : (m[0] === "titres" || m[0] === "watchlist") ? m[1] : null).filter(c => c && !S.base?.titres?.[c]);
-    if (nouveaux.length) setTimeout(() => S.chargerBase(true).then(() => S.rafraichir(true)), 2500);
-    if (!opts.sansRendu) S.rafraichir(true);
+    const touches = [...new Set((r.modifs || []).map(m => m[0] === "journal" ? m[2]?.cle : ["titres", "watchlist"].includes(m[0]) ? m[1] : null).filter(Boolean))];
+    const surPlace = !opts.sansRendu && touches.length && (r.modifs || []).every(m => ["titres", "watchlist", "journal", "series"].includes(m[0])) && S.surPlacePossible(touches);
+    if (nouveaux.length) setTimeout(() => S.chargerBase(true).then(() => surPlace ? S.majTuiles(nouveaux) : S.rafraichir(true)), 2500);
+    if (surPlace) S.majTuiles(touches);
+    else if (!opts.sansRendu) S.rafraichir(true);
     if (!opts.sansMaj && r.modifs?.length && S.majListesAuto) S.majListesAuto();
     return r;
   } catch (e) { toast(e.message); throw e; }
 };
+
+// une action sur un film (watchlist, vu, note, étiquette) : seules ses affiches et ses lignes changent, la page ne bouge pas
+// (sauf sur sa propre fiche, et dans les pages qui listent justement ce qui change : watchlist, journal, une liste)
+S.surPlacePossible = cles => {
+  const h = location.hash.replace(/^#\/?/, "").split("?")[0], nom = h.split("/")[0] || "accueil";
+  if (nom === "titre" && cles.includes(decodeURIComponent(h.split("/")[1] || ""))) return false;
+  return !["watchlist", "journal", "liste", "listes", "duels", "wrapped"].includes(nom);
+};
+S.majTuiles = cles => {
+  for (const c of cles) {
+    $$(`.vignette[data-cle="${CSS.escape(c)}"]`).forEach(v => {
+      let o = {}; try { o = JSON.parse(v.dataset.o || "{}"); } catch (e) { /* options perdues : affiche par défaut */ }
+      const n = el(S.vignette(c, o));
+      if (v.dataset.comp) n.dataset.comp = v.dataset.comp;
+      v.replaceWith(n);
+    });
+    $$(`.ligne[data-cle="${CSS.escape(c)}"] .droite`).forEach(d => {
+      const t = S.monTitre(c);
+      if (d.dataset.fixe) return;
+      d.innerHTML = t.note != null ? `<span class="note-txt ${t.coeur ? "cc" : ""}">${S.fmtNote(t.note)}</span>` : S.dansWatchlist(c) ? `<span class="etat-txt">à voir</span>` : t.vu ? `<span class="etat-txt">vu</span>` : "";
+    });
+  }
+  S.majChrome && S.majChrome();
+};
+// recherche partout : tout en haut d'une page, on continue de tirer vers le haut (molette ou doigt), ou touche « / »
+(() => {
+  const z = el(`<form class="rech-rapide" role="search" aria-hidden="true"><input type="search" placeholder="Rechercher un film, une série, une personne…" autocomplete="off" enterkeyhint="search" aria-label="Rechercher"><button type="button" class="rr-fermer" aria-label="Fermer">×</button></form>`);
+  document.body.appendChild(z);
+  const champ = $("input", z);
+  let ouverte = false;
+  const ouvrir = () => { if (ouverte || pile.length) return; ouverte = true; z.classList.add("ouverte"); z.removeAttribute("aria-hidden"); setTimeout(() => champ.focus(), 60); };
+  const fermer = () => { if (!ouverte) return; ouverte = false; z.classList.remove("ouverte"); z.setAttribute("aria-hidden", "true"); champ.blur(); };
+  S.ouvrirRecherche = ouvrir;
+  z.onsubmit = e => { e.preventDefault(); const q = champ.value.trim(); if (!q) return; fermer(); champ.value = ""; S.aller("#/recherche?q=" + encodeURIComponent(q)); };
+  $(".rr-fermer", z).onclick = fermer;
+  champ.onkeydown = e => { if (e.key === "Escape") fermer(); };
+  document.addEventListener("keydown", e => {
+    if (e.key === "/" && !e.ctrlKey && !e.metaKey && !document.activeElement?.matches("input, textarea, select, [contenteditable]")) { e.preventDefault(); ouvrir(); }
+  });
+  // molette : il faut déjà être tout en haut, puis insister un peu vers le haut
+  let cumul = 0, dernier = 0;
+  window.addEventListener("wheel", e => {
+    if (window.scrollY > 0 || e.deltaY >= 0 || pile.length) { cumul = 0; if (e.deltaY > 0 && ouverte && window.scrollY > 40) fermer(); return; }
+    const t = Date.now(); if (t - dernier > 700) cumul = 0; dernier = t;
+    cumul += -e.deltaY;
+    if (cumul > 160) { cumul = 0; ouvrir(); }
+  }, { passive: true });
+  // doigt : tirer vers le bas alors qu'on est déjà en haut
+  let y0 = null;
+  window.addEventListener("touchstart", e => { y0 = window.scrollY <= 0 && !pile.length ? e.touches[0].clientY : null; }, { passive: true });
+  window.addEventListener("touchmove", e => { if (y0 != null && e.touches[0].clientY - y0 > 80) { y0 = null; ouvrir(); } }, { passive: true });
+  window.addEventListener("scroll", () => { if (ouverte && window.scrollY > 120 && document.activeElement !== champ) fermer(); }, { passive: true });
+  window.addEventListener("hashchange", fermer);
+})();
+// la base a changé en fond : dans une page d'affiches (Découvrir, une personne…), on met juste à jour les affiches
+S.rafraichirDoux = () => {
+  const nom = (location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] || "accueil");
+  if (["decouvrir", "personne", "recherche", "palmares", "filmos", "intelligentes", "stats"].includes(nom)) S.majTuiles([...new Set($$(".vignette[data-cle]").map(v => v.dataset.cle))]);
+  else S.rafraichir(true);
+};
+// revenir à une position de défilement même si la page se remplit petit à petit (listes chargées après coup)
+let restauration = 0;
+S.restaurerScroll = y => {
+  const n = ++restauration, t0 = Date.now();
+  const essai = () => {
+    if (n !== restauration) return;
+    if (document.documentElement.scrollHeight >= y + window.innerHeight - 4 || Date.now() - t0 > 4000) { window.scrollTo(0, y); return; }
+    window.scrollTo(0, y);
+    setTimeout(essai, 80);
+  };
+  essai();
+};
+["wheel", "touchstart", "keydown"].forEach(ev => window.addEventListener(ev, () => { restauration++; }, { passive: true }));
 
 // ------------------------------------------------------------------ composants
 S.affiche = (m, o = {}) => {
@@ -292,7 +368,8 @@ S.vignette = (cle, o = {}) => {
   const pred = pasVu && !o.sansPred && cp.pred != null && S.reglage("pred_affiches", true) !== false ? S.predAffiche(cp.pred, { ir: m.ir || cp.ir, lb: m.lb || cp.lb, vt: cp.vt ?? m.vt }) : "";
   const surFin = (pred ? sur.replace(/<span class="v-pub">[\s\S]*?<\/span><\/div>/, "</div>") : sur).replace('<div class="v-ligne">', `<div class="v-ligne">${pred}`).replace('<div class="v-haut">', `<div class="v-haut">${nVis >= 2 ? `<span class="v-revu">×${nVis}</span>` : ""}`)
     + (pasVu ? `<button type="button" class="v-wl ${wl ? "dedans" : ""}" data-wl-rapide="${cle}" title="${wl ? "Dans ta watchlist (modifier)" : "Ajouter à ta watchlist"}" aria-label="Watchlist">${wl ? "✓" : "+"}</button>` : "");
-  return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}"${o.sansPred ? " data-sans-pred" : ""} title="${esc(S.nomTitre(m))}${m.a ? " (" + m.a + ")" : ""}"><div class="v-img">${S.affiche(m, { vu: o.vu })}${surFin}</div>${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}<small class="leg-meta">${esc(meta)}</small></div>`}</a>`;
+  const oj = Object.keys(o).length ? ` data-o="${esc(JSON.stringify(o))}"` : "";
+  return `<a class="vignette" href="#/titre/${cle}" data-cle="${cle}"${oj}${o.sansPred ? " data-sans-pred" : ""} title="${esc(S.nomTitre(m))}${m.a ? " (" + m.a + ")" : ""}"><div class="v-img">${S.affiche(m, { vu: o.vu })}${surFin}</div>${o.legende === false ? "" : `<div class="legende"><b>${esc(S.nomTitre(m))}</b>${bas ? `<span>${bas}</span>` : ""}<small class="leg-meta">${esc(meta)}</small></div>`}</a>`;
 };
 // note prédite d'une affiche pas vue : en grand, et les notes du public en petit (IMDb · Letterboxd · TMDB)
 S.predAffiche = (pred, pub = {}) => {
@@ -483,7 +560,7 @@ S.saisir = (titre, valeur = "", exemple = "") => new Promise(ok => {
   $("[data-oui]", m).onclick = ok2;
   $("[data-non]", m).onclick = () => { finir(null); S.fermerModale(); };
 });
-let ignorerPop = false, navRetour = false;
+let ignorerPop = false, navRetour = false, numNav = 0;
 window.addEventListener("popstate", () => {
   if (ignorerPop) { ignorerPop = false; return; }
   if (pile.length) { S.fermerModale(true); return; }
@@ -584,17 +661,21 @@ async function rendre(garderPosition) {
   }
   if (n !== rendus) return;
   activerGlisse(vue);
-  if (garderPosition) window.scrollTo(0, y);
+  if (garderPosition && y) S.restaurerScroll(y);
   majNav(r.nom);
 }
 // (le Wrapped en cours ne se redessine pas tout seul : il repartirait de la première carte)
 S.rafraichir = (garder = true) => { if (S.pages.encours || location.hash.startsWith("#/wrapped")) return; rendre(garder); };
 window.addEventListener("hashchange", () => {
+  restauration++;                                   // une restauration de position en cours ne doit pas suivre sur la page suivante
   const ancien = S.routeActuelle;
   if (ancien) S.positions[ancien] = window.scrollY;
   S.routeActuelle = location.hash;
-  const retour = navRetour; navRetour = false;
-  const faire = async () => { await rendre(false); window.scrollTo(0, retour ? (S.positions[location.hash] || 0) : 0); };
+  // un retour (précédent/suivant) revient sur une entrée déjà marquée ; une nouvelle page n'a pas encore de marque
+  const retour = history.state?.nav != null;
+  navRetour = false;
+  if (!retour) { try { history.replaceState({ nav: ++numNav }, ""); } catch (e) { /* rien */ } }
+  const faire = async () => { await rendre(false); if (retour && S.positions[location.hash]) S.restaurerScroll(S.positions[location.hash]); else { restauration++; window.scrollTo(0, 0); } };
   if (document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) {
     const t = document.startViewTransition(faire);
     [t.ready, t.finished, t.updateCallbackDone].forEach(p => p && p.catch(() => {}));
@@ -699,7 +780,7 @@ document.addEventListener("keydown", e => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   if (e.key === "Escape" && pile.length) { S.fermerModale(); return; }
   if (pile.length) { const m = pile[pile.length - 1]; if (m.clavier && !m.contains(e.target)) m.clavier(e); return; }
-  if (e.key === "/") { e.preventDefault(); if (location.hash !== "#/recherche") S.aller("#/recherche"); setTimeout(() => $("#vue input[type=search]")?.focus(), 60); }
+  if (e.key === "/") return;                          // la barre de recherche rapide s'en charge
   else if (e.key === "n" || e.key === "a") { e.preventDefault(); S.ouvrirAjout(); }
   else if (e.key === "s") S.aller("#/stats");
   else if (e.key === "j") S.aller("#/journal");
@@ -730,6 +811,6 @@ S.demarrer = async () => {
     } catch { /* hors ligne */ }
   }, 7000);
   // fiches encore manquantes : on recharge la base, sans redessiner la page pendant que tu tapes
-  setInterval(() => { if (S.base?.manquants) { const avant = S.base; S.chargerBase(true).then(b => { if (b !== avant && !pile.length && !document.activeElement?.matches("input, textarea, select")) S.rafraichir(true); }).catch(() => {}); } }, 15000);
+  setInterval(() => { if (S.base?.manquants) { const avant = S.base; S.chargerBase(true).then(b => { if (b !== avant && !pile.length && !document.activeElement?.matches("input, textarea, select")) S.rafraichirDoux(); }).catch(() => {}); } }, 15000);
 };
 })();

@@ -465,6 +465,7 @@ def compacter(cle, d):
         "af": d.get("poster_path"), "fd": d.get("backdrop_path"), "im": ext.get("imdb_id") or d.get("imdb_id"),
         "vt": d.get("vote_average") or 0, "nv": d.get("vote_count") or 0, "pop": round(d.get("popularity") or 0, 1),
         "col": (d.get("belongs_to_collection") or {}).get("id"),
+        "coln": (d.get("belongs_to_collection") or {}).get("name"),
         "fmt": _format(type_, d, duree, genres),
         # pour la note prédite : les titres que TMDB recommande / juge proches, et les mots importants du synopsis
         "rec": [x["id"] for x in ((d.get("recommendations") or {}).get("results") or [])[:20] if x.get("id")],

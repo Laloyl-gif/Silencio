@@ -1,30 +1,29 @@
-"""Note prédite : ce que tu mettrais probablement à un titre que tu n'as pas vu. Une somme directe, au dixième :
+"""Note prédite : ce que tu mettrais probablement à un titre que tu n'as pas vu.
 
-    note prédite = base du public + Σ bonus/malus appris sur tes notes + proches/recos/amis + IA
+    note = départ + étirement + ce type de film + réalisateur + autres personnes, sagas, prix + proches/recos/amis + IA
+           puis répartition calquée sur tes vraies notes
 
-1. La base : la moyenne brute IMDb / Letterboxd (×2), sans aucun réajustement. Si l'un manque, l'autre ; sinon TMDB.
-   « Affinité par plateforme » : si, sur un genre, un réalisateur, une décennie…, tes notes suivent mieux IMDb (ou
-   Letterboxd), la base penche vers cette plateforme pour ces films-là — appris, et seulement si c'est net.
-2. Les bonus/malus : un modèle additif sur des milliers de traits (personnes rôle par rôle et toutes fonctions
-   confondues, genres, thèmes, pays, langue, décennie, saga, sociétés, durée, format, prix gagnés, nominations,
-   niveau du public) et leurs combinaisons (genre × niveau du public, genre × époque, deux genres, réalisateur × genre,
-   genre × durée, pays × genre). Chaque effet part de « ta moyenne contre celle du public sur ces films », et tous sont
-   ajustés ENSEMBLE (descente de coordonnées sur une régression ridge) : Nolan et Pattinson ne comptent pas deux fois
-   le même film. La confiance est progressive (≈ 30 % de l'écart pour 1 film, 55 % pour 3, 80 % pour 10, 92 % pour 30).
-   Tout joue dans les deux sens : un film moyen chez le public peut être fortement remonté, et inversement.
-3. Les films et histoires proches, les recommandations TMDB / IMDb / Letterboxd, tes amis (par genre : tu peux être
-   d'accord avec Lily sur l'horreur et pas sur la comédie) : des lignes à part, pondérées par ce qu'elles valent.
-4. L'IA : des arbres de décision sur ce qui reste (PC, tous les 25 films notés ; le téléphone reçoit les arbres).
+1. Départ : la moyenne brute IMDb / Letterboxd (×2), qui penche vers la plateforme que tu suis le mieux sur ce type de
+   films (appris). Sans note du public (film pas encore sorti) : le public estimé, d'après les films qui partagent sa
+   saga, son réalisateur, son scénariste, son chef op, ses acteurs et ses genres.
+2. Étirement : quand le public monte d'un point, de combien montes-tu ?
+3. Ce type de film : ton écart au public mesuré type par type (genres, thèmes comme « super-héros » ou « biopic »,
+   genre × époque, thème × époque, deux genres ensemble, genre × niveau du public, notoriété), combiné en moyenne
+   pondérée : un type précis et vu souvent pèse plus. Ta moyenne générale ne sert qu'en dernier recours.
+4. Le réalisateur d'abord, puis les autres personnes (coefficients de métiers appris), les sagas, les prix. Les
+   personnes que tu as étoilées partent d'un bonus appris par niveau d'étoiles, avec un petit minimum garanti.
+   Plafond doux : ±1,5 pour une personne, ±2,5 pour un réalisateur.
+5. Les films et histoires proches, les recommandations, tes amis (genre par genre), puis l'IA sur ce qui reste.
+6. La répartition : tes 10 % de films prédits les plus hauts reçoivent les notes de tes 10 % réels, etc. (au dixième).
 
-Pas de recentrage, pas de prudence : la somme est seulement bornée entre 0,5 et 10. Les évaluations sont honnêtes :
-chaque film est prédit sans sa propre note (validation croisée).
+Les évaluations sont honnêtes : chaque film est prédit sans sa propre note (validation croisée).
 """
 import math
 import random
 import time
 
 MINI = 10
-VERSION_IA = 5
+VERSION_IA = 6
 
 PERSONNES = {"real", "scen", "acteur", "musique", "image", "montage", "pers"}
 ROLES = ("scen", "musique", "image", "montage")
@@ -33,15 +32,23 @@ COEF0 = {"real": 1.0, "scen": 0.8, "image": 0.5, "musique": 0.4, "montage": 0.4,
 ACTEURS_2 = 0.6                     # acteurs 4 à 6 : 0,6 × le coefficient des acteurs (0,5 → 0,3)
 # pénalité ridge par famille : la confiance vaut n / (n + λ) (1 film 50 %, 3 films 75 %, 10 films 91 % pour les personnes)
 LAMBDA = {"real": 1.0, "scen": 1.0, "acteur": 1.0, "musique": 1.0, "image": 1.0, "montage": 1.0, "pers": 1.0,
-          "genre": 4, "decennie": 4, "motcle": 3, "saga": 1, "prix": 2, "nom": 3, "facon": 0.5,
-          "genre*niveau": 6, "genre*decennie": 6, "genre*genre": 6, "real*genre": 3, "aff": 8}
+          "saga": 1, "prix": 2, "nom": 3, "aff": 8}
 MAX_TRAITS = {"real": 3, "scen": 3, "acteur": 6, "musique": 2, "image": 2, "montage": 2}
 FAM_KNN = {"real": 3.0, "scen": 2.0, "acteur": 1.4, "musique": 1.2, "image": 1.2, "montage": 1.0, "motcle": 1.0, "saga": 3.0,
            "genre": .4, "decennie": .3}
 DEMI_VIE = 4.0
-GROUPES = {"themes": {"motcle", "prix", "nom", "saga"}, "genres": {"genre", "decennie"},
-           "combos": {"genre*niveau", "genre*decennie", "genre*genre", "real*genre"}, "aff": {"aff"}}
+GROUPES = {"real": {"real"}, "themes": {"prix", "nom", "saga"}, "aff": {"aff"}}
 GROUPE_DE = {f: g for g, fs in GROUPES.items() for f in fs}
+# types de film : (importance, nombre de films pour une confiance de 50 %)
+TYPES = {"genre": (1.0, 4), "motcle": (1.2, 8), "genre*decennie": (1.5, 5), "genre*genre": (1.2, 5), "genre*niveau": (1.2, 5),
+         "notoriete": (0.8, 5), "decennie": (0.6, 5), "motcle*decennie": (1.5, 6)}
+MINI_TYPE = {"motcle": 3, "motcle*decennie": 4}
+POIDS_GLOBAL = 0.3
+NOTORIETE = [(10000, "confidentiel"), (75000, "peu_connu"), (400000, "connu"), (10 ** 12, "blockbuster")]
+PLAFOND_REAL, PLAFOND_PERS = 2.5, 1.5
+ETOILES_MIN = {3: 0.2, 2: 0.12, 1: 0.06, 0: 0.02}
+LAMBDA_ETOILE = 3.0
+ESTIME = {"saga": 4.0, "real": 3.0, "scen": 1.5, "image": 1.0, "acteur": 0.7, "genre*decennie": 0.5, "genre": 0.3}
 NIVEAUX = [(6.0, "bas"), (6.8, "moyen"), (7.4, "bon"), (8.0, "tres_bon"), (99, "excellent")]
 
 
@@ -126,6 +133,65 @@ def segments_affinite(m):
     if m.get("a"):
         s.append("d:" + str(m["a"] // 10 * 10))
     return s
+
+
+def _plafond(c, L):
+    """Plafond doux : rien ne change jusqu'à 60 % du plafond, puis l'effet s'écrase en approchant du plafond."""
+    a = abs(c)
+    if a <= 0.6 * L:
+        return c
+    return math.copysign(0.6 * L + 0.4 * L * math.tanh((a - 0.6 * L) / (0.4 * L)), c)
+
+
+def notoriete(m):
+    v = m.get("iv") or 0
+    if not v:
+        return None
+    for s_, n in NOTORIETE:
+        if v < s_:
+            return n
+    return "blockbuster"
+
+
+def types_film(m):
+    """[(famille, id)] : les « types » d'un film, sur lesquels on mesure ton écart au public."""
+    g = [str(x) for x in (m.get("g") or [])[:4]]
+    dec = str(m["a"] // 10 * 10) if m.get("a") else None
+    pub = base_publique(m)
+    niv = _niveau(pub) if pub is not None else None
+    mcs = [str(k) for k in (m.get("mc") or [])[:40]]
+    t = [("genre", x) for x in g] + [("motcle", k) for k in mcs]
+    if dec:
+        t.append(("decennie", dec))
+        t += [("genre*decennie", f"{x}|{dec}") for x in g]
+        t += [("motcle*decennie", f"{k}|{dec}") for k in mcs]
+    if niv:
+        t += [("genre*niveau", f"{x}|{niv}") for x in g]
+    for a in range(len(g)):
+        for b in range(a + 1, len(g)):
+            x, y = sorted((g[a], g[b]))
+            t.append(("genre*genre", f"{x}|{y}"))
+    no = notoriete(m)
+    if no:
+        t.append(("notoriete", no))
+    return t
+
+
+def traits_estime(m):
+    """Ce qui sert à estimer la note du public d'un film qui n'en a pas encore."""
+    eq = m.get("eq") or {}
+    t = []
+    if m.get("col"):
+        t.append(("saga", str(m["col"])))
+    t += [("real", str(i)) for i in (m.get("re") or eq.get("real") or eq.get("createur") or [])[:2]]
+    t += [("scen", str(i)) for i in (eq.get("scen") or [])[:2]]
+    t += [("image", str(i)) for i in (eq.get("image") or [])[:1]]
+    t += [("acteur", str(i)) for i in (m.get("ca") or [])[:3]]
+    g = [str(x) for x in (m.get("g") or [])[:3]]
+    if m.get("a"):
+        t += [("genre*decennie", f"{x}|{m['a'] // 10 * 10}") for x in g]
+    t += [("genre", x) for x in g]
+    return t
 
 
 # ------------------------------------------------------------------ petites régressions (sans numpy)
@@ -234,10 +300,11 @@ def _boosting(Xb, y, tours=120, prof=3, pas=0.06, seed=7):
 
 class Modele:
     def __init__(self, notes, metas, details=None, amis=None, prix=None, dates=None, duels=None, recos=None, ia=None,
-                 lourd=False, coeurs=None, noms=None):
+                 lourd=False, coeurs=None, noms=None, etoiles=None):
         t0 = time.time()
         self.metas, self.details, self.prix, self.noms = metas, details or {}, prix or {}, noms or {}
         self.amis, self.recos_ext, self.coeurs = amis or {}, recos or {}, coeurs or {}
+        self.etoiles = {str(k): int(v) for k, v in (etoiles or {}).items()}
         self.films = [(c, float(n), metas[c]) for c, n in notes.items() if n is not None and metas.get(c)]
         self.n = len(self.films)
         self.cles = [c for c, _, _ in self.films]
@@ -245,10 +312,12 @@ class Modele:
         self.y = [n for _, n, _ in self.films]
         self.note_de = dict(zip(self.cles, self.y))
         self.mu = sum(self.y) / self.n if self.n else 6.5
+        self.m_b = 7.0
         self.beta, self.feat, self.lam = [], {}, []
         self.loo, self.mae, self.mae_base, self.biais, self.a_demi, self.a_un = {}, None, None, 0.0, None, None
         self.arbres, self.pas, self.ia_info, self.w2 = [], 0.06, None, [0.0] * 6
         self.st = {"N": {}}
+        self.pente, self.S, self.g, self.rep, self.P_pub, self.mu_etoile = 0.0, {}, 0.0, None, {}, {}
         if self.n < 3:
             return
         # poids des notes : les récentes comptent plus
@@ -265,24 +334,36 @@ class Modele:
         for k, c in enumerate(self.cles):
             if duels and c in duels:
                 yy[k] = min(10.0, max(0.5, yy[k] + 0.2 * math.tanh(duels[c])))
-        self.y_ap = yy
-        # ---- 1. la base du public, brute
-        self.base = [self._base(m) for _, _, m in self.films]
         sp = sum(self.poids)
-        self.m_b = sum(w * b for w, b in zip(self.poids, self.base)) / sp           # moyenne du public sur tes films
-        self.mu = sum(w * y for w, y in zip(self.poids, self.y)) / sp               # ta moyenne (les notes récentes comptent plus)
-        r0 = [yy[k] - self.base[k] for k in range(self.n)]
-        # ---- 2. les traits (et l'affinité par plateforme) en colonnes creuses
+        self.mu = sum(w * y for w, y in zip(self.poids, self.y)) / sp
+        # ---- 1. le départ : la note du public, ou le public estimé
+        pubs = [base_publique(m) for _, _, m in self.films]
+        avec = [k for k in range(self.n) if pubs[k] is not None]
+        self.m_b = (sum(self.poids[k] * pubs[k] for k in avec) / sum(self.poids[k] for k in avec)) if avec else self.mu
+        for k in avec:
+            for t in traits_estime(self.films[k][2]):
+                e = self.P_pub.setdefault(t, [0.0, 0])
+                e[0] += pubs[k]
+                e[1] += 1
+        self.base = [pubs[k] if pubs[k] is not None else self._estimer(self.films[k][2])[0] for k in range(self.n)]
+        self.xb = [b - self.m_b for b in self.base]
+        self.r0 = [yy[k] - self.base[k] for k in range(self.n)]
+        self.ty = [types_film(m) for _, _, m in self.films]
+        # ---- 2. les traits (personnes, sagas, prix, plateforme) en colonnes creuses
         self.tr = {c: traits(m, self.prix.get(c, ()), self.noms.get(c, ())) for c, _, m in self.films}
-        lignes = []
-        for c, _, m in self.films:
-            lignes.append(self._ligne(c, m, creer=True))
+        self.lignes = lignes = [self._ligne(c, m, creer=True) for c, _, m in self.films]
         p = len(self.feat)
         self.cols = [[] for _ in range(p)]
         for i, l in enumerate(lignes):
             for j, x in l:
                 self.cols[j].append((i, x))
-        # statistiques par trait, pour expliquer (ta moyenne contre celle du public sur ses films)
+        self.fam_de, self.pid_de = [None] * p, [None] * p
+        for (fam, i), j in self.feat.items():
+            self.fam_de[j] = fam
+            if fam in PERSONNES:
+                self.pid_de[j] = i
+        self.cols_real = [j for j in range(p) if self.fam_de[j] == "real"]
+        self.cols_autres = [j for j in range(p) if self.fam_de[j] != "real"]
         self.stat = [None] * p
         for j, col in enumerate(self.cols):
             n, sy, sb = 0, 0.0, 0.0
@@ -291,38 +372,60 @@ class Modele:
                 sy += self.y[i]
                 sb += self.base[i]
             self.stat[j] = (n, sy / n if n else 0.0, sb / n if n else 0.0)
-        self.st = {"N": {k: self.stat[j][0] for k, j in self.feat.items() if k[0] not in ("aff", "facon")}}
-        # la confiance de chaque type de trait est réglée sur tes notes : pour chaque groupe (personnes, thèmes, genres,
-        # combinaisons, affinité), on essaie plusieurs niveaux de confiance et on garde celui qui se trompe le moins
-        self.fam_de = [None] * p
-        for (fam, i), j in self.feat.items():
-            self.fam_de[j] = fam
+        self.st = {"N": {k: self.stat[j][0] for k, j in self.feat.items() if k[0] != "aff"}}
+        for t in {t for l in self.ty for t in l}:
+            if t[0] in ("genre", "motcle"):
+                self.st["N"][t] = sum(1 for l in self.ty if t in l)
         self.mult = {g: 1.0 for g in GROUPES}
         self.coefs = dict(COEF0)
+        self.prior, self.plancher = [0.0] * p, [None] * p
         self._appliquer_coefs()
+        self._appliquer_mult()
+        tous = list(range(self.n))
         ordre = list(range(self.n))
         random.Random(5).shuffle(ordre)
+        # les étoiles : de combien tes films avec une personne étoilée dépassent ce que le départ, l'étirement et le
+        # type prévoient, niveau par niveau ; ce chiffre devient le point de départ de chaque personne étoilée
+        pente, S, g = self._etape_types(tous)
+        u = [self.r0[i] - pente * self.xb[i] - self._decalage(self.ty[i], S, g) for i in tous]
+        par_niv = {}
+        for j in range(p):
+            pid = self.pid_de[j]
+            if self.fam_de[j] == "pers" and pid in self.etoiles:
+                col = self.cols[j]
+                n = len(col)
+                moy = sum(u[i] for i, _ in col) / n
+                e = par_niv.setdefault(self.etoiles[pid], [0.0, 0.0])
+                e[0] += moy * n / (n + 1)
+                e[1] += n / (n + 1)
+        for niv, mini in ETOILES_MIN.items():
+            e = par_niv.get(niv)
+            self.mu_etoile[niv] = round(max(mini, e[0] / e[1] if e and e[1] else mini), 3)
+        for j in range(p):
+            pid = self.pid_de[j]
+            if self.fam_de[j] == "pers" and pid in self.etoiles:
+                self.prior[j] = self.mu_etoile[self.etoiles[pid]]
+                self.plancher[j] = ETOILES_MIN[self.etoiles[pid]]
 
         def erreur_cv(nb=3):
             tot = 0.0
             for b in range(nb):
                 test = ordre[b::nb]
                 ts = set(test)
-                app = [i for i in range(self.n) if i not in ts]
-                beta_b = self._descente(lignes, r0, app, passes=8)
-                tot += sum(self.poids[i] * abs(r0[i] - sum(beta_b[j] * x for j, x in lignes[i])) for i in test)
+                app = [i for i in tous if i not in ts]
+                etat = self._ajuster(app, passes=8)
+                tot += sum(self.poids[i] * abs(self.r0[i] - self._prevoir(i, etat)) for i in test)
             return tot
 
-        mult_recu = (ia or {}).get("mult") if (ia or {}).get("v") == VERSION_IA else None
-        if mult_recu and not lourd:
-            self.mult.update(mult_recu)                  # réglages calculés sur le PC : pas besoin de les refaire
+        recu = (ia or {}).get("mult") if (ia or {}).get("v") == VERSION_IA else None
+        if recu and not lourd:
+            self.mult.update(recu)                  # réglages calculés sur le PC : pas besoin de les refaire
             self.coefs.update((ia or {}).get("coefs") or {})
             self._appliquer_mult()
             self._appliquer_coefs()
         elif self.n >= 40:
-            # 1) les coefficients des métiers, en partant de ceux de départ (réalisation 1, scénario 0,8…)
-            self._appliquer_mult()
             meilleure = erreur_cv()
+
             def chercher(lire, ecrire, facteurs, bornes):
                 """Essaie de baisser puis de monter un réglage, tant que l'erreur (sur des films mis de côté) diminue."""
                 nonlocal meilleure
@@ -347,84 +450,74 @@ class Modele:
                 def ecrire_coef(v, r=r):
                     self.coefs[r] = v
                     self._appliquer_coefs()
-                chercher(lambda r=r: self.coefs[r], ecrire_coef, (0.6, 1.5), (0.05, 1.6))
-            # 2) la confiance des autres traits (thèmes, genres, combinaisons, plateformes)
-            for g in GROUPES:
-                def ecrire_mult(v, g=g):
-                    self.mult[g] = v
+                chercher(lambda r=r: self.coefs[r], ecrire_coef, (1.4, 0.7) if r == "real" else (0.6, 1.5),
+                         (1.0, 2.0) if r == "real" else (0.05, 1.6))
+            for g_ in GROUPES:
+                def ecrire_mult(v, g_=g_):
+                    self.mult[g_] = v
                     self._appliquer_mult()
-                chercher(lambda g=g: self.mult[g], ecrire_mult, (2.0, 0.5), (0.25, 16.0))
-        self.beta = self._descente(lignes, r0, list(range(self.n)))
-        s1 = [sum(self.beta[j] * x for j, x in l) for l in lignes]
+                chercher(lambda g_=g_: self.mult[g_], ecrire_mult, (2.0, 0.5), (0.5, 4.0) if g_ == "real" else (0.25, 16.0))
+        etat = self._ajuster(tous)
+        self.pente, self.S, self.g, self.beta = etat
+        self._W = [sum(self.poids[i] * x * x for i, x in col) for col in self.cols]
         # prédictions honnêtes : chaque film est prédit par un modèle qui n'a pas vu sa note (validation croisée en 5 blocs)
-        s1_cv = [0.0] * self.n
+        s1_cv, comp_cv = [0.0] * self.n, [None] * self.n
         for b in range(5):
             test = set(ordre[b::5])
-            app = [i for i in range(self.n) if i not in test]
-            beta_b = self._descente(lignes, r0, app, depart=self.beta, passes=8)
+            app = [i for i in tous if i not in test]
+            et = self._ajuster(app, passes=8, depart=self.beta)
             for i in test:
-                s1_cv[i] = sum(beta_b[j] * x for j, x in lignes[i])
-        res1 = [r0[k] - s1_cv[k] for k in range(self.n)]
+                comp_cv[i] = self._prevoir(i, et, parts=True)
+                s1_cv[i] = sum(comp_cv[i])
+        res1 = [self.r0[k] - s1_cv[k] for k in range(self.n)]
         self.res1 = dict(zip(self.cles, res1))
         # ---- 3. films/histoires proches, recommandations, amis : sur ce qui reste
         self._index_proches()
         self.amis_k = self._amis_stats()
         X2 = [self._signaux2(c, m, exclure=c) for c, _, m in self.films]
-        self.w2, loo2 = _ridge_dense(X2, res1, 3.0 + 0.01 * self.n, self.poids)
+        self.w2, _ = _ridge_dense(X2, res1, 3.0 + 0.01 * self.n, self.poids)
         self.w2 = [max(0.0, w) for w in self.w2]
         s2_cv = [sum(w * x for w, x in zip(self.w2, X2[k])) for k in range(self.n)]
         res2 = [res1[k] - s2_cv[k] for k in range(self.n)]
         honnete = [self.base[k] + s1_cv[k] + s2_cv[k] for k in range(self.n)]
-        # ---- 4. l'IA (arbres) sur ce qui reste encore
-        Z = [self._entree_ia(self.films[k][2], self.base[k], s1_cv[k], X2[k]) for k in range(self.n)]
+        # ---- 4. l'IA (arbres) sur ce qui reste encore ; elle voit la fiche ET tes goûts (calculés sans la note du film)
+        Z = [self._entree_ia(self.films[k][2], self.base[k], comp_cv[k], X2[k], pubs[k] is None) for k in range(self.n)]
         self.seuils = [_seuils([z[j] for z in Z]) for j in range(len(Z[0]))]
         Zb = [_ranger(z, self.seuils) for z in Z]
         if lourd and self.n >= 60:
-            tours = 160 if self.n >= 300 else 90
-            ordre = list(range(self.n))
-            random.Random(3).shuffle(ordre)
+            tours = 320 if self.n >= 300 else 160
+            prof = 4 if self.n >= 200 else 3
+            ordre3 = list(range(self.n))
+            random.Random(3).shuffle(ordre3)
             cv = [0.0] * self.n
             for b in range(3):
-                test = set(ordre[b::3])
+                test = set(ordre3[b::3])
                 app = [i for i in range(self.n) if i not in test]
-                arb = _boosting([Zb[i] for i in app], [res2[i] for i in app], tours=tours)
+                arb = _boosting([Zb[i] for i in app], [res2[i] for i in app], tours=tours, prof=prof, pas=self.pas)
                 for i in test:
                     cv[i] = self.pas * sum(_valeur(a, Zb[i]) for a in arb)
             avec = [h + c for h, c in zip(honnete, cv)]
             err = lambda l: sum(abs(self._borne(v) - self.y[k]) for k, v in enumerate(l))
             utile = err(avec) < err(honnete) - 0.002 * self.n      # l'IA n'est gardée que si elle fait mieux, prouvé sur des films qu'elle n'a pas vus
-            self.ia_info = {"v": VERSION_IA, "t": time.time(), "n": self.n, "tours": tours, "utile": utile}
+            self.ia_info = {"v": VERSION_IA, "t": time.time(), "n": self.n, "tours": tours, "prof": prof, "utile": utile}
             if utile:
-                self.arbres = _boosting(Zb, res2, tours=tours)
+                self.arbres = _boosting(Zb, res2, tours=tours, prof=prof, pas=self.pas)
                 honnete = avec
         elif ia and ia.get("v") == VERSION_IA:
             if ia.get("arbres") and len(ia.get("seuils") or []) == len(Z[0]):
                 self.arbres, self.seuils = ia["arbres"], ia["seuils"]
                 honnete = [h + self.pas * sum(_valeur(a, _ranger(z, self.seuils)) for a in self.arbres) for h, z in zip(honnete, Z)]
-            self.ia_info = {k: ia.get(k) for k in ("v", "t", "n", "tours", "utile")}
+            self.ia_info = {k: ia.get(k) for k in ("v", "t", "n", "tours", "prof", "utile")}
             self.ia_info["recue"] = True
-        # ---- 5. l'amplification : tes goûts sont plus tranchés que la somme ne le dit ? On mesure, sur les prédictions
-        # honnêtes, combien tu t'écartes vraiment de ta moyenne quand la somme s'en écarte d'un point (vers le haut et
-        # vers le bas séparément). Jamais de recentrage : le facteur est au moins 1.
-        self.amp = {}
-        for sens in (1, -1):
-            num = den = 0.0
-            nb = 0
-            for k in range(self.n):
-                d = honnete[k] - self.mu
-                if d * sens > 0:
-                    num += self.poids[k] * d * (self.y[k] - self.mu)
-                    den += self.poids[k] * d * d
-                    nb += 1
-            k_ = num / den if den > 1e-9 else 1.0
-            k_ = 1.0 + (k_ - 1.0) * nb / (nb + 20.0)
-            self.amp["haut" if sens > 0 else "bas"] = round(min(2.5, max(1.0, k_)), 3)
-        honnete = [self._amplifier(h) for h in honnete]
-        fin = [self._borne(h) for h in honnete]
+        # ---- 5. la répartition : tes films prédits les plus hauts reçoivent les notes de tes films les plus hauts
+        self.honnete = dict(zip(self.cles, honnete))
+        self._repartition(honnete)
+        fin = [self._borne(self._mapper(h)) for h in honnete]
         self.loo = dict(zip(self.cles, fin))
         ec = [abs(fin[k] - self.y[k]) for k in range(self.n)]
         self.mae = sum(ec) / self.n
         self.mae_base = sum(abs(self._borne(self.base[k]) - self.y[k]) for k in range(self.n)) / self.n
+        self.mae_somme = sum(abs(self._borne(honnete[k]) - self.y[k]) for k in range(self.n)) / self.n   # avant la répartition
         self.biais = sum(fin[k] - self.y[k] for k in range(self.n)) / self.n
         self.a_demi = sum(1 for e in ec if e <= 0.5) / self.n
         self.a_un = sum(1 for e in ec if e <= 1.0) / self.n
@@ -440,45 +533,211 @@ class Modele:
         self.duree = round(time.time() - t0, 2)
 
     # -------------------------------------------------------------- briques
-    def _amplifier(self, v):
-        d = v - self.mu
-        amp = getattr(self, "amp", None) or {}
-        return self.mu + d * (amp.get("haut", 1.0) if d > 0 else amp.get("bas", 1.0))
+    def _estimer(self, m):
+        """Le public estimé d'un film sans note : moyenne pondérée des notes du public des films qui partagent sa saga,
+        son réalisateur, son scénariste, son chef op, ses acteurs et ses genres."""
+        num, den, src = POIDS_GLOBAL * self.m_b, POIDS_GLOBAL, []
+        for t in traits_estime(m):
+            e = self.P_pub.get(t)
+            if e:
+                moy, n = e[0] / e[1], e[1]
+                w = ESTIME[t[0]] * n / (n + 1.0)
+                num += w * moy
+                den += w
+                src.append((t[0], t[1], round(moy, 2), n, w))
+        tot = den
+        src = [{"famille": f, "id": i, "moy": mo, "n": n, "poids": round(w / tot, 2)} for f, i, mo, n, w in sorted(src, key=lambda x: -x[4])]
+        return num / den, src
+
+    def _depart(self, m):
+        b = base_publique(m)
+        if b is not None:
+            return b, None
+        if not self.P_pub:
+            return self.mu, []
+        return self._estimer(m)
+
+    def _base(self, m):
+        return self._depart(m)[0]
+
+    def _stats_types(self, idx, u):
+        """Par type : [Σ écart, Σ poids, nb de films, Σ tes notes, Σ public, confiance, écart (tiré vers 0 s'il y a peu de films)]."""
+        S = {}
+        sw = sg = 0.0
+        for i in idx:
+            w = self.poids[i]
+            sw += w
+            sg += w * u[i]
+            for t in self.ty[i]:
+                e = S.get(t)
+                if e is None:
+                    e = S[t] = [0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0]
+                e[0] += w * u[i]
+                e[1] += w
+                e[2] += 1
+                e[3] += w * self.y[i]
+                e[4] += w * self.base[i]
+        for t, e in list(S.items()):
+            if e[2] < MINI_TYPE.get(t[0], 1) or t[0] not in TYPES:
+                del S[t]
+                continue
+            K = TYPES[t[0]][1]
+            e[5] = e[2] / (e[2] + K)
+            e[6] = e[0] / (e[1] + K / 2)
+        return S, (sg / sw if sw else 0.0)
+
+    def _decalage(self, types, S, g, detail=False):
+        """Ton écart au public pour ce type de film : moyenne pondérée des écarts mesurés type par type."""
+        fams = {}
+        for t in types:
+            e = S.get(t)
+            if e is None:
+                continue
+            c = e[5]
+            f = fams.get(t[0])
+            if f is None:
+                f = fams[t[0]] = [0.0, 0.0, 0.0, []]
+            f[0] += c * e[6]
+            f[1] += c
+            if c > f[2]:
+                f[2] = c
+            if detail:
+                f[3].append((t, c, e))
+        num, den = POIDS_GLOBAL * g, POIDS_GLOBAL
+        for fam, f in fams.items():
+            w = TYPES[fam][0] * f[2]
+            num += w * f[0] / f[1]
+            den += w
+        v = num / den
+        if not detail:
+            return v
+        parts = []
+        for fam, (scd, sc, cm, l) in fams.items():
+            wf = TYPES[fam][0] * cm / den
+            for t, c, e in l:
+                parts.append({"famille": t[0], "id": t[1], "ecart": round(e[0] / e[1], 2), "retenu": round(e[6], 2), "n": e[2],
+                              "ta_moy": round(e[3] / e[1], 2), "pub_moy": round(e[4] / e[1], 2), "confiance": round(c, 2),
+                              "poids": round(wf * c / sc, 3), "c": round(wf * c / sc * e[6], 3)})
+        parts.sort(key=lambda d: -abs(d["c"]))
+        return v, parts, round(POIDS_GLOBAL / den, 3), round(g, 2)
+
+    def _etape_types(self, idx):
+        """Étirement et décalage par type, ajustés ensemble (quelques allers-retours)."""
+        pente = 0.0
+        for _ in range(4):
+            u = [self.r0[i] - pente * self.xb[i] for i in range(self.n)]
+            S, g = self._stats_types(idx, u)
+            num = den = 0.0
+            for i in idx:
+                w = self.poids[i]
+                num += w * self.xb[i] * (self.r0[i] - self._decalage(self.ty[i], S, g))
+                den += w * self.xb[i] ** 2
+            pente = num / (den + 1.0)
+        u = [self.r0[i] - pente * self.xb[i] for i in range(self.n)]
+        S, g = self._stats_types(idx, u)
+        return pente, S, g
+
+    def _ajuster(self, idx, passes=18, depart=None):
+        pente, S, g = self._etape_types(idx)
+        r1 = [0.0] * self.n
+        for i in idx:
+            r1[i] = self.r0[i] - pente * self.xb[i] - self._decalage(self.ty[i], S, g)
+        # le réalisateur d'abord, puis le reste sur ce qu'il laisse
+        beta = self._descente(self.lignes, r1, idx, depart=depart, passes=passes, cols=self.cols_real)
+        beta = self._descente(self.lignes, r1, idx, depart=beta, passes=passes, cols=self.cols_autres)
+        return pente, S, g, beta
+
+    def _prevoir(self, i, etat, parts=False):
+        pente, S, g, beta = etat
+        a, b = pente * self.xb[i], self._decalage(self.ty[i], S, g)
+        reel, reste = self._somme(self.lignes[i], beta)
+        return (a, b, reel, reste) if parts else a + b + reel + reste
+
+    def _somme(self, l, beta, extra=None, detail=False):
+        """(part des réalisateurs, le reste) avec le plafond doux par personne (±2,5 réalisateur, ±1,5 sinon)."""
+        reel = reste = 0.0
+        par, reals = {}, set()
+        for j, x in l:
+            c = beta[j] * x
+            pid = self.pid_de[j]
+            if pid is None:
+                reste += c
+            else:
+                par[pid] = par.get(pid, 0.0) + c
+                if self.fam_de[j] == "real":
+                    reals.add(pid)
+        for pid, c in (extra or {}).items():
+            par[pid] = par.get(pid, 0.0) + c
+        caps = {}
+        for pid, c in par.items():
+            v = _plafond(c, PLAFOND_REAL if pid in reals else PLAFOND_PERS)
+            if pid in self.etoiles:                  # une personne étoilée garde toujours un petit bonus, tous rôles confondus
+                v = max(v, ETOILES_MIN[self.etoiles[pid]])
+            caps[pid] = (c, v)
+            if pid in reals:
+                reel += v
+            else:
+                reste += v
+        return (reel, reste, caps) if detail else (reel, reste)
+
+    def _repartition(self, honnete):
+        if self.n < 30:
+            self.rep = None
+            return
+        Y = sorted(min(10.0, max(0.5, y + d)) for y in self.y for d in (-0.2, -0.1, 0.0, 0.1, 0.2))
+        P = sorted(honnete)
+        q = lambda l, a: l[min(len(l) - 1, int(a * (len(l) - 1)))] + (l[min(len(l) - 1, int(a * (len(l) - 1)) + 1)] - l[min(len(l) - 1, int(a * (len(l) - 1)))]) * (a * (len(l) - 1) - int(a * (len(l) - 1)))
+        xs, ys = [], []
+        for k in range(101):
+            a = k / 100
+            x, yv = q(P, a), q(Y, a)
+            if xs and x <= xs[-1] + 1e-9:
+                ys[-1] = (ys[-1] + yv) / 2
+                continue
+            xs.append(x)
+            ys.append(yv)
+        self.rep = (xs, ys) if len(xs) >= 5 else None
+
+    def _mapper(self, v):
+        if not self.rep:
+            return v
+        xs, ys = self.rep
+        if v <= xs[0]:
+            return ys[0] + (v - xs[0])
+        if v >= xs[-1]:
+            return ys[-1] + (v - xs[-1])
+        lo, hi = 0, len(xs) - 1
+        while hi - lo > 1:
+            mid = (lo + hi) // 2
+            if xs[mid] <= v:
+                lo = mid
+            else:
+                hi = mid
+        t = (v - xs[lo]) / (xs[hi] - xs[lo])
+        return ys[lo] + t * (ys[hi] - ys[lo])
 
     def _appliquer_coefs(self):
         self.cf = [self.coefs.get(fam, 1.0) for fam in self.fam_de]
 
-    def _base(self, m):
-        b = base_publique(m)
-        return b if b is not None else self.mu
-
     def _ligne(self, c, m, creer=False, tr=None):
-        """[(colonne, valeur)] d'un film : ses traits, et l'écart IMDb − Letterboxd par segment (affinité)."""
+        """[(colonne, valeur)] d'un film : ses personnes, sa saga, ses prix, et l'écart IMDb − Letterboxd (affinité)."""
         l = []
         for fam, i, w in (tr if tr is not None else self.tr[c]):
+            if fam not in LAMBDA:
+                continue                        # genres, thèmes, époques : dans « ce type de film »
             k = (fam, i)
             j = self.feat.get(k)
             if j is None:
                 if not creer:
                     continue
                 j = self.feat[k] = len(self.feat)
-                self.lam.append(LAMBDA.get(fam, 5))
+                self.lam.append(LAMBDA[fam])
             l.append((j, w))
-        # ta façon de noter : un décalage (tu notes plus haut ou plus bas que le public) et un étirement (quand le public
-        # monte d'un point, tu montes de plus ou de moins d'un point)
-        for k, x in ((("facon", "decalage"), 1.0), (("facon", "etirement"), self._base(m) - self.m_b)):
-            j = self.feat.get(k)
-            if j is None:
-                if not creer:
-                    continue
-                j = self.feat[k] = len(self.feat)
-                self.lam.append(LAMBDA["facon"])
-            l.append((j, x))
         ir, lb, _ = notes_publiques(m)
         if ir is not None and lb is not None and abs(ir - lb) > 0.05:
             d = (ir - lb) / 2                   # > 0 : pencher vers IMDb monte la base
-            for s in segments_affinite(m):
-                k = ("aff", s)
+            for s_ in segments_affinite(m):
+                k = ("aff", s_)
                 j = self.feat.get(k)
                 if j is None:
                     if not creer:
@@ -492,29 +751,33 @@ class Modele:
         for j, fam in enumerate(self.fam_de):
             self.lam[j] = LAMBDA.get(fam, 5) * self.mult.get(GROUPE_DE.get(fam), 1.0)
 
-    def _descente(self, lignes, r, garder, depart=None, passes=18):
-        """Ridge pondérée par descente de coordonnées : tous les effets ajustés ensemble."""
+    def _descente(self, lignes, r, garder, depart=None, passes=18, cols=None):
+        """Ridge pondérée par descente de coordonnées : les effets de « cols » ajustés ensemble (les autres restent fixes).
+        Une personne étoilée part de son bonus d'étoiles (et ne descend pas sous le minimum garanti)."""
         p = len(self.feat)
         g = set(garder)
         beta = list(depart) if depart else [0.0] * p
         e = [0.0] * self.n
         for i in garder:
             e[i] = r[i] - sum(beta[j] * x for j, x in lignes[i])
-        W = [0.0] * p
-        for j, col in enumerate(self.cols):
-            W[j] = sum(self.poids[i] * x * x for i, x in col if i in g)
-        if not depart:
-            self._W = W
+        cols = range(p) if cols is None else cols
+        W = {}
+        for j in cols:
+            W[j] = sum(self.poids[i] * x * x for i, x in self.cols[j] if i in g)
         for _ in range(passes):
             dmax = 0.0
-            for j, col in enumerate(self.cols):
+            for j in cols:
                 if not W[j]:
                     continue
                 num = 0.0
+                col = self.cols[j]
                 for i, x in col:
                     if i in g:
                         num += self.poids[i] * x * (e[i] + x * beta[j])
-                nb = self.cf[j] * num / (W[j] + self.lam[j])        # coefficient du métier (1 hors personnes)
+                lam = LAMBDA_ETOILE if self.plancher[j] is not None else self.lam[j]
+                nb = self.cf[j] * (num + lam * self.prior[j]) / (W[j] + lam)
+                if self.plancher[j] is not None:
+                    nb = max(nb, self.plancher[j])
                 d = nb - beta[j]
                 if d:
                     for i, x in col:
@@ -657,23 +920,6 @@ class Modele:
 
     GENRES_IA = [18, 35, 28, 53, 27, 878, 10749, 80, 99, 16, 12, 14, 9648, 10752, 36, 10402, 37]
 
-    def _entree_ia(self, m, base, s1=None, x2=None):
-        """Ce que voient les arbres : seulement la fiche (rien de calculé à partir de tes notes, pour ne pas tricher)."""
-        ir, lb, vt = notes_publiques(m)
-        g = set(m.get("g") or [])
-        return [base, ir or 0.0, lb or 0.0, (ir - lb) if ir and lb else 0.0, math.log10(1 + (m.get("iv") or m.get("nv") or 0)),
-                (m.get("r") or 0) / 60.0, ((m.get("a") or 2005) - 2005) / 20.0, 1.0 if m.get("ty") == "t" else 0.0,
-                1.0 if m.get("l") == "en" else 0.0, 1.0 if m.get("l") == "fr" else 0.0, float(len(m.get("p") or []))] + [1.0 if x in g else 0.0 for x in self.GENRES_IA]
-
-    @staticmethod
-    def _borne(v):
-        return min(10.0, max(0.5, v))
-
-    def exporter_ia(self):
-        if not self.ia_info or self.ia_info.get("recue"):
-            return None
-        return dict(self.ia_info, arbres=self.arbres, seuils=self.seuils, mult=self.mult, coefs=self.coefs)
-
     def proba_coeur(self, p):
         b = round(p * 2) / 2
         tot, nc = 0, 0.0
@@ -686,34 +932,75 @@ class Modele:
         return (nc + 2 * self.taux_coeur) / (tot + 2) if tot or self.n else self.taux_coeur
 
     # -------------------------------------------------------------- prédire
+    def _entree_ia(self, m, base, comps=None, x2=None, estime=False):
+        """Ce que voient les arbres : la fiche, et tes goûts déjà calculés (sans la note du film lui-même)."""
+        ir, lb, vt = notes_publiques(m)
+        g = set(m.get("g") or [])
+        a, b, reel, reste = comps or (0.0, 0.0, 0.0, 0.0)
+        eq = m.get("eq") or {}
+        ids = [str(i) for i in list((m.get("re") or [])[:3]) + list((m.get("ca") or [])[:6]) + [x for r in ROLES for x in (eq.get(r) or [])[:2]]]
+        et = max([self.etoiles.get(i, -1) for i in ids] or [-1])
+        return [base, ir or 0.0, lb or 0.0, (ir - lb) if ir and lb else 0.0, math.log10(1 + (m.get("iv") or m.get("nv") or 0)),
+                (m.get("r") or 0) / 60.0, ((m.get("a") or 2005) - 2005) / 20.0, 1.0 if m.get("ty") == "t" else 0.0,
+                1.0 if estime else 0.0, a, b, reel, reste, float(et), 1.0 if m.get("col") else 0.0] \
+            + list((x2 or [0.0] * 5)[:5]) + [1.0 if x in g else 0.0 for x in self.GENRES_IA]
+
+    @staticmethod
+    def _borne(v):
+        return min(10.0, max(0.5, v))
+
+    def exporter_ia(self):
+        if not self.ia_info or self.ia_info.get("recue"):
+            return None
+        return dict(self.ia_info, arbres=self.arbres, seuils=self.seuils, mult=self.mult, coefs=self.coefs)
+
+    def _etoiles_extra(self, tr):
+        """Les personnes étoilées que tu n'as encore vues dans aucun film : leur bonus d'étoiles, tel quel."""
+        ex = {}
+        for fam, i, w in tr:
+            if fam == "pers" and i in self.etoiles and ("pers", i) not in self.feat:
+                ex[i] = self.coefs.get("pers", 1.0) * self.mu_etoile.get(self.etoiles[i], 0.0)
+        return ex
+
     def predire(self, m, detail=False, cle=None):
         cle = cle or m.get("k")
-        base = self._base(m)
+        base, src = self._depart(m)
         if not self.beta:
             p = self._borne(base)
             return {"pred": round(p, 1), "base": round(p, 1), "pourquoi": []} if detail else round(p, 1)
         tr = traits(m, self.prix.get(cle, ()), self.noms.get(cle, ()))
         l = self._ligne(cle, m, tr=tr)
-        s1 = sum(self.beta[j] * x for j, x in l)
+        extra = self._etoiles_extra(tr)
+        ty = types_film(m)
+        etir = self.pente * (base - self.m_b)
+        dec = self._decalage(ty, self.S, self.g)
+        reel, reste, caps = self._somme(l, self.beta, extra, detail=True)
         ex = cle if cle in self.idx else None
         x2, vois, vsy, vers, de, am = self._signaux2(cle, m, exclure=ex, detail=True, tr=tr)
         s2 = [w * x for w, x in zip(self.w2, x2)]
         ia = 0.0
         if self.arbres:
-            z = self._entree_ia(m, base, s1, x2)
+            z = self._entree_ia(m, base, (etir, dec, reel, reste), x2, src is not None)
             ia = self.pas * sum(_valeur(a, _ranger(z, self.seuils)) for a in self.arbres)
-        somme = base + s1 + sum(s2) + ia
-        amp = self._amplifier(somme) - somme
-        p = self._borne(somme + amp)
+        somme = base + etir + dec + reel + reste + sum(s2) + ia
+        p = self._borne(self._mapper(somme))
         if not detail:
             return round(p, 1)
-        return self._expliquer(m, cle, p, base, l, s2, vois, vsy, vers, de, am, ia, amp, somme)
+        return self._expliquer(m, cle, p, base, src, ty, etir, l, caps, extra, s2, vois, vsy, vers, de, am, ia, somme)
 
-    def _expliquer(self, m, cle, p, base, l, s2, vois, vsy, vers, de, am, ia, amp=0.0, somme=None):
+    def _expliquer(self, m, cle, p, base, src, ty, etir, l, caps, extra, s2, vois, vsy, vers, de, am, ia, somme):
         inv = getattr(self, "_inv", None)
         if inv is None:
             inv = self._inv = {j: k for k, j in self.feat.items()}
         lignes = []
+        # ce type de film
+        dec, parts, w_glob, g = self._decalage(ty, self.S, self.g, detail=True)
+        if abs(dec) >= 0.01:
+            lignes.append({"famille": "type", "id": "", "c": round(dec, 3), "types": parts[:14], "poids_global": w_glob, "global": g,
+                           "ta_moy": round(self.mu, 2), "pub_moy": round(self.m_b, 2)})
+        if abs(etir) >= 0.01:
+            lignes.append({"famille": "facon", "id": "etirement", "c": round(etir, 3), "pente": round(1 + self.pente, 2), "public": round(base, 2),
+                           "pub_moy": round(self.m_b, 2), "exemples": [[v, round(v + self.pente * (v - self.m_b), 1)] for v in (6.0, 7.0, 8.0, 8.5)]})
         aff = 0.0
         pers = {}
         for j, x in l:
@@ -722,41 +1009,45 @@ class Modele:
             if fam == "aff":
                 aff += c
                 continue
-            if fam == "facon":
-                if abs(c) >= 0.01:
-                    d = {"famille": "facon", "id": i, "c": round(c, 3), "ta_moy": round(self.mu, 2), "pub_moy": round(self.m_b, 2)}
-                    if i == "etirement":
-                        pente = 1 + self.beta[j]
-                        a0 = self.beta[self.feat[("facon", "decalage")]]
-                        d.update(pente=round(pente, 2), public=round(base, 2),
-                                 exemples=[[v, round(v + a0 + self.beta[j] * (v - self.m_b), 1)] for v in (6.0, 7.0, 8.0, 8.5)])
-                    else:
-                        d["decalage"] = round(self.beta[j], 2)
-                    lignes.append(d)
-                continue
-            if abs(c) < 0.005:
-                continue
             n, my, mb = self.stat[j]
             W = self._W[j]
+            lam = LAMBDA_ETOILE if self.plancher[j] is not None else self.lam[j]
             d = {"famille": fam, "id": i, "c": round(c, 3), "n": n, "ta_moy": round(my, 2), "pub_moy": round(mb, 2),
-                 "ecart": round(my - mb, 2), "confiance": round(W / (W + self.lam[j]), 2), "effet": round(self.beta[j], 3), "poids": round(x, 2)}
+                 "ecart": round(my - mb, 2), "confiance": round(W / (W + lam), 2), "effet": round(self.beta[j], 3), "poids": round(x, 2)}
             if fam in COEF0:
                 d["coef"] = round(self.coefs[fam], 2)
+            if fam == "pers" and i in self.etoiles:
+                d.update(etoiles=self.etoiles[i], depart=self.mu_etoile[self.etoiles[i]], minimum=ETOILES_MIN[self.etoiles[i]])
             if fam in PERSONNES:
                 e = pers.setdefault(i, {"famille": fam, "id": i, "c": 0.0, "roles": [], "parts": []})
-                e["c"] += c
                 e["parts"].append(d)
                 if fam != "pers" and fam not in e["roles"]:
                     e["roles"].append(fam)
                 if e["famille"] == "pers" and fam != "pers":
                     e["famille"] = fam
-            else:
+                if fam == "real":
+                    e["famille"] = "real"
+            elif abs(c) >= 0.005:
                 lignes.append(d)
-        for e in pers.values():
+        for i, v in extra.items():
+            pers[i] = {"famille": "pers", "id": i, "c": 0.0, "roles": [], "parts": [{"famille": "pers", "id": i, "c": round(v, 3), "n": 0,
+                       "etoiles": self.etoiles[i], "depart": self.mu_etoile[self.etoiles[i]], "minimum": ETOILES_MIN[self.etoiles[i]], "coef": round(self.coefs.get("pers", 1), 2)}]}
+        for i, e in pers.items():
+            brut, v = caps.get(i, (0.0, 0.0))
+            if abs(v) < 0.005:
+                continue
             principal = max(e["parts"], key=lambda d: d["n"])
-            lignes.append({"famille": e["famille"], "id": e["id"], "c": round(e["c"], 3), "roles": e["roles"], "n": principal["n"],
-                           "ta_moy": principal["ta_moy"], "pub_moy": principal["pub_moy"], "ecart": principal["ecart"],
-                           "confiance": principal["confiance"], "parts": e["parts"]})
+            x = {"famille": e["famille"], "id": i, "c": round(v, 3), "roles": e["roles"], "n": principal["n"], "parts": e["parts"]}
+            for k in ("ta_moy", "pub_moy", "ecart", "confiance"):
+                if k in principal:
+                    x[k] = principal[k]
+            if i in self.etoiles:
+                x["etoiles"] = self.etoiles[i]
+            if i in self.etoiles and v == ETOILES_MIN[self.etoiles[i]] and brut < v:
+                x.update(minimum_etoiles=v, brut=round(brut, 2))
+            elif abs(brut - v) >= 0.02:
+                x.update(plafond=PLAFOND_REAL if e["famille"] == "real" else PLAFOND_PERS, brut=round(brut, 2))
+            lignes.append(x)
         if abs(aff) >= 0.01:
             ir, lb, _ = notes_publiques(m)
             lignes.append({"famille": "affinite", "id": "imdb" if aff * ((ir or 0) - (lb or 0)) > 0 else "lb", "c": round(aff, 3)})
@@ -771,8 +1062,8 @@ class Modele:
             elif nom == "synopsis":
                 d["films"] = [v[0] for v in vsy[:3]]
             elif nom in ("reco_vers", "reco_de"):
-                src = vers if nom == "reco_vers" else de
-                d["films"] = [v[0] for v in sorted(src, key=lambda t: -abs(self.res1.get(t[0], 0)))[:3]]
+                src_ = vers if nom == "reco_vers" else de
+                d["films"] = [v[0] for v in sorted(src_, key=lambda t: -abs(self.res1.get(t[0], 0)))[:3]]
             elif nom == "amis":
                 tot = sum(abs(v) * cf for _, _, v, cf, _ in am) or 1
                 for a, f, v, cf, kk in sorted(am, key=lambda t: -abs(t[2]) * t[3])[:4]:
@@ -782,28 +1073,40 @@ class Modele:
             lignes.append(d)
         if abs(ia) >= 0.01:
             lignes.append({"famille": "ia", "id": "", "c": round(ia, 3)})
-        if abs(amp) >= 0.01:
-            k = self.amp.get("haut" if somme > self.mu else "bas", 1.0)
-            lignes.append({"famille": "amplif", "id": "haut" if somme > self.mu else "bas", "c": round(amp, 3), "facteur": k,
-                           "ta_moy": round(self.mu, 2), "somme": round(somme, 2)})
+        rep = self._borne(self._mapper(somme)) - self._borne(somme)
+        if abs(rep) >= 0.01:
+            lignes.append({"famille": "repartition", "id": "", "c": round(rep, 3), "somme": round(somme, 2), "ta_moy": round(self.mu, 2)})
         lignes = [d for d in lignes if abs(d["c"]) >= 0.02]
         lignes.sort(key=lambda d: -abs(d["c"]))
         ir, lb, vt = notes_publiques(m)
         return {"pred": round(p, 1), "base": round(base, 2), "imdb": ir, "lb": round(lb / 2, 2) if lb else None, "tmdb": vt,
-                "pourquoi": lignes[:24], "total": round(base + sum(d["c"] for d in lignes), 2), "coeur": round(self.proba_coeur(p), 2),
-                "ia": bool(self.arbres)}
+                "estime": src is not None, "sources": (src or [])[:8], "pourquoi": lignes[:26],
+                "total": round(base + sum(d["c"] for d in lignes), 2), "coeur": round(self.proba_coeur(p), 2), "ia": bool(self.arbres)}
 
     def _facon(self):
-        if not self.beta or ("facon", "decalage") not in self.feat:
+        if not self.beta:
             return None
-        a0, b = self.beta[self.feat[("facon", "decalage")]], self.beta[self.feat[("facon", "etirement")]]
-        return {"ta_moy": round(self.mu, 2), "pub_moy": round(self.m_b, 2), "decalage": round(a0, 2), "pente": round(1 + b, 2)}
+        return {"ta_moy": round(self.mu, 2), "pub_moy": round(self.m_b, 2), "pente": round(1 + self.pente, 2), "global": round(self.g, 2)}
+
+    def types_marquants(self, nb=12):
+        """Les types de film où ton écart au public est le plus net (au moins 5 films)."""
+        l = []
+        for t, e in self.S.items():
+            if e[2] >= 5 and t[0] in ("genre", "motcle", "genre*decennie", "motcle*decennie", "genre*niveau", "notoriete"):
+                d = e[0] / e[1]
+                l.append({"famille": t[0], "id": t[1], "ecart": round(d, 2), "n": e[2], "ta_moy": round(e[3] / e[1], 2), "pub_moy": round(e[4] / e[1], 2),
+                          "force": abs(d) * e[2] / (e[2] + TYPES[t[0]][1])})
+        l.sort(key=lambda x: -x["force"])
+        return l[:nb]
 
     def personnes_aimees(self, mini=3, nb=40):
         l = []
         for (fam, i), j in self.feat.items():
-            if fam in PERSONNES and fam != "pers" and self.stat[j][0] >= mini and self.beta[j] > 0:
-                l.append((self.beta[j], (fam, i), self.stat[j][0]))
+            if fam in PERSONNES and fam != "pers" and self.stat[j][0] >= mini:
+                n, my, mb = self.stat[j]
+                score = self.beta[j] if self.beta[j] > 0 else ((my - mb) * n / (n + 3) if my - mb > 0.3 else 0)
+                if score > 0:
+                    l.append((score, (fam, i), n))
         return sorted(l, reverse=True)[:nb]
 
     def recos_aimees(self, seuil=8.0):
@@ -816,12 +1119,20 @@ class Modele:
         return res
 
     def resume(self):
+        if getattr(self, "_resume", None) is not None:
+            return self._resume
+        self._resume = self._resume_calc()
+        return self._resume
+
+    def _resume_calc(self):
         poids = {}
         if self.beta:
             inv = {j: k for k, j in self.feat.items()}
             for j, col in enumerate(self.cols):
                 fam = inv[j][0]
                 poids[fam] = poids.get(fam, 0.0) + sum(abs(self.beta[j] * x) for _, x in col)
+            poids["type"] = sum(abs(self._decalage(self.ty[i], self.S, self.g)) for i in range(self.n))
+            poids["facon"] = sum(abs(self.pente * x) for x in self.xb)
             for k, nom in enumerate(["semblables", "synopsis", "reco_vers", "reco_de", "amis"]):
                 poids[nom] = self.w2[k] * self.n * 0.3
             tot = sum(poids.values()) or 1
@@ -833,7 +1144,8 @@ class Modele:
                 "dynamique": {"min": round(min(fin), 1), "max": round(max(fin), 1)} if fin else None,
                 "ia": self.ia_info and {k: self.ia_info.get(k) for k in ("t", "n", "tours", "recue", "utile")}, "duree": getattr(self, "duree", None),
                 "traits": len(self.feat), "coefs": {k: round(v, 2) for k, v in getattr(self, "coefs", {}).items()},
-                "amplif": getattr(self, "amp", None), "facon": self._facon()}
+                "facon": self._facon(), "etoiles": self.mu_etoile, "types": self.types_marquants(),
+                "repartition": bool(self.rep), "mae_somme": round(self.mae_somme, 2) if getattr(self, "mae_somme", None) is not None else None}
 
 
 def evolution(notes, metas, dates, mois=24, noms_traits=None):

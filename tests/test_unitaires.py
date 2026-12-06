@@ -683,7 +683,7 @@ for _i in range(240):
     _n3[_mm["k"]] = max(0.5, min(10, round((_mm["ir"] + ((1.2 if _rr > 140 else -1.2) if _g == 878 else 0) + _rnd.gauss(0, .5)) * 2) / 2))
 _leger = prediction.Modele(_n3, _m3)
 _lourd = prediction.Modele(_n3, _m3, lourd=True)
-verifier(_leger.mae <= _leger.mae_base + 0.03, ("v5 : sans la durée, le calcul additif ne fait pas pire que la base", _leger.mae, _leger.mae_base))
+verifier(_leger.mae_somme <= _leger.mae_base + 0.03, ("v5 : sans la durée, le calcul additif ne fait pas pire que la base", _leger.mae, _leger.mae_base))
 verifier(_lourd.mae < _leger.mae - 0.1 and _lourd.arbres, ("v5 : l'IA capte seule une interaction cachée (SF longue/courte)", _leger.mae, _lourd.mae))
 _sf_long = _lourd.predire({"ir": 7, "re": [999], "g": [878], "a": 2000, "r": 160})
 _sf_court = _lourd.predire({"ir": 7, "re": [999], "g": [878], "a": 2000, "r": 95})
@@ -711,9 +711,10 @@ _mo4 = prediction.Modele(_n4, _m4)
 _h_top = _mo4.predire({"ir": 8.4, "lb": 4.2, "re": [999], "g": [27], "a": 1995}, detail=True)
 _d_top = _mo4.predire({"ir": 8.4, "lb": 4.2, "re": [999], "g": [18], "a": 1995}, detail=True)
 verifier(_h_top["base"] == _d_top["base"] == 8.4 and _h_top["pred"] < _d_top["pred"] - 0.8, ("malus conditionnel : l'horreur très bien notée par le public, mal notée chez toi", _h_top["pred"], _d_top["pred"]))
-verifier(any("*" in x["famille"] or x["famille"] == "genre" for x in _h_top["pourquoi"] if x["c"] < 0), ("le malus est expliqué (genre ou combinaison)", _h_top["pourquoi"][:5]))
-_x = next(x for x in _h_top["pourquoi"] if x["c"] < 0 and x.get("n"))
-verifier({"ta_moy", "pub_moy", "ecart", "confiance"} <= set(_x) and 0 < _x["confiance"] < 1, ("détail du calcul d'une ligne", _x))
+_ty = next((x for x in _h_top["pourquoi"] if x["famille"] == "type"), None)
+verifier(_ty and _ty["c"] < -0.5 and any(t["famille"] in ("genre*niveau", "genre") and t["id"].startswith("27") for t in _ty["types"]), ("v6 : le malus est porté par « ce type de film » (horreur très bien notée)", _ty))
+_x = _ty["types"][0]
+verifier({"ta_moy", "pub_moy", "ecart", "confiance", "poids", "n"} <= set(_x) and 0 < _x["confiance"] < 1, ("détail du calcul d'un type", _x))
 verifier(abs(_h_top["total"] - (_h_top["base"] + sum(x["c"] for x in _h_top["pourquoi"]))) < 0.02 and 0 <= _h_top["coeur"] <= 1, "somme affichée cohérente, coup de cœur probable")
 # v5 : ta façon de noter (tu notes plus large que le public) débloque les 9 et 10
 _rnd = _r.Random(11)
@@ -727,7 +728,41 @@ _mo5 = prediction.Modele(_n5, _m5)
 _d5 = _mo5.predire({"ir": 8.6, "lb": 4.3, "re": [999], "g": [18], "a": 2000}, detail=True)
 verifier(_mo5._facon()["pente"] > 1.4 and _d5["pred"] >= 9.0 and any(x["famille"] == "facon" for x in _d5["pourquoi"]),
          ("v5 : étirement appris (public 8,6 → 9+), ligne visible", _mo5._facon(), _d5["pred"], _d5["pourquoi"][:3]))
-verifier(_mo5.amp["haut"] >= 1 and _mo5.amp["bas"] >= 1 and "coefs" in _mo5.resume(), ("v5 : amplification jamais sous 1, coefficients exposés", _mo5.amp))
+verifier("coefs" in _mo5.resume() and _mo5.resume()["facon"], "coefficients et façon de noter exposés")
+# ---- v35 : note prédite v6
+_part = lambda l, v: sum(1 for x in l if x >= v) / len(l)
+_lv = list(_mo5.loo.values())
+verifier(abs(_part(_lv, 8) - _part(list(_n5.values()), 8)) < 0.06 and _mo5.rep, ("v6 : autant de 8+ prédits que de 8+ notés (répartition)", _part(_lv, 8), _part(list(_n5.values()), 8)))
+verifier(len({round(x, 1) for x in _lv if 8 <= x < 9}) >= 4, ("v6 : des 8,3, 8,7… pas seulement 8 et 8,5", sorted({round(x, 1) for x in _lv if 8 <= x < 9})))
+# film pas encore sorti : départ estimé d'après sa saga et son réalisateur
+_rnd = _r.Random(12)
+_m6, _n6 = {}, {}
+for _i in range(160):
+    _q = round(_rnd.uniform(6.0, 8.0), 1)
+    _mm = {"k": f"m:{_i}", "ir": _q, "lb": round(_q / 2, 2), "re": [_rnd.randrange(50)], "g": [_rnd.choice([18, 35, 878])], "a": 2010, "ca": [_rnd.randrange(300)]}
+    if _i < 4:
+        _mm.update(col=42, re=[7], ir=8.2, lb=4.15)
+    _m6[_mm["k"]] = _mm
+    _n6[_mm["k"]] = 9.0 if _i < 4 else max(0.5, min(10, round(_q - 0.8 + _rnd.gauss(0, .5), 1)))
+_m6["m:0"]["ca"] = [9999]
+for _k in ("m:150", "m:151", "m:152", "m:153", "m:154"):
+    _m6[_k]["ca"] = [9999]
+    _n6[_k] = 4.5
+_mo6 = prediction.Modele(_n6, _m6, etoiles={"9999": 3, "7": 3})
+_dune = _mo6.predire({"k": "m:dune3", "col": 42, "re": [7], "g": [878], "a": 2026}, detail=True)
+verifier(_dune["estime"] and _dune["base"] > 7.6 and _dune["pred"] >= 8.5 and _dune["sources"][0]["famille"] in ("saga", "real"),
+         ("v6 : film sans note du public → départ estimé (saga, réalisateur), pas sous-évalué", _dune["pred"], _dune["base"], _dune["sources"][:2]))
+_jm = _mo6.predire({"k": "m:x1", "ir": 7.0, "lb": 3.5, "re": [49], "g": [18], "a": 2010, "ca": [9999]}, detail=True)
+_l_jm = next((x for x in _jm["pourquoi"] if x["id"] == "9999"), None)
+verifier(_l_jm and _l_jm["c"] > 0 and _l_jm.get("etoiles") == 3, ("v6 : une actrice 3★ garde un bonus malgré de mauvais films", _l_jm))
+verifier(_mo6.mu_etoile[3] >= prediction.ETOILES_MIN[3], ("v6 : bonus d'étoiles appris, avec un minimum", _mo6.mu_etoile))
+_inconnu = _mo6.predire({"k": "m:x2", "ir": 7.0, "lb": 3.5, "g": [18], "a": 2010, "ca": [123456]}, detail=True)
+_mo6.etoiles["123456"] = 2
+_inconnu2 = _mo6.predire({"k": "m:x2", "ir": 7.0, "lb": 3.5, "g": [18], "a": 2010, "ca": [123456]}, detail=True)
+verifier(_inconnu2["pred"] > _inconnu["pred"] or any(x["id"] == "123456" for x in _inconnu2["pourquoi"]), "v6 : une personne étoilée jamais vue part de son bonus d'étoiles")
+verifier(abs(prediction._plafond(2.3, 1.5)) < 1.5 and prediction._plafond(0.5, 1.5) == 0.5 and abs(prediction._plafond(-3, 2.5)) < 2.5, "v6 : plafond doux (±1,5 personne, ±2,5 réalisateur)")
+verifier(("motcle", "9715") in prediction.types_film({"mc": [9715], "a": 2015, "g": [28]}) and ("motcle*decennie", "9715|2010") in prediction.types_film({"mc": [9715], "a": 2015, "g": [28]}),
+         "v6 : types de film (thème, thème × époque)")
 _ev = prediction.evolution({c: n for c, n in _n4.items()}, _m4, {c: ("2026-06-01" if i % 2 else "2019-01-01") for i, c in enumerate(_n4)})
 verifier(isinstance(_ev, list), "évolution des goûts calculée")
 
