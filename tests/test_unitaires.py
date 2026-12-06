@@ -766,5 +766,50 @@ verifier(("motcle", "9715") in prediction.types_film({"mc": [9715], "a": 2015, "
 _ev = prediction.evolution({c: n for c, n in _n4.items()}, _m4, {c: ("2026-06-01" if i % 2 else "2019-01-01") for i, c in enumerate(_n4)})
 verifier(isinstance(_ev, list), "évolution des goûts calculée")
 
+# ---- v36 : note prédite v7
+verifier(prediction.theme_ok("superhero") and prediction.theme_ok("Body Horror") and prediction.theme_ok("folk horror") and not prediction.theme_ok("woman director")
+         and not prediction.theme_ok("based on novel or book") and not prediction.theme_ok("sequel") and not prediction.theme_ok("aftercreditsstinger"), "v7 : vrais sous-genres, sans étiquettes de production")
+verifier(("cinephile", "fort") in prediction.types_film({"ir": 7.0, "lb": 4.0, "g": [18]}) and not any(t[0] == "motcle" for t in prediction.types_film({"mc": [1, 2], "g": [18]}, themes_ok={"9"})),
+         "v7 : type cinéphile, thèmes filtrés")
+_rnd = _r.Random(21)
+_m7, _n7 = {}, {}
+for _i in range(220):
+    _g = _rnd.choice([27, 18, 35])
+    _q = round(_rnd.uniform(6.0, 8.2), 1)
+    _mm = {"k": f"m:{_i}", "ir": _q, "lb": round(_q / 2, 2), "re": [_rnd.randrange(60)], "g": [_g], "a": 2000, "ca": [_rnd.randrange(400)]}
+    _m7[_mm["k"]] = _mm
+    _n7[_mm["k"]] = max(0.5, min(10, round(_q - (1.2 if _g == 27 else 0) + _rnd.gauss(0, .4), 1)))
+for _k in list(_n7)[:40]:
+    if _m7[_k]["g"] == [27]:
+        _n7[_k] = 9.5                                       # quelques coups de cœur d'horreur
+_cons = {k: ["Mehdi Omais"] for k in list(_n7)[100:112]}
+for _k in _cons:
+    _n7[_k] = min(10, _n7[_k] + 1.5)
+_mo7 = prediction.Modele(_n7, _m7, conseils=dict(_cons, **{"m:nv": ["Mehdi Omais"]}))
+_e = _mo7.S.get(("genre", "27"))
+verifier(_e and _e[8] > 0.05 and _e[6] > _e[0] / (_e[1] + 3), ("v7 : malus d'un genre adouci par tes 8,5+ dans ce genre", _e))
+_avec = _mo7.predire({"k": "m:nv", "ir": 7, "lb": 3.5, "g": [18], "a": 2000}, cle="m:nv", detail=True)
+_sans = _mo7.predire({"k": "m:nv2", "ir": 7, "lb": 3.5, "g": [18], "a": 2000}, cle="m:nv2", detail=True)
+verifier(_avec["pred"] > _sans["pred"] and any(x["famille"] == "conseil" for x in _avec["pourquoi"]), ("v7 : les conseils qui te réussissent comptent", _avec["pred"], _sans["pred"]))
+verifier(_avec["fiabilite"] and _avec["fiabilite"]["niveau"] in ("elevee", "moyenne", "faible"), ("v7 : indice de fiabilité", _avec["fiabilite"]))
+_b = _mo7._mapper_brut(9.4)
+verifier(_b > 8.5 and abs(_mo7._mapper(9.4) - (8.5 + (_b - 8.5) * 1.5)) < 1e-9 and _mo7._mapper(7.0) == _mo7._mapper_brut(7.0), ("v7 : le haut de l'échelle est étiré", _b))
+_det7 = {c: {"image": n, "musique": 5.0} for c, n in list(_n7.items())[:60]}
+_mo8 = prediction.Modele(_n7, _m7, details=_det7)
+_crit = {x["critere"]: x for x in _mo8.facteurs["criteres"]}
+verifier(_crit.get("image", {}).get("correlation", 0) > 0.9 and _mo8.facteurs["roles"].get("image", 0) > 1.2 and "erreurs_types" in _mo8.resume(),
+         ("v7 : notes détaillées → facteurs et coefficient de départ du chef op", _mo8.facteurs, list(_mo8.resume())))
+# amis Letterboxd : toutes leurs notes, une personne à la fois
+import amis_lb as _alb  # noqa: E402
+_a = _alb.AmisLb("test_v36")
+_a.suivis = ["lily", "max"]
+_af = _a.a_faire()
+verifier(_af.get("notes_ami") in ("lily", "max"), ("v7 : l'extension lit les notes complètes d'un ami", _af))
+_a.recevoir({"notes_ami": {"u": "lily", "items": [{"slug": "zodiac", "titre": "Zodiac", "annee": "2007", "note": 4.5}]}})
+_a.slugs["zodiac"] = "m:1949"
+verifier(_a.export_telephone()["notes_c"].get("lily", {}).get("n", {}).get("m:1949") == 4.5, "v7 : notes des amis reliées à TMDB, envoyées au téléphone")
+_a.forcer_fil()
+verifier(_a.a_faire()["fil"], "v7 : premier plan → fil des amis relu")
+
 print(f"{OK} vérifications réussies")
 shutil.rmtree(DOSSIER, ignore_errors=True)

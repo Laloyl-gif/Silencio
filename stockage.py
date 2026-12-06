@@ -405,9 +405,8 @@ class Stock:
             champs["vu"] = True
         self._maj_titre(trace, cle, **champs)
         tmdb.append(("note", cle, note))
-        if note is not None and self._dans_watchlist(cle):
-            self._supprimer(trace, "watchlist", cle)
-            tmdb.append(("watchlist", cle, False))
+        if note is not None:
+            self._vu_quitte_watchlist(trace, tmdb, cle)
         return "Note" if note is not None else "Note retirée"
 
     def _a_coeur(self, trace, tmdb, d):
@@ -419,9 +418,7 @@ class Stock:
         cle, val = d["cle"], bool(d.get("val", True))
         if val:
             self._maj_titre(trace, cle, vu=True)
-            if self._dans_watchlist(cle):
-                self._supprimer(trace, "watchlist", cle)
-                tmdb.append(("watchlist", cle, False))
+            self._vu_quitte_watchlist(trace, tmdb, cle)
         else:
             self._maj_titre(trace, cle, vu=False, note=None)
             tmdb.append(("note", cle, None))
@@ -436,6 +433,17 @@ class Stock:
             tmdb.append(("favori", d["cle"], bool(champs["coeur"])))
         self._maj_titre(trace, d["cle"], **champs)
         return "Fiche du film"
+
+    def _vu_quitte_watchlist(self, trace, tmdb, cle):
+        """Vu : le titre quitte ta watchlist, mais qui te l'a conseillé reste noté sur le titre (pour la note prédite)."""
+        if not self._dans_watchlist(cle):
+            return
+        w = self.doc["watchlist"][cle]
+        conseils = w.get("conseils") or ([w["conseil"]] if w.get("conseil") else [])
+        if conseils:
+            self._maj_titre(trace, cle, conseils=[str(x)[:40] for x in conseils][:8])
+        self._supprimer(trace, "watchlist", cle)
+        tmdb.append(("watchlist", cle, False))
 
     def _dans_watchlist(self, cle):
         w = self.doc["watchlist"].get(cle)
@@ -474,9 +482,7 @@ class Stock:
             champs["coeur"] = False
             tmdb.append(("favori", cle, False))
         self._maj_titre(trace, cle, **champs)
-        if self._dans_watchlist(cle):
-            self._supprimer(trace, "watchlist", cle)
-            tmdb.append(("watchlist", cle, False))
+        self._vu_quitte_watchlist(trace, tmdb, cle)
         return "Visionnage ajouté" if nouveau else "Visionnage modifié"
 
     def _deja_vu(self, cle, sauf, date):
@@ -648,9 +654,7 @@ class Stock:
         self._poser(trace, "series", d["cle"], s)
         if d.get("val", True):
             self._maj_titre(trace, d["cle"], vu=True)
-            if self._dans_watchlist(d["cle"]):
-                self._supprimer(trace, "watchlist", d["cle"])
-                tmdb.append(("watchlist", d["cle"], False))
+            self._vu_quitte_watchlist(trace, tmdb, d["cle"])
         return "Épisodes"
 
     def _a_note_saison(self, trace, tmdb, d):

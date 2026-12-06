@@ -305,6 +305,15 @@ S.majTuiles = cles => {
   window.addEventListener("scroll", () => { if (ouverte && window.scrollY > 120 && document.activeElement !== champ) fermer(); }, { passive: true });
   window.addEventListener("hashchange", fermer);
 })();
+// l'appli revient au premier plan : dernières notes des amis (Letterboxd par l'extension sur le PC, synchro sur le téléphone)
+let cachee = 0;
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) { cachee = Date.now(); return; }
+  if (!S.moi || Date.now() - cachee < 15000) return;
+  S.api("/api/premier-plan").catch(() => {});
+  window.dispatchEvent(new Event("silencio-amis"));
+  setTimeout(() => S.chargerBase(true).then(b => { if (!pile.length) S.rafraichirDoux(); }).catch(() => {}), 9000);
+});
 // la base a changé en fond : dans une page d'affiches (Découvrir, une personne…), on met juste à jour les affiches
 S.rafraichirDoux = () => {
   const nom = (location.hash.replace(/^#\/?/, "").split(/[/?]/)[0] || "accueil");

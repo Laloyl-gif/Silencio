@@ -6,6 +6,15 @@ const { $, $$, esc, ico, el } = S;
 const moyenne = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
 const mediane = a => { if (!a.length) return null; const b = [...a].sort((x, y) => x - y); const k = b.length >> 1; return b.length % 2 ? b[k] : (b[k - 1] + b[k]) / 2; };
 
+// le nom lisible d'un type de film (genre, thème, genre × époque, notoriété, cinéphile…)
+S.nomTypeFilm = x => {
+  const NIV = { bas: "public < 6", moyen: "public 6-6,8", bon: "public 6,8-7,4", tres_bon: "public 7,4-8", excellent: "public 8+" };
+  const CIN = { fort: "Films de cinéphiles", modere: "Films plutôt cinéphiles", grand_public: "Films grand public", neutre: "IMDb et Letterboxd d'accord" };
+  const NOT = { confidentiel: "Films confidentiels", peu_connu: "Films peu connus", connu: "Films connus", blockbuster: "Très gros films" };
+  const un = (f, p, n) => f === "genre" ? (S.GENRES[p] || p) : f === "decennie" ? `années ${String(p).slice(2)}` : f === "niveau" ? (NIV[p] || p) : f === "notoriete" ? (NOT[p] || p) : f === "cinephile" ? (CIN[p] || p) : (n && n !== p ? n : p);
+  if (x.famille.includes("*")) return String(x.id).split("|").map((p, k) => un(x.famille.split("*")[k], p, String(x.nom || "").split("|")[k])).join(" · ");
+  return un(x.famille, x.id, x.nom);
+};
 // ------------------------------------------------------------------ lignes de données
 /* Pour un profil : T = une ligne par titre vu (note actuelle), V = une ligne par visionnage du journal. */
 St.donnees = (pid) => {
@@ -726,10 +735,13 @@ BLOC.prediction = (b) => {
       ${r.facon ? `<h4 class="pf-t">Ta façon de noter</h4><p class="mini discret">Sur tes films, tu mets ${v(r.facon.ta_moy)} en moyenne, le public ${v(r.facon.pub_moy)}. Quand le public monte d'un point, tu montes de ${v(r.facon.pente)}.
         Ton écart au public est ensuite mesuré type de film par type de film${r.repartition ? ", et les notes prédites suivent la répartition de tes vraies notes (autant de 9 prédits que de 9 donnés, en proportion)" : ""}.${r.mae_somme != null ? ` Avant cette répartition, l'écart moyen était de ${v(r.mae_somme)}.` : ""}</p>` : ""}
       ${(r.types || []).length ? `<h4 class="pf-t">Les types de film où tu t'écartes le plus du public</h4>
-        <div class="evo-liste">${r.types.map(x => { const nom = x.famille === "genre" ? (S.GENRES[x.id] || x.id) : x.famille === "notoriete" ? ({ confidentiel: "Films confidentiels", peu_connu: "Films peu connus", connu: "Films connus", blockbuster: "Très gros films" }[x.id] || x.id)
-            : x.famille.includes("*") ? x.id.split("|").map((p, k) => { const f = x.famille.split("*")[k], n = (x.nom || "").split("|")[k]; return f === "genre" ? (S.GENRES[p] || p) : f === "decennie" ? `années ${p.slice(2)}` : f === "niveau" ? ({ bas: "public < 6", moyen: "public 6-6,8", bon: "public 6,8-7,4", tres_bon: "public 7,4-8", excellent: "public 8+" }[p] || p) : (n && n !== p ? n : p); }).join(" · ") : (x.nom || x.id);
+        <div class="evo-liste">${r.types.map(x => { const nom = S.nomTypeFilm(x);
           return `<div class="evo-l ${x.ecart > 0 ? "plus" : "moins"}"><span class="evo-n">${esc(nom)}</span><span class="evo-v"><b>${x.ecart > 0 ? "+" : "−"}${v(Math.abs(x.ecart))}</b></span><small>toi ${v(x.ta_moy)} · public ${v(x.pub_moy)} · ${x.n} titres</small></div>`; }).join("")}</div>` : ""}
       ${r.etoiles && Object.keys(r.etoiles).length ? `<p class="mini discret">Bonus de départ des personnes étoilées, appris sur tes notes : ${[[3, "★★★"], [2, "★★"], [1, "★"], [0, "à suivre"]].filter(([k]) => r.etoiles[k] != null).map(([k, l]) => `${l} +${v(r.etoiles[k])}`).join(" · ")}.</p>` : ""}
+      ${(r.criteres || []).length ? `<h4 class="pf-t">Ce qui compte le plus dans tes notes détaillées <small class="discret">(à quel point chaque critère va avec ta note finale)</small></h4>
+        <div class="coefs">${r.criteres.slice(0, 12).map(x => `<div><span>${esc(S.libCritere(x.critere))}<small class="discret"> · ${x.n} films${x.ecart_aimes != null ? ` · ${x.ecart_aimes > 0 ? "+" : "−"}${v(Math.abs(x.ecart_aimes))} sur tes films aimés` : ""}</small></span><b>${Math.round(x.correlation * 100)} %</b></div>`).join("")}</div>` : ""}
+      ${(r.erreurs_types || []).length ? `<h4 class="pf-t">Où l'algorithme se trompe le plus <small class="discret">(prédit sans ta note ; + : il te surestime)</small></h4>
+        <div class="evo-liste">${r.erreurs_types.map(x => `<div class="evo-l ${x.ecart < 0 ? "plus" : "moins"}"><span class="evo-n">${esc(S.nomTypeFilm(x))}</span><span class="evo-v"><b>${x.ecart > 0 ? "+" : "−"}${v(Math.abs(x.ecart))}</b></span><small>${x.ecart > 0 ? "il te surestime" : "il te sous-estime"} · ${x.n} titres</small></div>`).join("")}</div>` : ""}
       ${r.coefs && Object.keys(r.coefs).length ? `<h4 class="pf-t">Coefficients des métiers <small class="discret">(appris sur tes notes : la part de l'écart qu'on garde)</small></h4>
         <div class="coefs">${[["real", "Réalisation"], ["scen", "Scénario"], ["image", "Photographie"], ["musique", "Musique"], ["montage", "Montage"], ["acteur", "Acteurs 1 à 3 (4 à 6 : ×0,6)"], ["pers", "Une même personne, tous rôles"]].filter(([k]) => r.coefs[k] != null).map(([k, l]) => `<div><span>${l}</span><b>${v(r.coefs[k])}</b></div>`).join("")}</div>` : ""}
       ${Object.keys(r.poids || {}).length ? `<h4 class="pf-t">Ce qui pèse dans tes notes</h4><div data-pf-poids></div>` : ""}

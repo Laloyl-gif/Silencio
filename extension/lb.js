@@ -601,12 +601,37 @@
     return items;
   }
 
-  if (FOND) { (globalThis.__silencioExec ||= {}).lb = executer; globalThis.__silencioLire = { amisFilm, filAmis, top250 }; }
+  // toutes les notes d'un compte suivi (/pseudo/films/ratings/), page par page, lentement ; Silencio les relie à TMDB
+  async function notesAmi(ctx, u) {
+    const items = [], vus = new Set();
+    for (let page = 1; page <= 70; page++) {
+      const doc = await pageDoc(`/${u}/films/ratings/${page > 1 ? `page/${page}/` : ""}`);
+      if (!doc) break;
+      const avant = items.length;
+      for (const el of doc.querySelectorAll("[data-film-slug], [data-item-slug]")) {
+        const slug = el.getAttribute("data-film-slug") || el.getAttribute("data-item-slug");
+        if (!slug || vus.has(slug)) continue;
+        const bloc = el.closest("li") || el.parentElement;
+        const note = noteDe(bloc && bloc.querySelector("[class*='rated-']"));
+        if (!note) continue;
+        vus.add(slug);
+        const brut = el.getAttribute("data-film-name") || el.getAttribute("data-item-name") || (el.querySelector("img") || {}).alt || "";
+        const m = brut.match(/^(.*?)\s*\((\d{4})\)\s*$/);
+        items.push({ slug, titre: m ? m[1] : brut, annee: m ? m[2] : (el.getAttribute("data-film-release-year") || ""), note });
+      }
+      if (items.length === avant || !doc.querySelector(".paginate-nextprev a.next, a.next")) break;
+      await pause(hasard(900, 1800));
+    }
+    return items;
+  }
+
+  if (FOND) { (globalThis.__silencioExec ||= {}).lb = executer; globalThis.__silencioLire = { amisFilm, filAmis, top250, notesAmi }; }
   else B.runtime.onMessage.addListener(m => {
     if (m && m.type === "silencio-executer") return executer(m.ops, m.ctx || {}, !!m.aBlanc);
     if (m && m.type === "silencio-amis-film") return amisFilm(m.ctx || {}, m.tmdb).catch(e => ({ erreur: String(e && e.message || e) }));
     if (m && m.type === "silencio-top250") return top250(m.ctx || {}).then(items => ({ items })).catch(e => ({ erreur: String(e && e.message || e) }));
     if (m && m.type === "silencio-fil-amis") return filAmis(m.ctx || {}).then(items => ({ items })).catch(e => ({ erreur: String(e && e.message || e) }));
+    if (m && m.type === "silencio-notes-ami") return notesAmi(m.ctx || {}, m.tmdb).then(items => ({ items })).catch(e => ({ erreur: String(e && e.message || e) }));
     if (m && m.type === "silencio-diagnostic") return diagnostic(m.ctx || {}, m.temoin, !!m.complet).catch(e => ({ etapes: [{ etat: "erreur", texte: "Le test Letterboxd a planté", detail: String(e && e.message || e) }] }));
   });
 })();

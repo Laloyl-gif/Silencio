@@ -991,7 +991,9 @@ with sync_playwright() as p:
         if d1.get("total"):
             break
         time.sleep(1)
-    print("Découvrir :", {k: d1.get(k) for k in ("total", "attente", "suite", "candidats")}, [x["cle"] for x in d1.get("r", [])])
+    _pg = api("/api/predictions?type=m&formats=tout&liste=top&debut=0&nb=1").get("progression") or {}
+    assert _pg.get("candidats", 0) > 0 and _pg.get("calcules", 0) > 0, ("le calcul en fond trouve et calcule des titres", _pg)
+    print("Découvrir :", {k: d1.get(k) for k in ("total", "attente", "suite", "progression")}, [x["cle"] for x in d1.get("r", [])])
     d2 = api("/api/predictions?type=m&formats=tout&liste=top&debut=3&nb=3")
     assert "suite" in d1 and "total" in d1 and not ({x["cle"] for x in d1["r"]} & {x["cle"] for x in d2["r"]}), ("pages de Découvrir", d1.get("total"), d1.get("suite"))
     pp.set_viewport_size({"width": 1280, "height": 500})

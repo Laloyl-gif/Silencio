@@ -376,7 +376,7 @@ async function veille() {
   let b;
   try { b = await silencio("/api/ext/bonjour"); } catch { if (!c.silencioAbsent) await poser({ silencioAbsent: true }); return; }
   // une page de film ouverte dans Silencio (ou l'accueil) demande ce qu'en pensent les comptes que tu suis
-  if (b.amis && ((b.amis.films || []).length || b.amis.fil || b.amis.top250)) amisLb(b).catch(() => {});
+  if (b.amis && ((b.amis.films || []).length || b.amis.fil || b.amis.top250 || b.amis.notes_ami)) amisLb(b).catch(() => {});
   // « Tester la synchro » a été lancé dans Silencio : l'extension fait sa part du test
   if (b.diagnostic && b.diagnostic.id && b.diagnostic.id !== c.diagFait) { await diagnostiquer(b, c); return; }
   if (!c.actif) return;
@@ -405,14 +405,14 @@ async function amisLb(b) {
     const ctx = { pseudo: b.pseudo }, lire = globalThis.__silencioLire || {};
     const essai = async (quoi, arg) => {
       if (Date.now() - (((await cfg()).fondKo || {}).lbLire || 0) > 3600e3 && lire[quoi]) {
-        try { const r = await lire[quoi](ctx, arg); return quoi === "filAmis" || quoi === "top250" ? { items: r } : r; } catch (e) {
+        try { const r = await lire[quoi](ctx, arg); return quoi === "filAmis" || quoi === "top250" || quoi === "notesAmi" ? { items: r } : r; } catch (e) {
           if (!reseau(e.message) && !/403|429|refuse/i.test(e.message)) return { erreur: e.message };
           await poser({ fondKo: { ...((await cfg()).fondKo || {}), lbLire: Date.now() } });
         }
       }
       onglet = onglet || await ongletPour("lb", "bouton");
       if (!onglet) return { erreur: "onglet Letterboxd indisponible" };
-      return await delai(parler(onglet, { type: quoi === "filAmis" ? "silencio-fil-amis" : quoi === "top250" ? "silencio-top250" : "silencio-amis-film", p: "lb", ctx, tmdb: arg }), 180000, "Letterboxd (amis)");
+      return await delai(parler(onglet, { type: quoi === "filAmis" ? "silencio-fil-amis" : quoi === "top250" ? "silencio-top250" : quoi === "notesAmi" ? "silencio-notes-ami" : "silencio-amis-film", p: "lb", ctx, tmdb: arg }), 180000, "Letterboxd (amis)");
     };
     const films = {};
     for (const f of b.amis.films || []) films[f.cle] = await essai("amisFilm", f.tmdb).catch(e => ({ erreur: e.message }));
@@ -425,6 +425,10 @@ async function amisLb(b) {
       const r = await essai("top250").catch(e => ({ erreur: e.message }));
       if (r && Array.isArray(r.items)) corps.top250 = r.items; else corps.top250_erreur = (r && r.erreur) || "lecture impossible";
     }
+    if (b.amis.notes_ami) {
+      const r = await essai("notesAmi", b.amis.notes_ami).catch(e => ({ erreur: e.message }));
+      if (r && Array.isArray(r.items)) corps.notes_ami = { u: b.amis.notes_ami, items: r.items };
+    }
     await silencio("/api/ext/amis", { method: "POST", body: JSON.stringify(corps) });
   } finally {
     amisEnCours = false;
@@ -436,7 +440,7 @@ async function amisMaintenant() {
   const c = await cfg();
   if (!c.jeton) return { ok: false };
   const b = await silencio("/api/ext/bonjour");
-  if (b.amis && ((b.amis.films || []).length || b.amis.fil || b.amis.top250)) await amisLb(b);
+  if (b.amis && ((b.amis.films || []).length || b.amis.fil || b.amis.top250 || b.amis.notes_ami)) await amisLb(b);
   return { ok: true };
 }
 

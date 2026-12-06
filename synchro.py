@@ -218,6 +218,10 @@ class Synchro:
             self._sync_decouvrir(fichiers, memo, pid, nom_aff)
         except (ErreurHTTP, ValueError, OSError):
             pass
+        try:
+            self._sync_amislb(fichiers, memo, pid, nom_aff)
+        except (ErreurHTTP, ValueError, OSError):
+            pass
         return True
 
     def _sync_ia(self, fichiers, memo, pid, nom_aff):
@@ -256,6 +260,27 @@ class Synchro:
                 os.makedirs(os.path.dirname(f), exist_ok=True)
                 ecrire_json(f, d)
             memo["sha_dec"] = sha
+
+    def _sync_amislb(self, fichiers, memo, pid, nom_aff):
+        """Ce que l'extension a lu sur Letterboxd (fil, notes des amis) part du PC ; le téléphone le reçoit."""
+        nom = f"{pid}.amislb.gz"
+        f = os.path.join(config.CACHE, f"amis_lb_{pid}.json")
+        sha = fichiers.get(nom)
+        if getattr(self, "envoie_amislb", False):
+            try:
+                mt = os.path.getmtime(f)
+            except OSError:
+                return
+            if mt > memo.get("amislb_t", 0) + 600 and getattr(self, "export_amislb", None):
+                memo["sha_amislb"] = self._ecrire(nom, _gz(self.export_amislb()), sha, f"{nom_aff} : amis Letterboxd")
+                memo["amislb_t"] = mt
+        elif sha and sha != memo.get("sha_amislb"):
+            d = json.loads(gzip.decompress(self._lire(nom)).decode("utf-8"))
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            ecrire_json(f, d)
+            if getattr(self, "recevoir_amislb", None):
+                self.recevoir_amislb()
+            memo["sha_amislb"] = sha
 
     # ---- boucle de fond
     def demarrer(self):

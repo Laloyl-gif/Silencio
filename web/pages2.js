@@ -472,6 +472,9 @@ function decouvrirAccueil(vue) {
   const mesPlat = S.reglage("plateformes", []) || [];
   vue.innerHTML = `<div class="entete"><h1>Découvrir</h1></div>
     <div class="section" data-predites></div>
+    <div class="section" data-pred-pepites></div>
+    <div class="section" data-pred-surprises></div>
+    <div class="section" data-pred-avenir></div>
     <div class="section" data-pourtoi>${S.chargement()}</div>
     <div class="section" data-criteres></div>
     <div class="section" data-plateformes></div>
@@ -485,9 +488,16 @@ function decouvrirAccueil(vue) {
     <div class="section" data-palmares></div>`;
   const rangee = (titre, cles, lien) => `<div class="section-titre"><h2>${titre}</h2>${lien ? `<a class="lien" href="${lien}">Tout voir</a>` : ""}</div><div class="rangee">${cles.map(c => S.vignette(c)).join("")}</div>`;
   const recos = r => { r.forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a ? +x.a : null, vt: x.vt }); $("[data-pourtoi]", vue).innerHTML = r.length ? rangee("Pour toi", r.slice(0, 16).map(x => x.cle), "#/decouvrir/pourtoi") : ""; };
-  chargerPredites("m", "long", "top", 0, 24).then(d => {
-    const z = $("[data-predites]", vue); if (!z || !d.r?.length) return;
-    z.innerHTML = `<div class="section-titre"><h2>Tes plus grosses notes prédites</h2><a class="lien" href="#/decouvrir/predites">Tout voir</a></div><p class="mini discret" style="margin:-4px 0 10px">Des films pas encore vus, de personnes que tu as vues plusieurs fois et aimées.</p><div class="rangee">${d.r.filter(x => !x.wl).slice(0, 16).map(x => S.vignette(x.cle, { info: x.pour.slice(0, 2).join(", ") })).join("")}</div>`;
+  // les rangées de notes prédites : meilleures, pépites, surprises, à venir (chacune mène à sa liste sans fin)
+  [["top", "[data-predites]", "Tes plus grosses notes prédites", "Des films pas encore vus, classés par ta note prédite."],
+   ["pepites", "[data-pred-pepites]", "Pépites", "Des films peu connus que tu devrais aimer."],
+   ["surprises", "[data-pred-surprises]", "Surprises à venir", "Là où ta note prédite dépasse le plus celle du public."],
+   ["avenir", "[data-pred-avenir]", "À venir", "Pas encore sortis : ta note prédite d'après ce qu'on sait du film."]].forEach(([liste, sel, titre, sous]) => {
+    chargerPredites("m", "long", liste, 0, 20).then(d => {
+      const z = $(sel, vue); if (!z || !d.r?.length) return;
+      const info = x => liste === "surprises" ? `+${S.fmtNote(x.ecart)} sur le public` : liste === "avenir" ? (x.ds ? S.fmtDateP(x.ds) : "à venir") : (x.pour || []).slice(0, 2).join(", ");
+      z.innerHTML = `<div class="section-titre"><h2>${titre}</h2><a class="lien" href="#/decouvrir/predites?liste=${liste}">Tout voir</a></div><p class="mini discret" style="margin:-4px 0 10px">${sous}</p><div class="rangee">${d.r.filter(x => !x.wl).slice(0, 16).map(x => S.vignette(x.cle, { info: info(x) })).join("")}</div>`;
+    });
   });
   if (S.memo.recos) recos(S.memo.recos); else S.api("/api/recos").then(d => { S.memo.recos = d.r; recos(d.r); }).catch(() => $("[data-pourtoi]", vue).innerHTML = "");
   // d'après tes notes détaillées : les personnes derrière ce que tu notes le plus haut
@@ -521,13 +531,15 @@ function chargerPredites(type, formats, liste = "top", debut = 0, nb = 40) {
   }).catch(() => ({ r: [] }));
 }
 // Découvrir, notes prédites : trois listes sans fin (on charge 40 titres de plus en approchant du bas)
-const LISTES_PRED = [["top", "Meilleures notes prédites"], ["pepites", "Pépites"], ["surprises", "Surprises à venir"], ["filmos", "Filmographies à finir"]];
+const LISTES_PRED = [["top", "Meilleures notes prédites"], ["pepites", "Pépites"], ["surprises", "Surprises à venir"], ["avenir", "À venir"], ["filmos", "Filmographies à finir"]];
 const INTRO_PRED = {
   top: "Des titres pas encore vus, classés par ta note prédite (la même que sur leur fiche) : filmographies des personnes que tu aimes ou que tu suis, recommandations de tes films préférés, films populaires et les mieux notés.",
   pepites: "Des films peu connus (moins de 60 000 votes IMDb) que tu devrais aimer.",
   surprises: "Là où ta note prédite dépasse le plus celle du public : des films que le public sous-estime, d'après tes goûts.",
+  avenir: "Pas encore sortis : ta note prédite part de la note probable du public (saga, réalisateur, acteurs, genres).",
 };
-function predites(z) {
+function predites(z, params = {}) {
+  if (params.liste) S.filtresMemo.predites_liste = params.liste;
   let type = S.filtresMemo.predites_type || "m", fmt = S.filtresMemo.predites_fmt || "long", liste = S.filtresMemo.predites_liste || "top";
   const cle = () => `predites_${type}_${fmt}_${liste}`;
   const peindre = () => {
@@ -541,9 +553,26 @@ function predites(z) {
     if (liste === "filmos") { filmosAimer($("[data-filmos-aimer]", z)); return; }
     const grille = $("[data-grille]", z), sent = $("[data-sentinelle]", z), intro = $("[data-intro]", z);
     const e = S.memo[cle()] = S.memo[cle()] || { r: [], suite: true, attente: 0 };
-    const info = x => liste === "surprises" ? `+${S.fmtNote(x.ecart)} sur le public (${S.fmtNote(x.pub)})` : (x.pour || []).slice(0, 2).join(", ");
+    const info = x => liste === "surprises" ? `+${S.fmtNote(x.ecart)} sur le public (${S.fmtNote(x.pub)})` : liste === "avenir" ? (x.ds ? S.fmtDateP(x.ds) : "date inconnue") : (x.pour || []).slice(0, 2).join(", ");
     const ajouter = l => grille.insertAdjacentHTML("beforeend", l.map(x => S.vignette(x.cle, { info: info(x) })).join(""));
-    const finIntro = d => { intro.innerHTML = INTRO_PRED[liste] + (d.fiab != null ? ` Écart moyen sur tes notes : ${String(d.fiab).replace(".", ",")}.` : "") + (e.total != null ? ` ${e.total} titres.` : "") + (e.attente ? " Des fiches se chargent en fond : la liste s'allonge et s'affine." : ""); };
+    const finIntro = d => {
+      const pg = d.progression || e.progression;
+      e.progression = pg;
+      intro.innerHTML = INTRO_PRED[liste] + (d.fiab != null ? ` Écart moyen sur tes notes : ${String(d.fiab).replace(".", ",")}.` : "") + (e.total != null ? ` ${e.total} titres ici.` : "")
+        + (pg ? `<span class="pr-progres">${pg.telephone ? `${pg.calcules} titres calculés sur ton PC.` : `${pg.calcules} titres calculés sur ${pg.candidats} trouvés · recherche en cours : ${esc(pg.phase)}${pg.tour ? ` (tour ${pg.tour + 1})` : ""}.`}</span>` : "")
+        + `<button class="lien" data-actualiser hidden></button>`;
+      const b = $("[data-actualiser]", intro);
+      b.onclick = () => { S.memo[cle()] = null; peindre(); };
+    };
+    // le calcul continue en fond : on prévient quand de nouveaux titres sont prêts (sans bouger la liste)
+    clearInterval(z._veille);
+    const veille = z._veille = setInterval(() => {
+      if (!z.isConnected) { clearInterval(veille); return; }
+      chargerPredites(type, fmt, liste, 0, 1).then(d => {
+        const b = $("[data-actualiser]", z);
+        if (b && d.total > (e.total || 0)) { b.hidden = false; b.textContent = `${d.total - (e.total || 0)} nouveaux titres calculés : actualiser`; }
+      });
+    }, 20000);
     let essais = 0;
     const charger = () => {
       if (e.charge || !e.suite || !z.isConnected) return;

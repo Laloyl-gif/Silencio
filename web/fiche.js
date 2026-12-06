@@ -318,7 +318,7 @@ const FAM = { real: "réalisation", scen: "scénario", acteur: "acteur·ice", mu
   costumes: "costumes", son: "son", vfx: "effets", prod: "production", casting: "casting", pers: "personne", genre: "genre", decennie: "décennie", pays: "pays",
   langue: "langue", motcle: "thème", societe: "société", saga: "saga", prix: "prix gagné", nom: "nomination", duree: "durée", fmt: "format", niveau: "niveau du public",
   semblables: "films qui ressemblent", ami: "ami", synopsis: "histoires proches", reco_vers: "recommandé par", reco_de: "recommande", ia: "IA", affinite: "plateforme",
-  facon: "ta façon de noter", amplif: "tes goûts tranchés", type: "ce type de film", repartition: "répartition", notoriete: "notoriété",
+  facon: "ta façon de noter", amplif: "tes goûts tranchés", coeurs: "tes coups de cœur", conseil: "conseillé par", cinephile: "cinéphile", type: "ce type de film", repartition: "répartition", notoriete: "notoriété",
   "motcle*decennie": "thème × époque",
   "genre*niveau": "genre × niveau du public", "genre*decennie": "genre × époque", "genre*genre": "deux genres ensemble", "real*genre": "réalisateur × genre",
   "genre*duree": "genre × durée", "pays*genre": "pays × genre" };
@@ -326,10 +326,11 @@ const DUREES = { court: "moins d'1 h 25", normal: "1 h 25 à 1 h 55", long: "1 h
 const NIVEAUX = { bas: "notés moins de 6 par le public", moyen: "notés 6 à 6,8 par le public", bon: "notés 6,8 à 7,4 par le public", tres_bon: "notés 7,4 à 8 par le public", excellent: "notés 8 ou plus par le public" };
 const NOTORIETES = { confidentiel: "films confidentiels (moins de 10 000 votes IMDb)", peu_connu: "films peu connus (10 000 à 75 000 votes)", connu: "films connus (75 000 à 400 000 votes)", blockbuster: "très gros films (plus de 400 000 votes)" };
 const ETOILES = ["à suivre", "★", "★★", "★★★"];
+const CINEPHILE = { fort: "films de cinéphiles (Letterboxd bien au-dessus d'IMDb)", modere: "films plutôt cinéphiles", grand_public: "films grand public (IMDb au-dessus de Letterboxd)", neutre: "films où IMDb et Letterboxd sont d'accord" };
 const FMTS = { long: "long métrage", court: "court métrage", docu: "documentaire", docu_serie: "série documentaire", mini: "mini-série", serie: "série", telefilm: "téléfilm" };
 const nomSimple = (fam, id, nom) => fam === "genre" ? (S.GENRES[id] || "genre") : fam === "pays" ? S.pays(id) : fam === "langue" ? S.langue(id)
   : fam === "decennie" ? `années ${String(id).slice(2)}` : fam === "duree" ? `durée ${DUREES[id] || ""}` : fam === "niveau" ? `films ${NIVEAUX[id] || ""}`
-  : fam === "notoriete" ? (NOTORIETES[id] || "notoriété") : fam === "motcle" ? (nom ? `thème « ${nom} »` : "un thème")
+  : fam === "notoriete" ? (NOTORIETES[id] || "notoriété") : fam === "cinephile" ? (CINEPHILE[id] || "cinéphile") : fam === "conseil" ? `conseillé par ${id}` : fam === "motcle" ? (nom ? `thème « ${nom} »` : "un thème")
   : fam === "fmt" ? (FMTS[id] || "format") : fam === "saga" ? (nom || "cette saga") : fam === "nom" ? `nommé : ${nom || "un prix"}` : fam === "prix" ? `primé : ${nom || "un prix"}` : (nom || FAM[fam] || fam);
 const nomTrait = x => {
   if (x.famille.includes("*")) {                     // combinaison de deux traits
@@ -337,7 +338,7 @@ const nomTrait = x => {
     const A = nomSimple(fa, ia, na), B = fb === "niveau" ? NIVEAUX[ib] || "" : fb === "decennie" ? `des années ${String(ib).slice(2)}` : fb === "duree" ? `de ${DUREES[ib] || ""}` : nomSimple(fb, ib, nb);
     return fb === "niveau" || fb === "decennie" || fb === "duree" ? `${A} ${B}` : `${A} + ${B}`;
   }
-  return x.famille === "semblables" ? "les films qui y ressemblent" : x.famille === "synopsis" ? "les histoires qui y ressemblent"
+  return x.famille === "coeurs" ? "il ressemble à tes coups de cœur" : x.famille === "semblables" ? "les films qui y ressemblent" : x.famille === "synopsis" ? "les histoires qui y ressemblent"
     : x.famille === "reco_vers" ? "les films qui le recommandent" : x.famille === "reco_de" ? "les films qu'il recommande"
     : x.famille === "ia" ? "l'IA (ce que le reste n'explique pas)" : x.famille === "affinite" ? `tu suis plutôt ${x.id === "imdb" ? "IMDb" : "Letterboxd"} sur ce type de films`
     : x.famille === "facon" ? (x.id === "etirement" ? ((x.pente || 1) >= 1 ? (x.c > 0 ? "le public l'adore, et toi encore plus" : "le public le trouve moyen, et toi encore moins") : (x.c > 0 ? "le public est sévère, toi moins" : "le public l'adore, toi un peu moins")) : (x.c > 0 ? "tu notes plus haut que le public" : "tu notes plus bas que le public"))
@@ -348,7 +349,7 @@ const nomTrait = x => {
 };
 const PERS = ["real", "scen", "acteur", "musique", "image", "montage", "decors", "costumes", "son", "vfx", "prod", "casting", "pers"];
 const sousTrait = x => {
-  if (["semblables", "synopsis", "reco_vers", "reco_de"].includes(x.famille)) return (x.films || []).slice(0, 3).map(f => `${f.t}${f.note != null ? ` (${S.fmtNote(f.note)})` : ""}`).join(", ");
+  if (["semblables", "synopsis", "reco_vers", "reco_de", "coeurs"].includes(x.famille)) return (x.films || []).slice(0, 3).map(f => `${f.t}${f.note != null ? ` (${S.fmtNote(f.note)})` : ""}`).join(", ");
   if (x.famille === "ami") return `l'a noté ${S.fmtNote(x.note)}`;
   if (x.famille === "facon") return x.id === "etirement" ? `quand le public monte d'1 point, tu montes de ${n2(x.pente)}` : `ta moyenne ${n2(x.ta_moy)}, le public ${n2(x.pub_moy)} sur tes films`;
   if (x.famille === "amplif") return `×${n2(x.facteur)} autour de ta moyenne (${n2(x.ta_moy)})`;
@@ -377,8 +378,8 @@ const detailCalcul = (x, p) => {
   const partEt = d => d.etoiles != null ? `<li>Tu l'as mise en <b>${ETOILES[d.etoiles]}</b> : elle part d'un bonus de <b>${signe(d.depart)}</b>, appris sur toutes tes personnes ${ETOILES[d.etoiles]} (de combien leurs films dépassent ce que le reste prévoit). ${d.n ? `Ses ${S.pluriel(d.n, "film")} l'ajustent ensuite` : "Tu n'as encore vu aucun de ses films : c'est ce bonus tel quel"}${d.coef != null ? `, coefficient ${n2(d.coef)}` : ""}. Minimum garanti : ${signe(d.minimum)}.</li>` : "";
   if (x.parts) return `<ul>${x.parts.sort((a, b) => Math.abs(b.c) - Math.abs(a.c)).map(d => `<li class="pr-sous"><b>${d.famille === "pers" ? "Toutes fonctions confondues" : FAM[d.famille]}</b> : ${signe(d.c)}<ul>${partEt(d)}${d.n ? part(d) : ""}</ul></li>`).join("")}</ul>${fin}`;
   if (x.famille === "type") return `<p>Ton écart au public, mesuré type de film par type de film, puis combiné : un type précis et vu souvent pèse plus (confiance), ta moyenne générale (${signe(x.global)}) ne compte que pour ${pct(x.poids_global)}.</p>
-    <table class="pr-types"><tr><th>Type</th><th>Films</th><th>Toi / public</th><th>Écart</th><th>Poids</th></tr>${(x.types || []).map(t => `<tr><td>${esc(nomTrait(t))}<small>${FAM[t.famille] || ""}</small></td><td>${t.n}</td><td>${n2(t.ta_moy)} / ${n2(t.pub_moy)}</td><td>${signe(t.ecart)}</td><td>${pct(t.poids)}</td></tr>`).join("")}</table>
-    <p>Somme pondérée → <b>${signe(x.c)}</b>.</p>`;
+    <table class="pr-types"><tr><th>Type</th><th>Films</th><th>Toi / public</th><th>Écart</th><th>Poids</th></tr>${(x.types || []).map(t => `<tr><td>${esc(nomTrait(t))}<small>${FAM[t.famille] || ""}${t.ecart < 0 && t.hautes > 0.05 ? ` · ${pct(t.hautes)} de 8,5+ : malus ${t.hautes >= 0.4 ? "effacé" : "adouci"}` : ""}</small></td><td>${t.n}</td><td>${n2(t.ta_moy)} / ${n2(t.pub_moy)}</td><td>${signe(t.ecart)}</td><td>${pct(t.poids)}</td></tr>`).join("")}</table>
+    <p>Un malus s'adoucit quand tu as aussi beaucoup de 8,5+ dans ce type (20 % de 8,5+ : malus divisé par deux). Somme pondérée → <b>${signe(x.c)}</b>.</p>`;
   if (x.famille === "repartition") return `<p>Tes notes prédites sont calquées sur la répartition de tes vraies notes : si 12 % de tes films ont 9 ou plus, 12 % des films prédits aussi. La somme des lignes donnait <b>${n2(x.somme)}</b> ; à ce rang parmi tes prédictions, tes vraies notes valent <b>${S.fmtNote(p.pred)}</b> → <b>${signe(x.c)}</b>. L'ordre des films ne change jamais.</p>`;
   if (x.n != null && x.ta_moy != null) return `<ul>${part(x)}</ul>`;
   if (x.famille === "affinite") return `<p>Sur ce type de films (même genre, réalisateur, époque, pays ou langue), tes notes collent mieux à ${x.id === "imdb" ? "IMDb" : "Letterboxd"} qu'à la moyenne des deux. La base (${p.imdb != null ? `IMDb ${n2(p.imdb)}` : ""}${p.lb != null ? `, Letterboxd ${n2(p.lb)} → ${n2(p.lb * 2)}/10` : ""}) est donc déplacée de <b>${signe(x.c)}</b> vers cette plateforme.</p>`;
@@ -391,6 +392,9 @@ const detailCalcul = (x, p) => {
     La somme donne ${n2(x.somme)}, l'écart à ta moyenne est donc multiplié par ${n2(x.facteur)} → <b>${signe(x.c)}</b>. Jamais de recentrage : ce facteur ne descend pas sous 1.</p>`;
   if (x.famille === "ami") return `<p>${esc(x.nom)} l'a noté <b>${S.fmtNote(x.note)}</b>, alors que sa moyenne est de <b>${n2(x.moy)}</b> : ${x.note >= x.moy ? "il·elle l'a plus aimé que d'habitude" : "il·elle l'a moins aimé que d'habitude"}.
     Sur ${S.pluriel(x.n, "titre")} en commun, et surtout sur ces genres-là, quand ${esc(x.nom)} s'écarte de sa moyenne d'un point, tu t'écartes de ta prédiction de <b>${n2(x.accord)}</b> point${Math.abs(x.accord) >= 2 ? "s" : ""} ${x.accord < 0 ? "(dans l'autre sens : vos goûts s'opposent ici)" : ""}. → <b>${signe(x.c)}</b>.</p>`;
+  if (x.famille === "coeurs") return `<p>Parmi les films qui lui ressemblent le plus (mêmes personnes, thèmes, saga), beaucoup sont tes 9, tes 10 ou tes coups de cœur :
+    ${(x.films || []).map(f => `${esc(f.t)}${f.note != null ? ` (${S.fmtNote(f.note)})` : ""}`).join(", ")}. Plus la part de coups de cœur autour de lui dépasse ton habitude, plus le bonus monte ; son poids est appris sur tes notes → <b>${signe(x.c)}</b>.</p>`;
+  if (x.famille === "conseil") return `<p>${esc(x.id)} t'a conseillé ${S.pluriel(x.n, "film")} que tu as vus : tu leur as mis <b>${n2(x.ta_moy)}</b> en moyenne, le public <b>${n2(x.pub_moy)}</b>. Avec la confiance (${pct(x.confiance)}), ses conseils valent <b>${signe(x.c)}</b>.</p>`;
   if (["semblables", "synopsis", "reco_vers", "reco_de"].includes(x.famille)) return `<p>${x.famille === "synopsis" ? "Les films dont le résumé partage le plus de mots rares avec celui-ci" : x.famille === "semblables" ? "Les films qui partagent le plus de personnes, de thèmes et de sagas avec celui-ci" : x.famille === "reco_vers" ? "Les films que tu as vus et qui recommandent celui-ci (TMDB, IMDb, Letterboxd)" : "Les films que celui-ci recommande et que tu as vus"} :
     ${(x.films || []).map(f => `${esc(f.t)}${f.note != null ? ` (${S.fmtNote(f.note)})` : ""}`).join(", ")}. Tu les as ${x.c > 0 ? "plus" : "moins"} aimés que ce que le reste du calcul prévoyait ; le poids de ce signal est appris sur tes notes → <b>${signe(x.c)}</b>.</p>`;
   if (x.famille === "ia") return `<p>Des arbres de décision entraînés sur ce qui restait d'erreur après tout le reste (notes du public, durée, année, genres, langue…). Ils captent des combinaisons que les lignes ci-dessus ne voient pas → <b>${signe(x.c)}</b>.</p>`;
@@ -426,6 +430,7 @@ function predictionFiche(vue, cle, t) {
     z.innerHTML = `<h2>Ta note prédite</h2>
       <div class="pr-tete"><b class="pr-note">${S.fmtNote(p.pred)}</b><div class="pr-pubs">${pubs || `<span class="discret">Pas encore de note du public</span>`}${p.coeur != null ? `<span class="pr-coeur">${S.ICONES.coeur} coup de cœur probable : <b>${pct(p.coeur)}</b></span>` : ""}</div></div>
       ${p.estime ? `<details class="pr-l pr-estime"><summary class="mini">Départ estimé : <b>${n2(p.base)}</b>, la note probable du public d'après ce qu'on sait du film</summary><div class="pr-calc"><table class="pr-types"><tr><th>D'après</th><th>Films</th><th>Public</th><th>Poids</th></tr>${(p.sources || []).map(y => `<tr><td>${esc(y.nom || nomSimple(y.famille, y.id, y.nom))}<small>${FAM[y.famille] || ""}</small></td><td>${y.n}</td><td>${n2(y.moy)}</td><td>${pct(y.poids)}</td></tr>`).join("")}</table></div></details>` : ""}
+      ${p.fiabilite ? `<p class="pr-fiab">Fiabilité <b>${{ elevee: "élevée", moyenne: "moyenne", faible: "faible" }[p.fiabilite.niveau]}</b>${p.fiabilite.erreur != null ? ` (sur tes films à ce niveau, écart moyen de ±${n2(p.fiabilite.erreur)})` : ""} : ${[p.fiabilite.realisateur >= 0.5 ? "réalisateur bien connu" : p.fiabilite.realisateur > 0 ? "réalisateur peu vu" : "réalisateur jamais vu", p.fiabilite.personnes ? `${S.pluriel(p.fiabilite.personnes, "personne")} que tu connais` : "", p.fiabilite.types >= 2 ? "type de film bien connu" : "type de film peu vu", p.fiabilite.amis ? `${S.pluriel(p.fiabilite.amis, "ami")} l'${p.fiabilite.amis > 1 ? "ont" : "a"} noté` : "", p.fiabilite.estime ? "note du public estimée" : ""].filter(Boolean).join(", ")}.</p>` : ""}
       <p class="pr-somme mini">Départ ${p.estime ? "estimé " : ""}<b>${n2(p.base)}</b>${p.imdb != null && p.lb != null ? " (moyenne IMDb et Letterboxd)" : ""} ${pos.length ? `+ <b>${n2(somme(pos))}</b> de bonus` : ""} ${neg.length ? `− <b>${n2(-somme(neg))}</b> de malus` : ""}${Math.abs(reste) >= 0.05 ? ` ${reste > 0 ? "+" : "−"} ${n2(Math.abs(reste))} de petits effets${p.pred >= 10 || p.pred <= 0.5 ? " et la borne de l'échelle" : ""}` : ""} = <b>${S.fmtNote(p.pred)}</b>.
         <span class="discret">Touche une ligne pour voir son calcul.${p.fiab?.mae != null ? ` En moyenne, Silencio se trompe de ${String(p.fiab.mae).replace(".", ",")} point sur tes ${p.fiab.n} titres notés. <a href="#/stats?o=chiffres#prediction">Fiabilité</a>` : ""}</span></p>
       ${p.pourquoi.length ? `<div class="pr-colonnes">

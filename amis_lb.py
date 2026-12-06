@@ -21,11 +21,47 @@ class AmisLb:
         self.fil = d.get("fil") or {}
         self.top250 = d.get("top250") or {}
         self.photos = d.get("photos") or {}          # u -> photo de profil Letterboxd ("_moi" : la tienne)
+        self.notes = d.get("notes") or {}            # u -> {t, items: [{slug, titre, annee, note}]} : toutes ses notes
+        self.slugs = d.get("slugs") or {}            # slug Letterboxd -> clé TMDB (« m:123 »), ou "" si introuvable
+        self.suivis = d.get("suivis") or []          # les comptes que tu suis (lus avec le fil)
+        self.notes_c = d.get("notes_c") or {}        # (téléphone) u -> {nom, n: {clé: note}} reçu du PC
         self.demandes = {}                     # clé du film -> heure de la demande (et "fil", "top250")
 
     def _ecrire(self):
         os.makedirs(os.path.dirname(self.f), exist_ok=True)
-        ecrire_json(self.f, {"films": self.films, "fil": self.fil, "top250": self.top250, "photos": self.photos})
+        ecrire_json(self.f, {"films": self.films, "fil": self.fil, "top250": self.top250, "photos": self.photos, "notes": self.notes,
+                             "slugs": self.slugs, "suivis": self.suivis, "notes_c": self.notes_c})
+
+    def export_telephone(self):
+        """Ce que le téléphone reçoit : le fil, les pages de films, et les notes des amis déjà reliées à TMDB (compactes)."""
+        with _verrou:
+            nc = {}
+            for u, d in self.notes.items():
+                n = {self.slugs[x["slug"]]: x["note"] for x in d.get("items") or [] if self.slugs.get(x["slug"])}
+                if n:
+                    nc[u] = {"nom": d.get("nom") or u, "n": n}
+            for u, d in (getattr(self, "notes_c", None) or {}).items():
+                nc.setdefault(u, d)
+            return {"films": self.films, "fil": self.fil, "top250": self.top250, "photos": self.photos, "suivis": self.suivis, "notes_c": nc}
+
+    def recharger(self):
+        """Relit le fichier (le téléphone vient de recevoir celui du PC)."""
+        with _verrou:
+            d = lire_json(self.f, {}) or {}
+            self.films, self.fil, self.top250 = d.get("films") or {}, d.get("fil") or {}, d.get("top250") or {}
+            self.photos, self.notes, self.slugs, self.suivis = d.get("photos") or {}, d.get("notes") or {}, d.get("slugs") or {}, d.get("suivis") or []
+            self.notes_c = d.get("notes_c") or {}
+
+    def forcer_fil(self):
+        """L'appli revient au premier plan : le fil des amis est relu tout de suite (au plus une fois par minute)."""
+        with _verrou:
+            if time.time() - self.fil.get("t", 0) > 60:
+                self.demandes["fil"] = time.time()
+
+    def ami_a_lire(self):
+        """Le compte suivi dont les notes complètes sont les plus anciennes (relues une fois par semaine)."""
+        l = [u for u in self.suivis if time.time() - (self.notes.get(u) or {}).get("t", 0) > 7 * 86400]
+        return sorted(l, key=lambda u: (self.notes.get(u) or {}).get("t", 0))[0] if l else None
 
     def film(self, cle, forcer=False):
         """Ce qu'on sait déjà ; une nouvelle lecture est demandée à l'extension si c'est absent ou ancien."""
@@ -70,7 +106,13 @@ class AmisLb:
                 if time.time() - t > 600:
                     del self.demandes[k]
             films = [{"cle": k, "tmdb": k[2:]} for k in self.demandes if k.startswith("m:")][:5]
-            return {"films": films, "fil": "fil" in self.demandes, "top250": "top250" in self.demandes}
+            # rien d'urgent : les notes complètes d'un compte suivi (une personne à la fois, lentement)
+            ami = None if films or "fil" in self.demandes else self.ami_a_lire()
+            if ami and time.time() - self.demandes.get("_notes_t", 0) < 900:
+                ami = None
+            if ami:
+                self.demandes["_notes_t"] = time.time()
+            return {"films": films, "fil": "fil" in self.demandes, "top250": "top250" in self.demandes, "notes_ami": ami}
 
     def recevoir(self, corps):
         with _verrou:
@@ -99,6 +141,23 @@ class AmisLb:
             elif corps.get("fil_erreur"):
                 self.demandes.pop("fil", None)
                 self.fil = {**self.fil, "t": time.time(), "erreur": str(corps["fil_erreur"])[:200]}
+            na = corps.get("notes_ami")
+            if isinstance(na, dict) and na.get("u"):
+                u = str(na["u"])[:60]
+                items = []
+                for x in (na.get("items") or [])[:5000]:
+                    if isinstance(x, dict) and x.get("slug") and x.get("note"):
+                        try:
+                            note = float(x["note"])
+                        except (TypeError, ValueError):
+                            continue
+                        items.append({"slug": str(x["slug"])[:120], "titre": str(x.get("titre") or "")[:200],
+                                      "annee": str(x.get("annee") or "")[:4], "note": note})
+                self.notes[u] = {"t": time.time(), "items": items, "nom": str(na.get("nom") or u)[:80]}
+            if isinstance(corps.get("fil"), list):
+                vus_u = sorted({str(x.get("u"))[:60] for x in corps["fil"] if isinstance(x, dict) and x.get("u") and not x.get("moi")})
+                if vus_u:
+                    self.suivis = vus_u
             if isinstance(corps.get("top250"), list):
                 self.demandes.pop("top250", None)
                 self.top250 = {"t": time.time(), "items": [{"rang": int(x.get("rang") or i + 1), "titre": str(x.get("titre") or "")[:200],

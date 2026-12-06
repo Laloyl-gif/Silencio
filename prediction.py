@@ -23,7 +23,7 @@ import random
 import time
 
 MINI = 10
-VERSION_IA = 6
+VERSION_IA = 7
 
 PERSONNES = {"real", "scen", "acteur", "musique", "image", "montage", "pers"}
 ROLES = ("scen", "musique", "image", "montage")
@@ -32,17 +32,56 @@ COEF0 = {"real": 1.0, "scen": 0.8, "image": 0.5, "musique": 0.4, "montage": 0.4,
 ACTEURS_2 = 0.6                     # acteurs 4 à 6 : 0,6 × le coefficient des acteurs (0,5 → 0,3)
 # pénalité ridge par famille : la confiance vaut n / (n + λ) (1 film 50 %, 3 films 75 %, 10 films 91 % pour les personnes)
 LAMBDA = {"real": 1.0, "scen": 1.0, "acteur": 1.0, "musique": 1.0, "image": 1.0, "montage": 1.0, "pers": 1.0,
-          "saga": 1, "prix": 2, "nom": 3, "aff": 8}
+          "saga": 1, "prix": 2, "nom": 3, "aff": 8, "conseil": 2}
 MAX_TRAITS = {"real": 3, "scen": 3, "acteur": 6, "musique": 2, "image": 2, "montage": 2}
 FAM_KNN = {"real": 3.0, "scen": 2.0, "acteur": 1.4, "musique": 1.2, "image": 1.2, "montage": 1.0, "motcle": 1.0, "saga": 3.0,
            "genre": .4, "decennie": .3}
 DEMI_VIE = 4.0
-GROUPES = {"real": {"real"}, "themes": {"prix", "nom", "saga"}, "aff": {"aff"}}
+GROUPES = {"real": {"real"}, "themes": {"prix", "nom", "saga", "conseil"}, "aff": {"aff"}}
 GROUPE_DE = {f: g for g, fs in GROUPES.items() for f in fs}
 # types de film : (importance, nombre de films pour une confiance de 50 %)
-TYPES = {"genre": (1.0, 4), "motcle": (1.2, 8), "genre*decennie": (1.5, 5), "genre*genre": (1.2, 5), "genre*niveau": (1.2, 5),
-         "notoriete": (0.8, 5), "decennie": (0.6, 5), "motcle*decennie": (1.5, 6)}
-MINI_TYPE = {"motcle": 3, "motcle*decennie": 4}
+TYPES = {"genre": (1.0, 4), "motcle": (1.2, 12), "genre*decennie": (1.5, 6), "genre*genre": (1.2, 6), "genre*niveau": (1.2, 6),
+         "notoriete": (0.8, 6), "decennie": (0.6, 6), "motcle*decennie": (1.5, 8), "cinephile": (1.2, 6)}
+MINI_TYPE = {"genre": 3, "motcle": 8, "motcle*decennie": 5, "genre*decennie": 5, "genre*genre": 5, "genre*niveau": 5, "notoriete": 5,
+             "decennie": 5, "cinephile": 5}
+HAUT_ETIRE = (8.5, 1.5)           # au-dessus de 8,5, l'écart est étiré ×1,5 (plus de 9 pour ce qui se détache vraiment)
+# les vrais sous-genres et thèmes de cinéma parmi les mots-clés TMDB (le reste — « réalisatrice », « adapté d'un roman »,
+# « suite », « scène après le générique »… — ne dit rien de tes goûts et n'est pas utilisé)
+SOUS_GENRES = {
+    "superhero", "biography", "biopic", "music biopic", "slasher", "body horror", "neo-noir", "film noir", "heist", "time travel",
+    "dystopia", "coming of age", "space opera", "cyberpunk", "steampunk", "zombie", "vampire", "werewolf", "found footage",
+    "mockumentary", "surrealism", "surreal", "dream", "dreamlike", "avant-garde", "experimental", "experimental film", "psychedelic",
+    "nonlinear timeline", "non-linear narrative", "metafiction", "mind-bending", "hallucination", "parallel universe", "time loop",
+    "psychological thriller", "psychological horror", "psychological drama", "folk horror", "giallo", "cosmic horror",
+    "lovecraftian", "survival", "survival horror", "post-apocalyptic future", "post-apocalyptic", "martial arts", "kung fu",
+    "samurai", "wuxia", "musical", "romantic comedy", "sports", "boxing", "courtroom", "legal drama", "political thriller", "spy",
+    "espionage", "serial killer", "true crime", "road movie", "road trip", "buddy cop", "christmas", "high school", "anime",
+    "stop motion", "satire", "political satire", "black comedy", "dark comedy", "absurdism", "absurd", "existentialism",
+    "whodunit", "murder mystery", "conspiracy", "revenge", "disaster", "monster", "kaiju", "alien invasion", "haunted house",
+    "possession", "exorcism", "home invasion", "creature feature", "sword and sorcery", "fairy tale", "dark fantasy",
+    "period drama", "costume drama", "historical drama", "war", "world war ii", "world war i", "vietnam war", "cold war",
+    "spaghetti western", "western", "space", "artificial intelligence", "robot", "mafia", "gangster", "yakuza", "drug cartel",
+    "police procedural", "detective", "private detective", "erotic thriller", "melodrama", "tragedy", "family drama",
+    "slice of life", "small town", "prison", "prison escape", "submarine", "pirate", "cannibal", "mad scientist", "virtual reality",
+    "simulation", "dark comedy", "cult film", "midnight movie", "grindhouse", "exploitation", "art house", "arthouse",
+    "contemplative", "slow cinema", "atmospheric", "noir", "tech noir", "occult", "witch", "witchcraft", "ghost", "puppet",
+}
+SUFFIXES_GENRES = (" horror", " thriller", " comedy", " drama", " noir", " western", " musical", " war", " fantasy", " sci-fi")
+ETIQUETTES_PROD = ("director", "based on", "sequel", "prequel", "remake", "reboot", "credits", "stinger", "independent film", "spin off",
+                   "spin-off", "short film", "black and white", "3d", "imax", "female protagonist", "male protagonist", "woman", "lgbt",
+                   "gay", "lesbian", "duringcredits", "aftercredits", "anthology", "shared universe", "live action", "female", "debut")
+
+
+def theme_ok(nom):
+    """Un mot-clé TMDB est-il un vrai sous-genre ou thème de cinéma ?"""
+    n = (nom or "").strip().lower()
+    if not n or any(b in n for b in ETIQUETTES_PROD):
+        return False
+    return n in SOUS_GENRES or n.endswith(SUFFIXES_GENRES)
+
+
+ROLE_CRITERES = {"real": ("realisation",), "scen": ("scenario", "dialogues"), "acteur": ("jeu", "personnages"), "image": ("image",),
+                 "musique": ("musique", "chansons"), "montage": ("montage",)}
 POIDS_GLOBAL = 0.3
 NOTORIETE = [(10000, "confidentiel"), (75000, "peu_connu"), (400000, "connu"), (10 ** 12, "blockbuster")]
 PLAFOND_REAL, PLAFOND_PERS = 2.5, 1.5
@@ -153,13 +192,13 @@ def notoriete(m):
     return "blockbuster"
 
 
-def types_film(m):
+def types_film(m, themes_ok=None):
     """[(famille, id)] : les « types » d'un film, sur lesquels on mesure ton écart au public."""
     g = [str(x) for x in (m.get("g") or [])[:4]]
     dec = str(m["a"] // 10 * 10) if m.get("a") else None
     pub = base_publique(m)
     niv = _niveau(pub) if pub is not None else None
-    mcs = [str(k) for k in (m.get("mc") or [])[:40]]
+    mcs = [str(k) for k in (m.get("mc") or [])[:40] if themes_ok is None or str(k) in themes_ok]
     t = [("genre", x) for x in g] + [("motcle", k) for k in mcs]
     if dec:
         t.append(("decennie", dec))
@@ -174,6 +213,10 @@ def types_film(m):
     no = notoriete(m)
     if no:
         t.append(("notoriete", no))
+    ir, lb, _ = notes_publiques(m)
+    if ir is not None and lb is not None:          # ce que les cinéphiles (Letterboxd) aiment plus que le grand public (IMDb)
+        d = lb - ir
+        t.append(("cinephile", "fort" if d >= 0.6 else "modere" if d >= 0.25 else "grand_public" if d <= -0.4 else "neutre"))
     return t
 
 
@@ -300,11 +343,13 @@ def _boosting(Xb, y, tours=120, prof=3, pas=0.06, seed=7):
 
 class Modele:
     def __init__(self, notes, metas, details=None, amis=None, prix=None, dates=None, duels=None, recos=None, ia=None,
-                 lourd=False, coeurs=None, noms=None, etoiles=None):
+                 lourd=False, coeurs=None, noms=None, etoiles=None, themes_ok=None, conseils=None):
         t0 = time.time()
         self.metas, self.details, self.prix, self.noms = metas, details or {}, prix or {}, noms or {}
         self.amis, self.recos_ext, self.coeurs = amis or {}, recos or {}, coeurs or {}
         self.etoiles = {str(k): int(v) for k, v in (etoiles or {}).items()}
+        self.themes_ok = set(themes_ok) if themes_ok is not None else None
+        self.conseils = {c: list(v) for c, v in (conseils or {}).items() if v}
         self.films = [(c, float(n), metas[c]) for c, n in notes.items() if n is not None and metas.get(c)]
         self.n = len(self.films)
         self.cles = [c for c, _, _ in self.films]
@@ -317,6 +362,7 @@ class Modele:
         self.loo, self.mae, self.mae_base, self.biais, self.a_demi, self.a_un = {}, None, None, 0.0, None, None
         self.arbres, self.pas, self.ia_info, self.w2 = [], 0.06, None, [0.0] * 6
         self.st = {"N": {}}
+        self.facteurs, self.part9 = {}, 0.0
         self.pente, self.S, self.g, self.rep, self.P_pub, self.mu_etoile = 0.0, {}, 0.0, None, {}, {}
         if self.n < 3:
             return
@@ -348,7 +394,7 @@ class Modele:
         self.base = [pubs[k] if pubs[k] is not None else self._estimer(self.films[k][2])[0] for k in range(self.n)]
         self.xb = [b - self.m_b for b in self.base]
         self.r0 = [yy[k] - self.base[k] for k in range(self.n)]
-        self.ty = [types_film(m) for _, _, m in self.films]
+        self.ty = [types_film(m, self.themes_ok) for _, _, m in self.films]
         # ---- 2. les traits (personnes, sagas, prix, plateforme) en colonnes creuses
         self.tr = {c: traits(m, self.prix.get(c, ()), self.noms.get(c, ())) for c, _, m in self.films}
         self.lignes = lignes = [self._ligne(c, m, creer=True) for c, _, m in self.films]
@@ -378,6 +424,9 @@ class Modele:
                 self.st["N"][t] = sum(1 for l in self.ty if t in l)
         self.mult = {g: 1.0 for g in GROUPES}
         self.coefs = dict(COEF0)
+        self.facteurs = self._facteurs_details()
+        for r, f in self.facteurs.get("roles", {}).items():       # tes notes détaillées : le point de départ des coefficients
+            self.coefs[r] = max(1.0, COEF0[r] * f) if r == "real" else COEF0[r] * f
         self.prior, self.plancher = [0.0] * p, [None] * p
         self._appliquer_coefs()
         self._appliquer_mult()
@@ -473,9 +522,11 @@ class Modele:
         self.res1 = dict(zip(self.cles, res1))
         # ---- 3. films/histoires proches, recommandations, amis : sur ce qui reste
         self._index_proches()
+        self.part9 = sum(1 for c in self.cles if self.note_de[c] >= 9 or self.coeurs.get(c)) / self.n
+        self.rbrut = dict(zip(self.cles, self.r0))          # accord avec un ami : mesuré sur ton écart au public, brut
         self.amis_k = self._amis_stats()
         X2 = [self._signaux2(c, m, exclure=c) for c, _, m in self.films]
-        self.w2, _ = _ridge_dense(X2, res1, 3.0 + 0.01 * self.n, self.poids)
+        self.w2, _ = _ridge_dense(X2, res1, 1.5 + 0.005 * self.n, self.poids)
         self.w2 = [max(0.0, w) for w in self.w2]
         s2_cv = [sum(w * x for w, x in zip(self.w2, X2[k])) for k in range(self.n)]
         res2 = [res1[k] - s2_cv[k] for k in range(self.n)]
@@ -571,12 +622,14 @@ class Modele:
             for t in self.ty[i]:
                 e = S.get(t)
                 if e is None:
-                    e = S[t] = [0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0]
+                    e = S[t] = [0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
                 e[0] += w * u[i]
                 e[1] += w
                 e[2] += 1
                 e[3] += w * self.y[i]
                 e[4] += w * self.base[i]
+                if self.y[i] >= 8.5:
+                    e[7] += w
         for t, e in list(S.items()):
             if e[2] < MINI_TYPE.get(t[0], 1) or t[0] not in TYPES:
                 del S[t]
@@ -584,6 +637,9 @@ class Modele:
             K = TYPES[t[0]][1]
             e[5] = e[2] / (e[2] + K)
             e[6] = e[0] / (e[1] + K / 2)
+            e[8] = e[7] / e[1]                       # part de tes 8,5+ dans ce type
+            if e[6] < 0:                             # un malus s'efface quand tu as aussi de gros coups de cœur dans ce type
+                e[6] *= max(0.0, 1.0 - 2.5 * e[8])
         return S, (sg / sw if sw else 0.0)
 
     def _decalage(self, types, S, g, detail=False):
@@ -615,7 +671,7 @@ class Modele:
         for fam, (scd, sc, cm, l) in fams.items():
             wf = TYPES[fam][0] * cm / den
             for t, c, e in l:
-                parts.append({"famille": t[0], "id": t[1], "ecart": round(e[0] / e[1], 2), "retenu": round(e[6], 2), "n": e[2],
+                parts.append({"famille": t[0], "id": t[1], "ecart": round(e[0] / e[1], 2), "retenu": round(e[6], 2), "n": e[2], "hautes": round(e[8], 2),
                               "ta_moy": round(e[3] / e[1], 2), "pub_moy": round(e[4] / e[1], 2), "confiance": round(c, 2),
                               "poids": round(wf * c / sc, 3), "c": round(wf * c / sc * e[6], 3)})
         parts.sort(key=lambda d: -abs(d["c"]))
@@ -699,6 +755,11 @@ class Modele:
         self.rep = (xs, ys) if len(xs) >= 5 else None
 
     def _mapper(self, v):
+        v = self._mapper_brut(v)
+        s_, f = HAUT_ETIRE
+        return s_ + (v - s_) * f if v > s_ else v
+
+    def _mapper_brut(self, v):
         if not self.rep:
             return v
         xs, ys = self.rep
@@ -715,6 +776,102 @@ class Modele:
                 hi = mid
         t = (v - xs[lo]) / (xs[hi] - xs[lo])
         return ys[lo] + t * (ys[hi] - ys[lo])
+
+    def _facteurs_details(self):
+        """Tes notes détaillées : quels critères vont avec ta note finale (corrélation, écart entre tes films aimés et les
+        autres), et un facteur par métier pour le point de départ des coefficients (image → chef op, musique → compositeur…)."""
+        par = {}
+        for c in self.cles:
+            d = self.details.get(c) or {}
+            for k, v in d.items():
+                try:
+                    v = float(v)
+                except (TypeError, ValueError):
+                    continue
+                if v > 0:
+                    par.setdefault(k, []).append((v, self.note_de[c]))
+        crit = []
+        for k, l in par.items():
+            if len(l) < 8:
+                continue
+            xs, ys = [a for a, _ in l], [b for _, b in l]
+            mx, my = sum(xs) / len(xs), sum(ys) / len(ys)
+            sxy = sum((a - mx) * (b - my) for a, b in l)
+            sxx = sum((a - mx) ** 2 for a in xs)
+            syy = sum((b - my) ** 2 for b in ys)
+            r = sxy / math.sqrt(sxx * syy) if sxx > 0 and syy > 0 else 0.0
+            haut = [a for a, b in l if b >= 8.5]
+            bas = [a for a, b in l if b < 8.5]
+            crit.append({"critere": k, "n": len(l), "correlation": round(r, 2), "moyenne": round(mx, 2),
+                         "ecart_aimes": round(sum(haut) / len(haut) - sum(bas) / len(bas), 2) if haut and bas else None})
+        crit.sort(key=lambda x: -x["correlation"])
+        roles = {}
+        rs = {x["critere"]: x["correlation"] for x in crit}
+        for role, ks in ROLE_CRITERES.items():
+            v = [rs[k] for k in ks if k in rs]
+            if v:
+                roles[role] = round(min(1.4, max(0.6, 0.6 + 0.8 * max(0.0, max(v)))), 2)
+        return {"criteres": crit, "roles": roles}
+
+    def _support(self, m, cle=None):
+        """Sur combien de choses solides repose une prédiction : réalisateur connu, personnes vues souvent, types bien
+        connus, amis qui l'ont noté, films proches. (La note n'en dépend pas : c'est l'indice de fiabilité.)"""
+        tr = traits(m, self.prix.get(cle, ()), self.noms.get(cle, ()))
+        conf_real, n_pers = 0.0, 0
+        for fam, i, w in tr:
+            j = self.feat.get((fam, i))
+            if j is None:
+                continue
+            W = self._W[j]
+            if fam == "real":
+                conf_real = max(conf_real, W / (W + self.lam[j]))
+            elif fam in PERSONNES and fam != "pers" and self.stat[j][0] >= 2:
+                n_pers += 1
+        tw = 0.0
+        fams = {}
+        for t in types_film(m, self.themes_ok):
+            e = self.S.get(t)
+            if e is not None:
+                fams[t[0]] = max(fams.get(t[0], 0.0), TYPES[t[0]][0] * e[5])
+        tw = sum(fams.values())
+        n_amis = sum(1 for a, e in self.amis_k.items() if cle in e["notes"] and cle != a) if cle else 0
+        vois = self._voisins(tr, cle if cle in self.idx else None)
+        ms = sum(s_ for _, s_ in vois)
+        est = base_publique(m) is None
+        return (1.5 * conf_real + 0.3 * min(5, n_pers) + 0.4 * min(3.0, tw) + 0.5 * min(4, n_amis) + min(1.0, ms / 15.0) - (1.5 if est else 0.0),
+                {"realisateur": round(conf_real, 2), "personnes": n_pers, "types": round(tw, 1), "amis": n_amis, "proches": round(ms, 1), "estime": est})
+
+    def fiabilite(self, m, cle=None):
+        """« élevée / moyenne / faible » et l'écart moyen observé sur tes films au même niveau de fiabilité."""
+        cal = getattr(self, "_cal_fiab", None)
+        if cal is None:
+            pts = []
+            pas = max(1, self.n // 400)
+            for k in range(0, self.n, pas):
+                c, _, mm = self.films[k]
+                pts.append((self._support(mm, c)[0], abs(self.loo[c] - self.y[k])))
+            pts.sort()
+            t1, t2 = len(pts) // 3, 2 * len(pts) // 3
+            moy = lambda l: round(sum(e for _, e in l) / len(l), 2) if l else None
+            cal = self._cal_fiab = (pts[t1][0] if pts else 0, pts[t2][0] if pts else 0, moy(pts[:t1]), moy(pts[t1:t2]), moy(pts[t2:]))
+        sc, det = self._support(m, cle)
+        niv = "elevee" if sc >= cal[1] else "moyenne" if sc >= cal[0] else "faible"
+        err = {"elevee": cal[4], "moyenne": cal[3], "faible": cal[2]}[niv]
+        return {"niveau": niv, "erreur": err, "score": round(sc, 2), **det}
+
+    def erreurs_par_type(self, nb=14):
+        """Où l'algorithme se trompe le plus (prédit sans la note du film) : genre, sous-genre, époque."""
+        acc = {}
+        for k, c in enumerate(self.cles):
+            e = self.loo[c] - self.y[k]
+            for t in self.ty[k]:
+                if t[0] in ("genre", "motcle", "genre*decennie", "cinephile", "notoriete"):
+                    a = acc.setdefault(t, [0.0, 0])
+                    a[0] += e
+                    a[1] += 1
+        l = [{"famille": t[0], "id": t[1], "ecart": round(s_ / n, 2), "n": n} for t, (s_, n) in acc.items() if n >= 5]
+        l.sort(key=lambda x: -abs(x["ecart"]) * math.sqrt(x["n"]))
+        return l[:nb]
 
     def _appliquer_coefs(self):
         self.cf = [self.coefs.get(fam, 1.0) for fam in self.fam_de]
@@ -733,6 +890,15 @@ class Modele:
                 j = self.feat[k] = len(self.feat)
                 self.lam.append(LAMBDA[fam])
             l.append((j, w))
+        for nom in (self.conseils.get(c) or [])[:4]:            # qui te l'a conseillé : appris sur tes films conseillés
+            k = ("conseil", str(nom))
+            j = self.feat.get(k)
+            if j is None:
+                if not creer:
+                    continue
+                j = self.feat[k] = len(self.feat)
+                self.lam.append(LAMBDA["conseil"])
+            l.append((j, 1.0))
         ir, lb, _ = notes_publiques(m)
         if ir is not None and lb is not None and abs(ir - lb) > 0.05:
             d = (ir - lb) / 2                   # > 0 : pencher vers IMDb monte la base
@@ -838,13 +1004,13 @@ class Modele:
                 continue
             moy = sum(nts.values()) / len(nts)
             sgg = sum((f - moy) ** 2 for _, f in com)
-            sgr = sum((f - moy) * self.res1[c] for c, f in com)
+            sgr = sum((f - moy) * self.rbrut[c] for c, f in com)
             par_g = {}
             for c, f in com:
                 for g in (self.metas[c].get("g") or [])[:4]:
                     x = par_g.setdefault(str(g), [0.0, 0.0, 0])
                     x[0] += (f - moy) ** 2
-                    x[1] += (f - moy) * self.res1[c]
+                    x[1] += (f - moy) * self.rbrut[c]
                     x[2] += 1
             res[a] = {"moy": moy, "sgg": sgg, "sgr": sgr, "n": len(com), "nom": e.get("nom") or a, "notes": nts, "genres": par_g}
         return res
@@ -878,10 +1044,10 @@ class Modele:
                 continue
             gdev = f - e["moy"]
             sgg, sgr, n = e["sgg"], e["sgr"], e["n"]
-            ex = exclure if exclure in e["notes"] and exclure in self.res1 else None
+            ex = exclure if exclure in e["notes"] and exclure in self.rbrut else None
             if ex:
                 g0 = e["notes"][ex] - e["moy"]
-                sgg, sgr, n = sgg - g0 * g0, sgr - g0 * self.res1[ex], n - 1
+                sgg, sgr, n = sgg - g0 * g0, sgr - g0 * self.rbrut[ex], n - 1
             if n < 5:
                 continue
             k_glob = sgr / (sgg + 8.0)
@@ -893,7 +1059,7 @@ class Modele:
                     sg, sr = x[0], x[1]
                     if ex and g in [str(v) for v in (self.metas[ex].get("g") or [])]:
                         g0 = e["notes"][ex] - e["moy"]
-                        sg, sr = sg - g0 * g0, sr - g0 * self.res1[ex]
+                        sg, sr = sg - g0 * g0, sr - g0 * self.rbrut[ex]
                     ks.append((sr + 8.0 * k_glob) / (sg + 8.0 + 1e-9) if sg + 8.0 > 0 else k_glob)
             kk = sum(ks) / len(ks) if ks else k_glob
             parts.append((a, f, kk * gdev, n / (n + 10.0), kk))
@@ -912,8 +1078,14 @@ class Modele:
         rv = sum(w * self.res1[c] for c, w in vers) / (sum(w for _, w in vers) + 3.0) if vers else 0.0
         rd = sum(w * self.res1[c] for c, w in de) / (sum(w for _, w in de) + 3.0) if de else 0.0
         am = self._amis_parts(cle, m, exclure) if self.amis_k and cle else []
-        sa = sum(v * cf for _, _, v, cf, _ in am) / sum(cf for _, _, _, cf, _ in am) if am else 0.0
-        x = [knn, syn, rv, rd, sa, 0.0]
+        # plusieurs amis fiables qui vont dans le même sens comptent plus qu'un seul (et un ami avec beaucoup de notes
+        # communes et d'accord avec toi pèse plus : cf grandit avec les films communs, v avec l'accord)
+        scf = sum(cf for _, _, _, cf, _ in am)
+        sa = sum(v * cf for _, _, v, cf, _ in am) / max(1.0, scf) ** 0.5 if am else 0.0
+        # ressemble à tes coups de cœur : la part de 9+ (ou de coups de cœur) parmi les films les plus proches
+        hi = sum(s for c, s in vois if self.note_de.get(c, 0) >= 9 or self.coeurs.get(c))
+        cc = (hi / (ms + 4.0) - self.part9) if vois else 0.0
+        x = [knn, syn, rv, rd, sa, cc]
         if detail:
             return x, vois, vsy, vers, de, am
         return x
@@ -971,7 +1143,7 @@ class Modele:
         tr = traits(m, self.prix.get(cle, ()), self.noms.get(cle, ()))
         l = self._ligne(cle, m, tr=tr)
         extra = self._etoiles_extra(tr)
-        ty = types_film(m)
+        ty = types_film(m, self.themes_ok)
         etir = self.pente * (base - self.m_b)
         dec = self._decalage(ty, self.S, self.g)
         reel, reste, caps = self._somme(l, self.beta, extra, detail=True)
@@ -1051,7 +1223,7 @@ class Modele:
         if abs(aff) >= 0.01:
             ir, lb, _ = notes_publiques(m)
             lignes.append({"famille": "affinite", "id": "imdb" if aff * ((ir or 0) - (lb or 0)) > 0 else "lb", "c": round(aff, 3)})
-        noms = ["semblables", "synopsis", "reco_vers", "reco_de", "amis", "_"]
+        noms = ["semblables", "synopsis", "reco_vers", "reco_de", "amis", "coeurs"]
         for k, c in enumerate(s2):
             if abs(c) < 0.01:
                 continue
@@ -1059,6 +1231,8 @@ class Modele:
             d = {"famille": nom, "id": "", "c": round(c, 3)}
             if nom == "semblables":
                 d["films"] = [v[0] for v in vois[:4]]
+            elif nom == "coeurs":
+                d["films"] = [c_ for c_, _ in vois if self.note_de.get(c_, 0) >= 9 or self.coeurs.get(c_)][:4]
             elif nom == "synopsis":
                 d["films"] = [v[0] for v in vsy[:3]]
             elif nom in ("reco_vers", "reco_de"):
@@ -1080,7 +1254,7 @@ class Modele:
         lignes.sort(key=lambda d: -abs(d["c"]))
         ir, lb, vt = notes_publiques(m)
         return {"pred": round(p, 1), "base": round(base, 2), "imdb": ir, "lb": round(lb / 2, 2) if lb else None, "tmdb": vt,
-                "estime": src is not None, "sources": (src or [])[:8], "pourquoi": lignes[:26],
+                "estime": src is not None, "sources": (src or [])[:8], "pourquoi": lignes[:26], "fiabilite": self.fiabilite(m, cle) if self.loo else None,
                 "total": round(base + sum(d["c"] for d in lignes), 2), "coeur": round(self.proba_coeur(p), 2), "ia": bool(self.arbres)}
 
     def _facon(self):
@@ -1133,7 +1307,7 @@ class Modele:
                 poids[fam] = poids.get(fam, 0.0) + sum(abs(self.beta[j] * x) for _, x in col)
             poids["type"] = sum(abs(self._decalage(self.ty[i], self.S, self.g)) for i in range(self.n))
             poids["facon"] = sum(abs(self.pente * x) for x in self.xb)
-            for k, nom in enumerate(["semblables", "synopsis", "reco_vers", "reco_de", "amis"]):
+            for k, nom in enumerate(["semblables", "synopsis", "reco_vers", "reco_de", "amis", "coeurs"]):
                 poids[nom] = self.w2[k] * self.n * 0.3
             tot = sum(poids.values()) or 1
             poids = {k: round(v / tot, 3) for k, v in poids.items()}
@@ -1145,6 +1319,8 @@ class Modele:
                 "ia": self.ia_info and {k: self.ia_info.get(k) for k in ("t", "n", "tours", "recue", "utile")}, "duree": getattr(self, "duree", None),
                 "traits": len(self.feat), "coefs": {k: round(v, 2) for k, v in getattr(self, "coefs", {}).items()},
                 "facon": self._facon(), "etoiles": self.mu_etoile, "types": self.types_marquants(),
+                "erreurs_types": self.erreurs_par_type() if self.loo else [], "criteres": self.facteurs.get("criteres", [])[:20],
+                "coefs_depart": self.facteurs.get("roles", {}),
                 "repartition": bool(self.rep), "mae_somme": round(self.mae_somme, 2) if getattr(self, "mae_somme", None) is not None else None}
 
 

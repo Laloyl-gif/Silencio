@@ -2122,3 +2122,8 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .rr-fermer { width: 40px; height: 44px; font-size: 22px; color: var(--texte-2); background: none; border: 0; cursor: pointer; }
 @media (prefers-reduced-motion: reduce) { .rech-rapide { transition: none; } }
 .sentinelle { height: 1px; }
+.pr-progres { display: block; margin-top: 4px; color: var(--texte-2); }
+[data-actualiser] { display: block; margin-top: 6px; }
+[data-actualiser][hidden] { display: none; }
+.pr-fiab { margin: 4px 0 8px; font-size: 12.5px; color: var(--texte-2); }
+.pr-fiab b { color: #fff; }
