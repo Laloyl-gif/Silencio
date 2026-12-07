@@ -815,5 +815,24 @@ verifier(_a.export_telephone()["notes_c"].get("lily", {}).get("n", {}).get("m:19
 _a.forcer_fil()
 verifier(_a.a_faire()["fil"], "v7 : premier plan → fil des amis relu")
 
+# ---- v38 : réglages d'importance (1 à 10, 5 = appris)
+_rnd = _r.Random(31)
+_m9, _n9 = {}, {}
+for _i in range(150):
+    _re = _rnd.randrange(30)
+    _q = round(_rnd.uniform(6.5, 7.5), 1)
+    _mm = {"k": f"m:{_i}", "ir": _q, "lb": round(_q / 2, 2), "re": [_re], "g": [18], "a": 2005}
+    _m9[_mm["k"]] = _mm
+    _n9[_mm["k"]] = max(0.5, min(10, round(_q + (1.5 if _re < 5 else 0) + _rnd.gauss(0, .3), 1)))
+_f = {"k": "m:x9", "ir": 7.0, "lb": 3.5, "re": [1], "g": [18], "a": 2005}
+_d5 = prediction.Modele(_n9, _m9).predire(_f, detail=True)
+_d10 = prediction.Modele(_n9, _m9, importance={"real": 10}).predire(_f, detail=True)
+_r5 = next((x["c"] for x in _d5["pourquoi"] if x["famille"] == "real"), 0)
+_r10 = next((x["c"] for x in _d10["pourquoi"] if x["famille"] == "real"), 0)
+verifier(_r5 > 0.3 and _r10 > 1.6 * _r5, ("v38 : réalisation à 10 → son effet compte deux fois plus", _r5, _r10))
+_d1 = prediction.Modele(_n9, _m9, importance={"real": 1}).predire(_f, detail=True)
+_r1 = next((x["c"] for x in _d1["pourquoi"] if x["famille"] == "real"), 0)
+verifier(_r1 < 0.4 * _r5, ("v38 : réalisation à 1 → presque plus", _r1, _r5))
+
 print(f"{OK} vérifications réussies")
 shutil.rmtree(DOSSIER, ignore_errors=True)

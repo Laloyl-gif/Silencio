@@ -1,6 +1,7 @@
 """Recommandations, sorties des personnes favorites, et notifications (watchlist dispo, sorties, récap du mois)."""
 import os
 import threading
+import datetime
 import time
 import uuid
 from collections import defaultdict
@@ -270,17 +271,30 @@ class Notifications:
                          "#/titre/" + e["cle"], m.get("fd"))
 
     def _sorties(self):
-        auj = time.strftime("%Y-%m-%d")
-        for e in sorties_favoris(self.stock, self.tmdb, jours_avant=14, jours_apres=365):
-            if e["vu"]:
+        """Les personnes que tu suis, avec le moins de notifications possible : une semaine avant la sortie, le jour de la
+        sortie, et quand un nouveau projet concret (avec une date) est annoncé. Rien d'autre."""
+        auj = datetime.date.today()
+        connus = self.d.get("projets_connus")
+        premier = connus is None
+        connus = set(connus or [])
+        for e in sorties_favoris(self.stock, self.tmdb, jours_avant=3, jours_apres=730):
+            if e["vu"] or not e.get("date"):
                 continue
             noms = ", ".join(p["nom"] for p in e["personnes"][:2])
-            if e["date"] and e["date"] <= auj:
-                self.ajouter("sortie:" + e["cle"], "sortie", e["t"], f"Vient de sortir · {noms}",
-                             "#/titre/" + e["cle"], e["af"])
-            elif e["date"]:
-                self.ajouter("annonce:" + e["cle"], "annonce", e["t"], f"Sortie le {_date_fr(e['date'])} · {noms}",
-                             "#/titre/" + e["cle"], e["af"])
+            try:
+                jours = (datetime.date.fromisoformat(e["date"]) - auj).days
+            except ValueError:
+                continue
+            if e["cle"] not in connus:
+                connus.add(e["cle"])
+                if not premier and jours > 7:                 # un nouveau projet daté (pas la première fois : on découvre tout)
+                    self.ajouter("projet:" + e["cle"], "annonce", e["t"], f"Nouveau projet annoncé · {noms} · sortie le {_date_fr(e['date'])}",
+                                 "#/titre/" + e["cle"], e["af"])
+            if 5 <= jours <= 7:
+                self.ajouter("j7:" + e["cle"], "annonce", e["t"], f"Sort dans une semaine · {noms}", "#/titre/" + e["cle"], e["af"])
+            elif -1 <= jours <= 0:
+                self.ajouter("sortie:" + e["cle"], "sortie", e["t"], f"Sort aujourd'hui · {noms}", "#/titre/" + e["cle"], e["af"])
+        self.d["projets_connus"] = sorted(connus)[-3000:]
 
     def _dispo(self):
         wl = list(_vivants((self.stock.doc or {}).get("watchlist")))[:250]

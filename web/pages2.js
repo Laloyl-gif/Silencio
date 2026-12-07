@@ -393,7 +393,7 @@ P.watchlist = (vue) => {
     const manque = Object.keys(S.vivants(S.moi.watchlist)).filter(c => S.complements[c]?.pred == null);
     if (!manque.length) { peindre(); return; }
     const paquets = []; for (let i = 0; i < manque.length; i += 150) paquets.push(manque.slice(i, i + 150));
-    Promise.all(paquets.map(p => S.api("/api/complements?c=" + p.join(",")).then(r => Object.assign(S.complements, r.r || {})).catch(() => {}))).then(() => vue.isConnected && peindre());
+    Promise.all(paquets.map(p => S.api("/api/complements?calc=1&c=" + p.join(",")).then(r => Object.assign(S.complements, r.r || {})).catch(() => {}))).then(() => vue.isConnected && peindre());
   };
   $("[data-tirage]", vue).onclick = () => S.tirage();
   if (!S.memo.departs) S.api("/api/departs").then(d => { S.memo.departs = d.r || {}; if (Object.keys(S.memo.departs).length && vue.isConnected) peindre(); }).catch(() => { S.memo.departs = {}; });
@@ -475,6 +475,8 @@ function decouvrirAccueil(vue) {
     <div class="section" data-pred-pepites></div>
     <div class="section" data-pred-surprises></div>
     <div class="section" data-pred-avenir></div>
+    <div class="section" data-pred-cinema></div>
+    <div class="section" data-real-decouvrir></div>
     <div class="section" data-pourtoi>${S.chargement()}</div>
     <div class="section" data-criteres></div>
     <div class="section" data-plateformes></div>
@@ -489,13 +491,15 @@ function decouvrirAccueil(vue) {
   const rangee = (titre, cles, lien) => `<div class="section-titre"><h2>${titre}</h2>${lien ? `<a class="lien" href="${lien}">Tout voir</a>` : ""}</div><div class="rangee">${cles.map(c => S.vignette(c)).join("")}</div>`;
   const recos = r => { r.forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a ? +x.a : null, vt: x.vt }); $("[data-pourtoi]", vue).innerHTML = r.length ? rangee("Pour toi", r.slice(0, 16).map(x => x.cle), "#/decouvrir/pourtoi") : ""; };
   // les rangées de notes prédites : meilleures, pépites, surprises, à venir (chacune mène à sa liste sans fin)
+  realisateursADecouvrir($("[data-real-decouvrir]", vue));
   [["top", "[data-predites]", "Tes plus grosses notes prédites", "Des films pas encore vus, classés par ta note prédite."],
    ["pepites", "[data-pred-pepites]", "Pépites", "Des films peu connus que tu devrais aimer."],
    ["surprises", "[data-pred-surprises]", "Surprises à venir", "Là où ta note prédite dépasse le plus celle du public."],
-   ["avenir", "[data-pred-avenir]", "À venir", "Pas encore sortis : ta note prédite d'après ce qu'on sait du film."]].forEach(([liste, sel, titre, sous]) => {
+   ["avenir", "[data-pred-avenir]", "À venir", "Pas encore sortis : ta note prédite d'après ce qu'on sait du film."],
+   ["cinema", "[data-pred-cinema]", "Au cinéma cette semaine", "À l'affiche en France, classés par ta note prédite."]].forEach(([liste, sel, titre, sous]) => {
     chargerPredites("m", "long", liste, 0, 20).then(d => {
       const z = $(sel, vue); if (!z || !d.r?.length) return;
-      const info = x => liste === "surprises" ? `+${S.fmtNote(x.ecart)} sur le public` : liste === "avenir" ? (x.ds ? S.fmtDateP(x.ds) : "à venir") : (x.pour || []).slice(0, 2).join(", ");
+      const info = x => liste === "cinema" ? (x.pour || []).filter(p => p !== "à l'affiche").slice(0, 2).join(", ") : liste === "surprises" ? `+${S.fmtNote(x.ecart)} sur le public` : liste === "avenir" ? (x.ds ? S.fmtDateP(x.ds) : "à venir") : (x.pour || []).slice(0, 2).join(", ");
       z.innerHTML = `<div class="section-titre"><h2>${titre}</h2><a class="lien" href="#/decouvrir/predites?liste=${liste}">Tout voir</a></div><p class="mini discret" style="margin:-4px 0 10px">${sous}</p><div class="rangee">${d.r.filter(x => !x.wl).slice(0, 16).map(x => S.vignette(x.cle, { info: info(x) })).join("")}</div>`;
     });
   });
@@ -522,34 +526,49 @@ function decouvrirAccueil(vue) {
   }).catch(() => {});
 }
 // les notes prédites les plus hautes (pas vus : personnes que tu connais bien, recommandations de tes films préférés)
+// réalisateurs à découvrir : un seul de leurs films vu (bien noté), le reste très bien prédit
+function realisateursADecouvrir(z) {
+  if (!z) return;
+  S.api("/api/realisateurs-a-decouvrir").then(d => {
+    if (!z.isConnected || !d.r?.length) return;
+    d.r.forEach(x => x.films.forEach(f => { S.infos[f.cle] = S.infos[f.cle] || { k: f.cle, ty: f.cle[0], t: f.t, af: f.af, a: f.a }; S.complements[f.cle] = Object.assign(S.complements[f.cle] || {}, { pred: f.pred }); }));
+    z.innerHTML = `<div class="section-titre"><h2>Réalisateurs à découvrir</h2></div><p class="mini discret" style="margin:-4px 0 10px">Tu n'as vu qu'un de leurs films, et tu l'as aimé : le reste de leur filmographie est très bien prédit.</p>
+      <div class="rd-liste">${d.r.map(x => `<div class="rd-l"><a class="rd-tete" href="#/personne/${x.id}">${x.photo ? `<img class="rd-photo" src="${S.img(x.photo, "w185")}" alt="" loading="lazy">` : `<span class="avatar">${esc(S.initiales(x.nom || "?"))}</span>`}<span><b>${esc(x.nom || "")}</b><small>${S.fmtNote(x.moy)} prédit en moyenne · ${x.n} films · tu as mis ${S.fmtNote(x.ta_note)} au seul vu</small></span></a>
+        <div class="rd-films">${x.films.map(f => S.vignette(f.cle, {})).join("")}</div></div>`).join("")}</div>`;
+  }).catch(() => {});
+}
 function chargerPredites(type, formats, liste = "top", debut = 0, nb = 40) {
   formats = formats || S.filtresMemo.predites_fmt || "long";
-  return S.api(`/api/predictions?type=${type}&formats=${formats}&liste=${liste}&debut=${debut}&nb=${nb}`).then(d => {
+  const pf = S.filtresMemo.predites_pf ? "&pf=1" : "";
+  return S.api(`/api/predictions?type=${type}&formats=${formats}&liste=${liste}&debut=${debut}&nb=${nb}${pf}`).then(d => {
     (d.r || []).forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a, r: x.r });
     S.primerPred(d.r || [], d.mv);
     return d;
   }).catch(() => ({ r: [] }));
 }
 // Découvrir, notes prédites : trois listes sans fin (on charge 40 titres de plus en approchant du bas)
-const LISTES_PRED = [["top", "Meilleures notes prédites"], ["pepites", "Pépites"], ["surprises", "Surprises à venir"], ["avenir", "À venir"], ["filmos", "Filmographies à finir"]];
+const LISTES_PRED = [["top", "Meilleures notes prédites"], ["pepites", "Pépites"], ["surprises", "Surprises à venir"], ["avenir", "À venir"], ["cinema", "Au cinéma"], ["filmos", "Filmographies à finir"]];
 const INTRO_PRED = {
   top: "Des titres pas encore vus, classés par ta note prédite (la même que sur leur fiche) : filmographies des personnes que tu aimes ou que tu suis, recommandations de tes films préférés, films populaires et les mieux notés.",
   pepites: "Des films peu connus (moins de 60 000 votes IMDb) que tu devrais aimer.",
   surprises: "Là où ta note prédite dépasse le plus celle du public : des films que le public sous-estime, d'après tes goûts.",
   avenir: "Pas encore sortis : ta note prédite part de la note probable du public (saga, réalisateur, acteurs, genres).",
+  cinema: "À l'affiche en France en ce moment, classés par ta note prédite.",
 };
 function predites(z, params = {}) {
   if (params.liste) S.filtresMemo.predites_liste = params.liste;
   let type = S.filtresMemo.predites_type || "m", fmt = S.filtresMemo.predites_fmt || "long", liste = S.filtresMemo.predites_liste || "top";
-  const cle = () => `predites_${type}_${fmt}_${liste}`;
+  const cle = () => `predites_${type}_${fmt}_${liste}_${S.filtresMemo.predites_pf ? "pf" : ""}`;
   const peindre = () => {
     z.innerHTML = `<div class="filtres" style="margin-bottom:10px"><div class="segments" data-liste>${LISTES_PRED.filter(([k]) => type === "m" || k !== "filmos").map(([k, l]) => `<button data-v="${k}" class="${liste === k ? "actif" : ""}">${l}</button>`).join("")}</div></div>
       <div class="filtres" style="margin-bottom:12px"><div class="segments" data-type><button data-v="m" class="${type === "m" ? "actif" : ""}">Films</button><button data-v="t" class="${type === "t" ? "actif" : ""}">Séries</button></div>
+      ${liste !== "filmos" ? `<label class="pf-toggle"><input type="checkbox" data-pf ${S.filtresMemo.predites_pf ? "checked" : ""}> Sur mes plateformes</label>` : ""}
       ${type === "m" && liste !== "filmos" ? `<div class="segments" data-fmt><button data-v="long" class="${fmt === "long" ? "actif" : ""}">Longs métrages</button><button data-v="long_docu" class="${fmt === "long_docu" ? "actif" : ""}">+ documentaires</button><button data-v="tout" class="${fmt === "tout" ? "actif" : ""}">Tout</button></div>` : ""}</div>
       ${liste === "filmos" ? `<div class="section" data-filmos-aimer></div>` : `<p class="mini discret" data-intro style="margin:0 0 12px">${INTRO_PRED[liste]}</p><div class="grille" data-grille></div><div class="sentinelle" data-sentinelle></div>`}`;
     $$("[data-liste] button", z).forEach(b => b.onclick = () => { liste = S.filtresMemo.predites_liste = b.dataset.v; peindre(); });
     $$("[data-type] button", z).forEach(b => b.onclick = () => { type = S.filtresMemo.predites_type = b.dataset.v; if (type === "t" && liste === "filmos") liste = "top"; peindre(); });
     $$("[data-fmt] button", z).forEach(b => b.onclick = () => { fmt = S.filtresMemo.predites_fmt = b.dataset.v; peindre(); });
+    const cpf = $("[data-pf]", z); if (cpf) cpf.onchange = () => { S.filtresMemo.predites_pf = cpf.checked; peindre(); };
     if (liste === "filmos") { filmosAimer($("[data-filmos-aimer]", z)); return; }
     const grille = $("[data-grille]", z), sent = $("[data-sentinelle]", z), intro = $("[data-intro]", z);
     const e = S.memo[cle()] = S.memo[cle()] || { r: [], suite: true, attente: 0 };
@@ -760,7 +779,7 @@ P.palmares = (vue, args) => {
     // les notes prédites des films pas vus (par paquets), puis on redessine
     const manque = p.films.filter(f => !vus.has(f.cle) && S.complements[f.cle]?.pred == null).map(f => f.cle);
     const paquets = []; for (let i = 0; i < manque.length; i += 150) paquets.push(manque.slice(i, i + 150));
-    const charger = (essais = 0) => Promise.all(paquets.map(pq => S.api("/api/complements?c=" + pq.join(",")).then(r => { Object.assign(S.complements, r.r || {}); return r; }))).then(rs => {
+    const charger = (essais = 0) => Promise.all(paquets.map(pq => S.api("/api/complements?calc=" + (st.tri === "pred" ? 1 : 0) + "&c=" + pq.join(",")).then(r => { Object.assign(S.complements, r.r || {}); return r; }))).then(rs => {
       if (!vue.isConnected) return;
       peindre();
       if (rs.some(r => r.pred_attente || (r.attente || []).length) && essais < 4) setTimeout(() => charger(essais + 1), 6000);
@@ -873,6 +892,9 @@ S.rubriqueNettoyage = z => {
 };
 
 // égalités : quand deux films ont la même note (moyenne détaillée, sinon note), dans quel ordre les départager
+const IMP_PRED = [["real", "Réalisation", "le réalisateur ou la réalisatrice"], ["image", "Photographie", "le chef op"], ["scen", "Scénario", "le ou la scénariste"],
+  ["acteurs", "Acteurs et musique", "les acteurs, le compositeur"], ["type", "Ce type de film", "genres, sous-genres, époque, cinéphile"], ["amis", "Amis", "ce que tes amis ont mis"],
+  ["proches", "Films proches et coups de cœur", "les films qui lui ressemblent, tes 9 et 10"], ["sagas", "Sagas, prix et conseils", "la saga, les prix, qui te l'a conseillé"]];
 function rubriqueDepartage(z) {
   const tous = S.DEPARTAGE.map(x => x[0]);
   let ordre = (S.reglage("departage", null) || tous).filter(k => tous.includes(k));
@@ -884,6 +906,8 @@ function rubriqueDepartage(z) {
     ${coupes.map(k => `<div class="dep-l off"><span class="dep-n">–</span><b>${lib[k]}</b><button class="lien" data-remet="${k}">Utiliser</button></div>`).join("")}</div>
     <h3 style="margin-top:22px">Note prédite</h3>
     <div class="ligne-champ" style="margin-top:14px"><span class="libelle-champ" style="width:auto;flex:1">Note prédite sur les affiches des films pas vus</span><label class="interrupteur"><input type="checkbox" data-pred-aff ${S.reglage("pred_affiches", true) !== false ? "checked" : ""}><span></span></label></div>
+    <p class="pf-intro" style="margin-top:10px">Ce que tu veux mettre en avant, de 1 à 10. À 5, Silencio garde ce qu'il a appris sur tes notes ; à 10, ça compte deux fois plus ; à 1, presque plus.</p>
+    <div class="imp-liste">${IMP_PRED.map(([k, l, sous]) => { const v = (S.reglage("importance_pred", {}) || {})[k] ?? 5; return `<div class="imp-l"><span>${l}<small>${sous}</small></span><input type="range" min="1" max="10" step="1" value="${v}" data-importance="${k}" aria-label="${l}"><b data-importance-v="${k}">${v}</b></div>`; }).join("")}</div>
     <div class="ligne-champ contraste-pred" style="margin-top:14px"><span class="libelle-champ" style="width:auto;flex:1">Contraste des notes prédites<small class="discret" style="display:block">Plus c'est haut, plus ce que tu vas aimer monte et ce que tu n'aimeras pas descend.</small></span>
       <input type="range" min="1" max="1.8" step="0.05" value="${S.reglage("contraste_pred", 1.25) || 1.25}" data-contraste><b data-contraste-v>×${String(S.reglage("contraste_pred", 1.25) || 1.25).replace(".", ",")}</b></div>`;
   const bouger = (k, d) => { const o = [...ordre], i = o.indexOf(k); o.splice(i, 1); o.splice(i + d, 0, k); enregistrer(o); };
@@ -891,6 +915,13 @@ function rubriqueDepartage(z) {
   $$("[data-bas]", z).forEach(b => b.onclick = () => bouger(b.dataset.bas, 1));
   $$("[data-coupe]", z).forEach(b => b.onclick = () => enregistrer(ordre.filter(k => k !== b.dataset.coupe)));
   $$("[data-remet]", z).forEach(b => b.onclick = () => enregistrer([...ordre, b.dataset.remet]));
+  $$("[data-importance]", z).forEach(r => {
+    r.oninput = () => { $(`[data-importance-v="${r.dataset.importance}"]`, z).textContent = r.value; };
+    r.onchange = () => {
+      const imp = Object.assign({}, S.reglage("importance_pred", {}) || {}, { [r.dataset.importance]: +r.value });
+      S.agir("profil", { champs: { reglages: { importance_pred: imp } } }, { toast: "Importance enregistrée : les notes prédites se recalculent", sansAnnuler: true, sansRendu: true });
+    };
+  });
   const ct = $("[data-contraste]", z);
   ct.oninput = () => { $("[data-contraste-v]", z).textContent = "×" + String(ct.value).replace(".", ","); };
   ct.onchange = () => S.agir("profil", { champs: { reglages: { contraste_pred: +ct.value } } }, { toast: `Contraste ×${String(ct.value).replace(".", ",")} : les notes prédites se recalculent`, sansAnnuler: true, sansRendu: true });

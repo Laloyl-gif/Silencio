@@ -238,6 +238,7 @@ P.accueil = async (vue) => {
     <div data-resultats class="cache"></div>
     <div data-blocs>
     ${journal.length ? `<div class="section" data-tableau></div>` : ""}
+    <div class="section" data-alertes-pred hidden></div>
     <div class="section" data-fil-amis hidden></div>
     <div class="section" data-anniv hidden></div>
     <div class="section" data-au-cine hidden></div>
@@ -249,6 +250,15 @@ P.accueil = async (vue) => {
   const tb = $("[data-tableau]", vue); if (tb) tableauDeBord(tb);
   filAmis($("[data-fil-amis]", vue));
   auCinema($("[data-au-cine]", vue));
+  // à surveiller : les films très bien prédits de tes suivis et de tes sagas, annoncés ou qui sortent bientôt
+  S.api("/api/alertes-pred").then(d => {
+    const z = $("[data-alertes-pred]", vue); if (!z || !d.r?.length) return;
+    (d.r || []).forEach(x => { S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: x.cle[0], t: x.t, af: x.af, a: x.a }; });
+    S.primerPred(d.r, d.mv);
+    z.hidden = false;
+    z.innerHTML = `<div class="section-titre"><h2>À surveiller</h2><a class="lien" href="#/decouvrir/predites?liste=avenir">À venir</a></div>
+      <div class="rangee">${d.r.map(x => S.vignette(x.cle, { info: `${x.alerte === "annoncé" ? "Annoncé" : "Sort"}${x.ds ? " le " + S.fmtDateP(x.ds) : ""} · ${(x.pour || [])[0] || ""}` })).join("")}</div>`;
+  }).catch(() => {});
   // recherche en haut : les résultats remplacent les blocs pendant qu'on tape
   const champ = $("[data-recherche]", vue), res = $("[data-resultats]", vue), blocs = $("[data-blocs]", vue);
   const chercher = S.debounce(async () => {
@@ -764,7 +774,7 @@ P.personne = async (vue, args) => {
     if (st.tri === "pred" && l.some(f => !vus.has(f.cle) && S.complements[f.cle]?.pred == null) && !remplirFilmo.attente) {
       remplirFilmo.attente = true;
       const manque = l.filter(f => !vus.has(f.cle) && S.complements[f.cle]?.pred == null).map(f => f.cle).slice(0, 250);
-      S.api("/api/complements?c=" + manque.join(",")).then(r => { Object.assign(S.complements, r.r || {}); setTimeout(() => { remplirFilmo.attente = false; if (vue.isConnected) remplirFilmo(); }, r.pred_attente ? 4000 : 0); }).catch(() => { remplirFilmo.attente = false; });
+      S.api("/api/complements?calc=1&c=" + manque.join(",")).then(r => { Object.assign(S.complements, r.r || {}); setTimeout(() => { remplirFilmo.attente = false; if (vue.isConnected) remplirFilmo(); }, r.pred_attente ? 4000 : 0); }).catch(() => { remplirFilmo.attente = false; });
     }
   };
   $$("[data-fmt-f] button", vue).forEach(b => b.onclick = () => { st.fmt = b.dataset.v; remplirFilmo(); });

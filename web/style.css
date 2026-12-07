@@ -2129,3 +2129,13 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .pr-fiab b { color: #fff; }
 .contraste-pred input[type=range] { width: 160px; accent-color: #fff; }
 .contraste-pred b { min-width: 44px; text-align: right; font-variant-numeric: tabular-nums; }
+.pf-toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--texte-2); cursor: pointer; }
+.rd-liste { display: grid; gap: 18px; }
+.rd-tete { display: flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; margin-bottom: 8px; }
+.rd-tete small { display: block; color: var(--texte-3); font-size: 12px; }
+.rd-films { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 160px)); gap: 10px; }
+.imp-l { display: grid; grid-template-columns: minmax(0, 1fr) 160px 30px; gap: 10px; align-items: center; padding: 4px 0; }
+.imp-l input[type=range] { width: 100%; accent-color: #fff; }
+.imp-l b { text-align: right; font-variant-numeric: tabular-nums; }
+.imp-l small { display: block; color: var(--texte-3); font-size: 11.5px; }
+.rd-photo { width: 44px; height: 44px; object-fit: cover; border-radius: 50%; }

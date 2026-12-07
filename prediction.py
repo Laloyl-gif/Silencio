@@ -23,7 +23,7 @@ import random
 import time
 
 MINI = 10
-VERSION_IA = 8
+VERSION_IA = 9
 
 PERSONNES = {"real", "scen", "acteur", "musique", "image", "montage", "pers"}
 ROLES = ("scen", "musique", "image", "montage")
@@ -46,7 +46,11 @@ MINI_TYPE = {"genre": 3, "motcle": 8, "motcle*decennie": 5, "genre*decennie": 5,
              "decennie": 5, "cinephile": 5}
 HAUT_ETIRE = (8.3, 1.5)           # au-dessus de 8,3, l'écart est étiré ×1,5 (plus de 9 pour ce qui se détache vraiment)
 CONTRASTE = 1.25                  # tes goûts tranchés : l'écart à ta moyenne est amplifié, vers le haut comme vers le bas
-MINI_COEF = {"real": 1.0, "image": 0.65}        # la réalisation et la photo ne descendent jamais sous ce coefficient
+MINI_COEF = {"real": 1.0, "image": 0.65}
+# tes réglages d'importance (1 à 10, 5 = ce que Silencio a appris) : ils multiplient ce qui est appris (note / 5)
+IMPORTANCE = {"real": ("real",), "image": ("image",), "scen": ("scen",), "acteurs": ("acteur", "musique"),
+              "sagas": ("saga", "prix", "nom", "conseil")}
+IMP_SIGNAUX = {0: "proches", 1: "proches", 2: "proches", 3: "proches", 4: "amis", 5: "proches"}        # la réalisation et la photo ne descendent jamais sous ce coefficient
 # les vrais sous-genres et thèmes de cinéma parmi les mots-clés TMDB (le reste — « réalisatrice », « adapté d'un roman »,
 # « suite », « scène après le générique »… — ne dit rien de tes goûts et n'est pas utilisé)
 SOUS_GENRES = {
@@ -345,13 +349,20 @@ def _boosting(Xb, y, tours=120, prof=3, pas=0.06, seed=7):
 
 class Modele:
     def __init__(self, notes, metas, details=None, amis=None, prix=None, dates=None, duels=None, recos=None, ia=None,
-                 lourd=False, coeurs=None, noms=None, etoiles=None, themes_ok=None, conseils=None, contraste=None):
+                 lourd=False, coeurs=None, noms=None, etoiles=None, themes_ok=None, conseils=None, contraste=None, importance=None):
         t0 = time.time()
         self.metas, self.details, self.prix, self.noms = metas, details or {}, prix or {}, noms or {}
         self.amis, self.recos_ext, self.coeurs = amis or {}, recos or {}, coeurs or {}
         self.etoiles = {str(k): int(v) for k, v in (etoiles or {}).items()}
         self.themes_ok = set(themes_ok) if themes_ok is not None else None
         self.contraste = float(contraste) if contraste else CONTRASTE
+        self.importance = {}
+        for k, v in (importance or {}).items():
+            try:
+                self.importance[str(k)] = min(2.0, max(0.2, float(v) / 5.0))
+            except (TypeError, ValueError):
+                pass
+        self.imp_fam = {}                      # appliqué après l'apprentissage (vide pendant les réglages automatiques)
         self.conseils = {c: list(v) for c, v in (conseils or {}).items() if v}
         self.films = [(c, float(n), metas[c]) for c, n in notes.items() if n is not None and metas.get(c)]
         self.n = len(self.films)
@@ -512,6 +523,10 @@ class Modele:
         etat = self._ajuster(tous)
         self.pente, self.S, self.g, self.beta = etat
         self._W = [sum(self.poids[i] * x * x for i, x in col) for col in self.cols]
+        # tes réglages d'importance s'appliquent maintenant, sur ce qui a été appris
+        self.imp_fam = {f: self.importance[k] for k, fs in IMPORTANCE.items() if k in self.importance for f in fs}
+        self.imp_type = self.importance.get("type", 1.0)
+        self.imp_s2 = [self.importance.get(IMP_SIGNAUX[k], 1.0) for k in range(6)]
         # prédictions honnêtes : chaque film est prédit par un modèle qui n'a pas vu sa note (validation croisée en 5 blocs)
         s1_cv, comp_cv = [0.0] * self.n, [None] * self.n
         for b in range(5):
@@ -531,7 +546,7 @@ class Modele:
         X2 = [self._signaux2(c, m, exclure=c) for c, _, m in self.films]
         self.w2, _ = _ridge_dense(X2, res1, 1.5 + 0.005 * self.n, self.poids)
         self.w2 = [max(0.0, w) for w in self.w2]
-        s2_cv = [sum(w * x for w, x in zip(self.w2, X2[k])) for k in range(self.n)]
+        s2_cv = [sum(w * x * f for w, x, f in zip(self.w2, X2[k], self.imp_s2)) for k in range(self.n)]
         res2 = [res1[k] - s2_cv[k] for k in range(self.n)]
         honnete = [self.base[k] + s1_cv[k] + s2_cv[k] for k in range(self.n)]
         # ---- 4. l'IA (arbres) sur ce qui reste encore ; elle voit la fiche ET tes goûts (calculés sans la note du film)
@@ -708,7 +723,7 @@ class Modele:
 
     def _prevoir(self, i, etat, parts=False):
         pente, S, g, beta = etat
-        a, b = pente * self.xb[i], self._decalage(self.ty[i], S, g)
+        a, b = pente * self.xb[i], self._decalage(self.ty[i], S, g) * getattr(self, "imp_type", 1.0)
         reel, reste = self._somme(self.lignes[i], beta)
         return (a, b, reel, reste) if parts else a + b + reel + reste
 
@@ -716,8 +731,11 @@ class Modele:
         """(part des réalisateurs, le reste) avec le plafond doux par personne (±2,5 réalisateur, ±1,5 sinon)."""
         reel = reste = 0.0
         par, reals, images = {}, set(), set()
+        imp = self.imp_fam
         for j, x in l:
             c = beta[j] * x
+            if imp:
+                c *= imp.get(self.fam_de[j], 1.0)
             pid = self.pid_de[j]
             if pid is None:
                 reste += c
@@ -1152,11 +1170,11 @@ class Modele:
         extra = self._etoiles_extra(tr)
         ty = types_film(m, self.themes_ok)
         etir = self.pente * (base - self.m_b)
-        dec = self._decalage(ty, self.S, self.g)
+        dec = self._decalage(ty, self.S, self.g) * getattr(self, "imp_type", 1.0)
         reel, reste, caps = self._somme(l, self.beta, extra, detail=True)
         ex = cle if cle in self.idx else None
         x2, vois, vsy, vers, de, am = self._signaux2(cle, m, exclure=ex, detail=True, tr=tr)
-        s2 = [w * x for w, x in zip(self.w2, x2)]
+        s2 = [w * x * f for w, x, f in zip(self.w2, x2, getattr(self, "imp_s2", [1.0] * 6))]
         ia = 0.0
         if self.arbres:
             z = self._entree_ia(m, base, (etir, dec, reel, reste), x2, src is not None)
@@ -1174,17 +1192,19 @@ class Modele:
         lignes = []
         # ce type de film
         dec, parts, w_glob, g = self._decalage(ty, self.S, self.g, detail=True)
+        it = getattr(self, "imp_type", 1.0)
+        dec *= it
         if abs(dec) >= 0.01:
             lignes.append({"famille": "type", "id": "", "c": round(dec, 3), "types": parts[:14], "poids_global": w_glob, "global": g,
-                           "ta_moy": round(self.mu, 2), "pub_moy": round(self.m_b, 2)})
+                           "ta_moy": round(self.mu, 2), "pub_moy": round(self.m_b, 2), "importance": it})
         if abs(etir) >= 0.01:
             lignes.append({"famille": "facon", "id": "etirement", "c": round(etir, 3), "pente": round(1 + self.pente, 2), "public": round(base, 2),
                            "pub_moy": round(self.m_b, 2), "exemples": [[v, round(v + self.pente * (v - self.m_b), 1)] for v in (6.0, 7.0, 8.0, 8.5)]})
         aff = 0.0
         pers = {}
         for j, x in l:
-            c = self.beta[j] * x
             fam, i = inv[j]
+            c = self.beta[j] * x * self.imp_fam.get(fam, 1.0)
             if fam == "aff":
                 aff += c
                 continue
@@ -1195,6 +1215,8 @@ class Modele:
                  "ecart": round(my - mb, 2), "confiance": round(W / (W + lam), 2), "effet": round(self.beta[j], 3), "poids": round(x, 2)}
             if fam in COEF0:
                 d["coef"] = round(self.coefs[fam], 2)
+            if self.imp_fam.get(fam, 1.0) != 1.0:
+                d["importance"] = self.imp_fam[fam]
             if fam == "pers" and i in self.etoiles:
                 d.update(etoiles=self.etoiles[i], depart=self.mu_etoile[self.etoiles[i]], minimum=ETOILES_MIN[self.etoiles[i]])
             if fam in PERSONNES:
@@ -1329,7 +1351,7 @@ class Modele:
                 "facon": self._facon(), "etoiles": self.mu_etoile, "types": self.types_marquants(),
                 "erreurs_types": self.erreurs_par_type() if self.loo else [], "criteres": self.facteurs.get("criteres", [])[:20],
                 "coefs_depart": self.facteurs.get("roles", {}),
-                "contraste": self.contraste, "haut_etire": list(HAUT_ETIRE),
+                "contraste": self.contraste, "haut_etire": list(HAUT_ETIRE), "importance": self.importance,
                 "repartition": bool(self.rep), "mae_somme": round(self.mae_somme, 2) if getattr(self, "mae_somme", None) is not None else None}
 
 

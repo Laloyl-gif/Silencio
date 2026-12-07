@@ -52,7 +52,15 @@ S.evaluerRegles = (r = {}, avant = []) => {
   if (tri === "note") l.sort((a, b) => S.comparerNotes(a, b));
   else if (tri === "vu") l.sort((a, b) => dernier(b).localeCompare(dernier(a)));
   else if (tri === "annee") l.sort((a, b) => ((S.info(a) || {}).a || 0) - ((S.info(b) || {}).a || 0));
-  else if (tri === "pred") l.sort((a, b) => (S.complements[b]?.pred ?? -1) - (S.complements[a]?.pred ?? -1));
+  else if (tri === "pred") {
+    // triée par note prédite : celles qui manquent sont calculées (le téléphone aussi, dans ce cas-là)
+    const manque = l.filter(c => S.complements[c]?.pred == null && /^[mt]:\d+$/.test(c)).slice(0, 250);
+    if (manque.length && !S.evaluerRegles.enCours) {
+      S.evaluerRegles.enCours = true;
+      S.api("/api/complements?calc=1&c=" + manque.join(",")).then(x => { Object.assign(S.complements, x.r || {}); S.evaluerRegles.enCours = false; if (Object.values(x.r || {}).some(v => v.pred != null)) S.majListesAuto(200); }).catch(() => { S.evaluerRegles.enCours = false; });
+    }
+    l.sort((a, b) => (S.complements[b]?.pred ?? -1) - (S.complements[a]?.pred ?? -1));
+  }
   if (+r.limite > 0) l = l.slice(0, +r.limite);
   return l;
 };

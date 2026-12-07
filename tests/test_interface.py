@@ -1027,6 +1027,16 @@ with sync_playwright() as p:
     y_retour = pp.evaluate("scrollY")
     assert abs(y_retour - y_apres) < 60, ("retour : même position", y_apres, y_retour)
     pp.set_viewport_size({"width": 1280, "height": 800})
+    # v38 : réglages d'importance, réalisateurs à découvrir, alertes, au cinéma
+    assert "r" in api("/api/realisateurs-a-decouvrir") and "r" in api("/api/alertes-pred") and "r" in api("/api/predictions?type=m&liste=cinema&formats=tout")
+    pp.goto(URL + "/#/reglages/coherence")
+    pp.wait_for_selector("[data-importance='image']", timeout=10000)
+    assert pp.locator("#vue input[data-importance]").count() == 8, ("8 réglages d'importance", pp.locator("input[data-importance]").count())
+    pp.locator("#vue [data-importance='image']").fill("8")
+    pp.locator("#vue [data-importance='image']").dispatch_event("change")
+    pp.wait_for_timeout(1200)
+    assert ((api("/api/etat")["profil"].get("profil") or {}).get("reglages") or {}).get("importance_pred", {}).get("image") == 8, "importance enregistrée"
+    capture(pp, "68_pc_reglages_importance")
     # recherche partout : touche « / » et geste vers le haut tout en haut de page
     pp.goto(URL + "/#/stats")
     pp.wait_for_timeout(500)

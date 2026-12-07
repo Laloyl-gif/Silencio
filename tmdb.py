@@ -466,6 +466,7 @@ def compacter(cle, d):
         "vt": d.get("vote_average") or 0, "nv": d.get("vote_count") or 0, "pop": round(d.get("popularity") or 0, 1),
         "col": (d.get("belongs_to_collection") or {}).get("id"),
         "coln": (d.get("belongs_to_collection") or {}).get("name"),
+        "pf": [x.get("provider_id") for x in ((((d.get("watch/providers") or {}).get("results") or {}).get(config.REGION) or {}).get("flatrate") or [])],
         "fmt": _format(type_, d, duree, genres),
         # pour la note prédite : les titres que TMDB recommande / juge proches, et les mots importants du synopsis
         "rec": [x["id"] for x in ((d.get("recommendations") or {}).get("results") or [])[:20] if x.get("id")],

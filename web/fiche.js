@@ -370,6 +370,7 @@ const detailCalcul = (x, p) => {
     return `<li>Tu as vu <b>${S.pluriel(d.n, "titre")}</b> ${d.famille && PERS.includes(d.famille) && d.famille !== "pers" ? `où il·elle est à la ${FAM[d.famille]}` : d.famille === "pers" ? "avec cette personne (tous rôles confondus)" : "qui ont ce point commun"}.
       Tu leur as mis <b>${n2(d.ta_moy)}</b> en moyenne, le public <b>${n2(d.pub_moy)}</b> : un écart brut de <b>${signe(ec)}</b>.</li>
       <li>Confiance : avec ${S.pluriel(d.n, "titre")}, on retient environ <b>${pct(conf)}</b> d'un écart (plus tu en vois, plus on le croit).</li>
+      ${d.importance ? `<li>Ton réglage d'importance pour ce métier : <b>×${n2(d.importance)}</b> (déjà compté ci-dessous).</li>` : ""}
       ${d.coef != null ? `<li>Coefficient du métier (${FAM[d.famille]}) : <b>${n2(d.coef)}</b>, appris sur tes notes (on ne garde que cette part de l'écart).</li>` : ""}
       <li>Effet propre, une fois tous les autres traits ajustés ensemble (les mêmes films ont d'autres points communs : on ne compte pas deux fois) : <b>${signe(d.effet)}</b>${d.poids != null && Math.abs(d.poids - 1) > 0.01 ? `, compté ici à <b>${pct(d.poids)}</b> (${d.famille === "acteur" ? "selon sa place au générique" : "selon son importance dans ce film"})` : ""} → <b>${signe(d.c)}</b>.</li>`;
   };
@@ -379,6 +380,7 @@ const detailCalcul = (x, p) => {
   if (x.parts) return `<ul>${x.parts.sort((a, b) => Math.abs(b.c) - Math.abs(a.c)).map(d => `<li class="pr-sous"><b>${d.famille === "pers" ? "Toutes fonctions confondues" : FAM[d.famille]}</b> : ${signe(d.c)}<ul>${partEt(d)}${d.n ? part(d) : ""}</ul></li>`).join("")}</ul>${fin}`;
   if (x.famille === "type") return `<p>Ton écart au public, mesuré type de film par type de film, puis combiné : un type précis et vu souvent pèse plus (confiance), ta moyenne générale (${signe(x.global)}) ne compte que pour ${pct(x.poids_global)}.</p>
     <table class="pr-types"><tr><th>Type</th><th>Films</th><th>Toi / public</th><th>Écart</th><th>Poids</th></tr>${(x.types || []).map(t => `<tr><td>${esc(nomTrait(t))}<small>${FAM[t.famille] || ""}${t.ecart < 0 && t.hautes > 0.05 ? ` · ${pct(t.hautes)} de 8,5+ : malus ${t.hautes >= 0.4 ? "effacé" : "adouci"}` : ""}</small></td><td>${t.n}</td><td>${n2(t.ta_moy)} / ${n2(t.pub_moy)}</td><td>${signe(t.ecart)}</td><td>${pct(t.poids)}</td></tr>`).join("")}</table>
+    ${x.importance && x.importance !== 1 ? `<p>Ton réglage d'importance « Ce type de film » : ×${n2(x.importance)}.</p>` : ""}
     <p>Un malus s'adoucit quand tu as aussi beaucoup de 8,5+ dans ce type (20 % de 8,5+ : malus divisé par deux). Somme pondérée → <b>${signe(x.c)}</b>.</p>`;
   if (x.famille === "repartition") return `<p>Trois étapes, qui ne changent jamais l'ordre des films :</p><ul>
     <li>la somme des lignes (<b>${n2(x.somme)}</b>) est calquée sur la répartition de tes vraies notes (autant de 8 et de 9, en proportion) ;</li>
