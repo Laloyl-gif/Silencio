@@ -11,6 +11,7 @@ import base64
 import hashlib
 import re
 import json
+import math
 import threading
 import time
 
@@ -24,6 +25,17 @@ DELAI_MIN = 10 * 60          # au plus une publication automatique toutes les 10
 
 def _vivants(d):
     return {k: v for k, v in (d or {}).items() if isinstance(v, dict) and not v.get("x")}
+
+
+def _propre(x):
+    """JSON valide pour un navigateur : pas de NaN ni d'infini (Python les écrit, JavaScript les refuse)."""
+    if isinstance(x, float):
+        return x if math.isfinite(x) else None
+    if isinstance(x, dict):
+        return {k: _propre(v) for k, v in x.items()}
+    if isinstance(x, (list, tuple)):
+        return [_propre(v) for v in x]
+    return x
 
 
 class Weather:
@@ -195,7 +207,7 @@ class Weather:
             except ValueError:
                 edits = {}
             donnees, catalogue = self.contenu(edits)
-            enc = lambda x: json.dumps(x, ensure_ascii=False, separators=(",", ":")).encode("utf-8")  # noqa: E731
+            enc = lambda x: json.dumps(_propre(x), ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")  # noqa: E731
             a = self._ecrire("data/silencio.json", enc(donnees), "Silencio : liste de conseils")
             b = self._ecrire("data/catalogue.json", enc(catalogue), "Silencio : catalogue")
             if not brut:
