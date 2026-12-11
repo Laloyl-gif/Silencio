@@ -348,7 +348,7 @@ function editerListe(id) {
     await S.agir("profil", { champs: { reglages: { weather_liste: id, weather_depot: $("[data-weather-depot]", corps).value.trim() } } }, { sansAnnuler: true, sansRendu: true });
     wetat.textContent = "Publication…";
     const r = await S.post("/api/weather/publier").catch(() => null);
-    S.toast(r?.ok ? "Publié" : (r?.erreur || "Échec de la publication"));
+    S.toast(r?.ok ? `Publié · ${S.pluriel(r.films, "film")}, sur le site d'ici 1 à 2 min` : (r?.erreur || "Échec de la publication"), null, r?.ok ? 4000 : 10000);
     majEtat();
   };
   $("[data-ok]", m).onclick = async () => {

@@ -991,7 +991,11 @@ with sync_playwright() as p:
         if d1.get("total"):
             break
         time.sleep(1)
-    _pg = api("/api/predictions?type=m&formats=tout&liste=top&debut=0&nb=1").get("progression") or {}
+    for _ in range(90):                                  # machine lente : on laisse au calcul en fond le temps de démarrer
+        _pg = api("/api/predictions?type=m&formats=tout&liste=top&debut=0&nb=1").get("progression") or {}
+        if _pg.get("calcules", 0) > 0:
+            break
+        time.sleep(1)
     assert _pg.get("candidats", 0) > 0 and _pg.get("calcules", 0) > 0, ("le calcul en fond trouve et calcule des titres", _pg)
     print("Découvrir :", {k: d1.get(k) for k in ("total", "attente", "suite", "progression")}, [x["cle"] for x in d1.get("r", [])])
     d2 = api("/api/predictions?type=m&formats=tout&liste=top&debut=3&nb=3")

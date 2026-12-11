@@ -159,6 +159,20 @@ class Weather:
         nb = sum(1 for t in titres.values() if t.get("note"))
         return hashlib.sha1(json.dumps([lid, self.reglages["depot"], items, notes, nb, time.strftime("%Y-%W")]).encode()).hexdigest()
 
+    def _message(self, e):
+        """Une erreur GitHub dite en clair, avec quoi faire."""
+        d = self.reglages["depot"]
+        code = getattr(e, "code", None)
+        if code == 401:
+            return "Jeton GitHub refusé (expiré ou régénéré) : recolle-le dans Réglages › Amis et synchro."
+        if code == 403:
+            return f"Ton jeton Silencio n'a pas le droit d'écrire dans {d} : ajoute ce dépôt au jeton sur GitHub (Contents : Read and write)."
+        if code == 404:
+            return f"Dépôt {d} introuvable : vérifie son nom (Modifier la liste › Dépôt du site)."
+        if code in (409, 422):
+            return "Le fichier a changé pendant l'envoi : clique à nouveau sur Publier."
+        return str(e)[:200]
+
     # ---- publication
     def publier(self, forcer=False):
         if not self.reglages["liste"] or not self.app.synchro.active:
@@ -183,7 +197,8 @@ class Weather:
             self.etat.update(derniere=time.time(), erreur="", films=len(donnees["films"]), sig=sig)
             return {"ok": True, "films": len(donnees["films"]), "change": a or b}
         except Exception as e:  # noqa: BLE001
-            self.etat.update(erreur=str(e)[:200], derniere=time.time())
-            return {"ok": False, "erreur": str(e)[:200]}
+            msg = self._message(e)
+            self.etat.update(erreur=msg, derniere=time.time())
+            return {"ok": False, "erreur": msg}
         finally:
             self.verrou.release()
