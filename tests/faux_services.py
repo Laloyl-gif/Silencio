@@ -503,6 +503,18 @@ class H(BaseHTTPRequestHandler):
         if (auth or methode != "GET") and auth not in ("Bearer jeton-etienne", "Bearer jeton-lily"):   # dépôt public
             return self.envoyer(401, {"message": "Bad credentials"})
         with VERROU:
+            mw = re.fullmatch(r"/repos/test/weather-advice/contents/(data/[\w.-]+)", p)
+            if mw:                                    # v39 : le dépôt du site Weather Advice
+                chem = mw.group(1)
+                if methode == "GET":
+                    v = WEATHER.get(chem)
+                    return self.envoyer(200, {"sha": v[0], "content": base64.b64encode(v[1]).decode()}) if v else self.envoyer(404, {})
+                c = self.corps()
+                if chem in WEATHER and c.get("sha") != WEATHER[chem][0]:
+                    return self.envoyer(409, {"message": "sha mismatch"})
+                octets = base64.b64decode(c["content"])
+                WEATHER[chem] = (hashlib.sha1(octets).hexdigest(), octets)
+                return self.envoyer(200, {"content": {"sha": WEATHER[chem][0]}})
             m = re.fullmatch(r"/repos/test/silencio(.*)", p)
             if not m:
                 return self.envoyer(404, {"message": "Not Found"})
@@ -553,6 +565,7 @@ class H(BaseHTTPRequestHandler):
 
 
 ECRITURES = []
+WEATHER = {}
 REFRACT = []
 REFRACT_CAPS = False
 

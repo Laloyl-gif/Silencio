@@ -59,14 +59,30 @@ S.resumePrix = gagnes => {
 };
 S.palmaresFilm = r => {
   const groupe = l => { const g = {}; for (const p of l) (g[p.ceremonie] = g[p.ceremonie] || []).push(p); return g; };
-  const bloc = (titre, l, etat) => !l.length ? "" : `<h3 class="palm-t">${titre}</h3>${Object.entries(groupe(l)).map(([c, ps]) => `<div class="palm-c"><b>${esc(c)}</b>${ps.map(p => `<div class="palm-l">${S.ICONE_STATUETTE(etat)}<span>${esc(p.prix)}${p.annee ? ` <em>${p.annee}</em>` : ""}</span></div>`).join("")}</div>`).join("")}`;
+  const bloc = (titre, l, etat) => !l.length ? "" : `<h3 class="palm-t">${titre}</h3>${Object.entries(groupe(l)).map(([c, ps]) => `<div class="palm-c"><b>${esc(c)}</b>${ps.map(p => `<div class="palm-l">${S.ICONE_STATUETTE(etat, c + " " + p.prix)}<span>${esc(p.prix)}${(p.qui || []).length ? ` · <b>${esc(p.qui.join(", "))}</b>` : ""}${p.annee ? ` <em>${p.annee}</em>` : ""}</span></div>`).join("")}</div>`).join("")}`;
   const pers = Object.entries(r.personnes || {});
   return bloc("Récompenses", r.gagnes, "gagne") + bloc("Nominations", r.nominations, "nomme") + (pers.length ? `<h3 class="palm-t">Pour ce film</h3>${pers.map(([id, e]) => {
     const p = S.base?.pers?.[id]; const nom = p?.n || document.querySelector(`.ff a[href="#/personne/${id}"] b, .ff a[href="#/personne/${id}"]`)?.textContent || "?";
-    return `<div class="palm-c"><b><a href="#/personne/${id}">${esc(nom)}</a></b>${e.gagnes.map(x => `<div>${S.ICONE_STATUETTE("gagne")} ${esc(x.prix)}${x.annee ? ` <em>${x.annee}</em>` : ""}</div>`).join("")}${e.nominations.map(x => `<div>${S.ICONE_STATUETTE("nomme")} nommé : ${esc(x.prix)}${x.annee ? ` <em>${x.annee}</em>` : ""}</div>`).join("")}</div>`;
+    return `<div class="palm-c"><b><a href="#/personne/${id}">${esc(nom)}</a></b>${e.gagnes.map(x => `<div>${S.ICONE_STATUETTE("gagne", x.prix)} ${esc(x.prix)}${x.annee ? ` <em>${x.annee}</em>` : ""}</div>`).join("")}${e.nominations.map(x => `<div>${S.ICONE_STATUETTE("nomme", x.prix)} ${esc(x.prix)}${x.annee ? ` <em>${x.annee}</em>` : ""}</div>`).join("")}</div>`;
   }).join("")}` : "");
 };
-S.ICONE_STATUETTE = etat => `<svg class="statuette ${etat}" viewBox="0 0 12 24" aria-hidden="true"><circle cx="6" cy="3" r="2.4"/><path d="M4 6h4l-.6 7h-.8l.4 6H5l.4-6h-.8z"/><rect x="2.5" y="19.5" width="7" height="3" rx=".5"/></svg>`;
+// v39 : un pictogramme par cérémonie, qui ressemble au vrai trophée (Oscar, Palme, Ours, Lion, César, BAFTA, Golden Globe)
+const TROPHEES = {
+  oscar: `<circle cx="6" cy="2.7" r="1.7"/><path d="M4.4 4.8h3.2l.5 2.4-1 .7.3 7H4.6l.3-7-1-.7z"/><rect x="3.2" y="15.3" width="5.6" height="1.3"/><rect x="2.4" y="17" width="7.2" height="1.3"/><rect x="2.9" y="18.7" width="6.2" height="3.6"/>`,
+  palme: `<path d="M5.65 20.5 5.8 1.5h.4l.15 19z"/><path d="M6 4 3 2.6C4 4 5 4.6 6 5zM6 6.5 2.2 5.2C3.4 6.8 4.6 7.3 6 7.6zM6 9.2 1.8 8.2C3 9.8 4.5 10.3 6 10.4zM6 12 2 11.4C3.2 12.8 4.6 13.2 6 13.2zM6 4l3-1.4C8 4 7 4.6 6 5zM6 6.5l3.8-1.3C8.6 6.8 7.4 7.3 6 7.6zM6 9.2l4.2-1C9 9.8 7.5 10.3 6 10.4zM6 12l4-.6C8.8 12.8 7.4 13.2 6 13.2z"/><rect x="3" y="20.2" width="6" height="2.3"/>`,
+  ours: `<circle cx="4.4" cy="1.9" r=".9"/><circle cx="7.6" cy="1.9" r=".9"/><circle cx="6" cy="3.6" r="2"/><path d="M3.6 5.6 1.2 3.7l-.6.8 2.4 2.6v4.6L1.9 16h1.7l1.3-3.4h2.2L8.4 16h1.7l-1.1-4.3V7.1l2.4-2.6-.6-.8-2.4 1.9z"/><rect x="2" y="18.8" width="8" height="3.6"/>`,
+  lion: `<path d="M3.3 8.6.6 3.5l3.5 3zM8.7 8.6l2.7-5.1-3.5 3z"/><circle cx="6" cy="5.6" r="2.7"/><path d="M3.9 8.6h4.2l1 6.6H2.9z"/><path d="M2.6 15.4h6.8v1.4H2.6z"/><rect x="2.4" y="18.6" width="7.2" height="3.8"/>`,
+  cesar: `<path d="M3 3.5 5 2.2l4 1.3-.4 4.2.6 4-.6 4.6.4 2H3.2l.3-2.6-.5-4.2.5-3.6z"/><path d="M3.4 7.6h5.4M3.3 12.2h5.6" fill="none" stroke="#121212" stroke-width=".5"/><rect x="2.4" y="19.4" width="7.2" height="3"/>`,
+  bafta: `<path d="M2.2 3.5C4.6 2.2 7.4 2.2 9.8 3.5c.4 4.4-1 8.4-3.8 9.6-2.8-1.2-4.2-5.2-3.8-9.6z"/><path d="M5.4 13.2h1.2v5.6H5.4z"/><rect x="2.6" y="18.8" width="6.8" height="3.6"/>`,
+  globe: `<circle cx="6" cy="6.2" r="4.4"/><path d="M5.4 10.5h1.2v3.4H5.4z"/><path d="M3.4 14h5.2l.8 4.5H2.6z"/><rect x="2" y="19" width="8" height="3.4"/>`,
+};
+const TROU = { lion: `<circle cx="6" cy="5.6" r="1.1" fill="#121212"/>`, bafta: `<circle cx="4.7" cy="6" r=".8" fill="#121212"/><circle cx="7.3" cy="6" r=".8" fill="#121212"/>`,
+  globe: `<path d="M1.8 6.2h8.4M6 1.8c-2 2.6-2 6.2 0 8.8M6 1.8c2 2.6 2 6.2 0 8.8" fill="none" stroke="#121212" stroke-width=".5"/>` };
+S.tropheeDe = txt => { const t = String(txt || "");
+  return /palme|cannes|cam[ée]ra d/i.test(t) ? "palme" : /ours|bear|berlin|berlinale/i.test(t) ? "ours" : /lion|venise|venice|mostra|volpi/i.test(t) ? "lion"
+    : /c[ée]sar/i.test(t) ? "cesar" : /bafta|british academy/i.test(t) ? "bafta" : /globe/i.test(t) ? "globe" : "oscar"; };
+S.ICONE_STATUETTE = (etat, quoi) => { const k = S.tropheeDe(quoi);
+  return `<svg class="statuette ${etat} tr-${k}" viewBox="0 0 12 24" aria-hidden="true">${TROPHEES[k]}${etat === "gagne" ? TROU[k] || "" : ""}</svg>`; };
 // une statuette sur les personnes du casting et de l'équipe primées (dorée) ou nommées (contour) pour ce film
 // qui a été primé (ou nommé) pour ce film : la statuette et le prix sous son nom, et en tête de fiche la liste des
 // récompensés (les nommés seulement s'il n'y a aucun primé)
@@ -81,7 +97,7 @@ S.statuettes = (vue, personnes) => {
     for (const a of liens) {
       if (a.querySelector(".statuette-b")) continue;
       const b = document.createElement("span");
-      b.className = "statuette-b"; b.title = texte; b.innerHTML = S.ICONE_STATUETTE(etat);
+      b.className = "statuette-b"; b.title = texte; b.innerHTML = S.ICONE_STATUETTE(etat, (etat === "gagne" ? e.gagnes[0] : e.nominations[0])?.prix);
       b.onclick = ev => { ev.preventDefault(); ev.stopPropagation(); S.toast(texte.replace(/\n/g, " · ")); };
       (a.querySelector(".tete-acteur") || a).append(b);
       // le prix écrit sous le nom (casting)
@@ -396,7 +412,7 @@ const detailCalcul = (x, p) => {
     Cette ligne évite que ce décalage aille se cacher dans « anglais » ou « long métrage ».</p>`;
   if (x.famille === "amplif") return `<p>Mesuré sur tes notes passées (chaque film prédit sans sa propre note) : quand la somme s'éloigne d'1 point de ta moyenne (${n2(x.ta_moy)}) ${x.id === "haut" ? "vers le haut" : "vers le bas"}, tu t'en éloignes en réalité de <b>${n2(x.facteur)}</b> point.
     La somme donne ${n2(x.somme)}, l'écart à ta moyenne est donc multiplié par ${n2(x.facteur)} → <b>${signe(x.c)}</b>. Jamais de recentrage : ce facteur ne descend pas sous 1.</p>`;
-  if (x.famille === "ami") return `<p>${esc(x.nom)} l'a noté <b>${S.fmtNote(x.note)}</b>, alors que sa moyenne est de <b>${n2(x.moy)}</b> : ${x.note >= x.moy ? "il·elle l'a plus aimé que d'habitude" : "il·elle l'a moins aimé que d'habitude"}.
+  if (x.famille === "ami") return `<p>${esc(x.nom)} l'a noté <b>${S.fmtNote(x.note)}</b>, alors que sa moyenne est de <b>${n2(x.moy)}</b> : ${x.note >= x.moy ? "au-dessus de sa moyenne" : "sous sa moyenne"}.
     Sur ${S.pluriel(x.n, "titre")} en commun, et surtout sur ces genres-là, quand ${esc(x.nom)} s'écarte de sa moyenne d'un point, tu t'écartes de ta prédiction de <b>${n2(x.accord)}</b> point${Math.abs(x.accord) >= 2 ? "s" : ""} ${x.accord < 0 ? "(dans l'autre sens : vos goûts s'opposent ici)" : ""}. → <b>${signe(x.c)}</b>.</p>`;
   if (x.famille === "coeurs") return `<p>Parmi les films qui lui ressemblent le plus (mêmes personnes, thèmes, saga), beaucoup sont tes 9, tes 10 ou tes coups de cœur :
     ${(x.films || []).map(f => `${esc(f.t)}${f.note != null ? ` (${S.fmtNote(f.note)})` : ""}`).join(", ")}. Plus la part de coups de cœur autour de lui dépasse ton habitude, plus le bonus monte ; son poids est appris sur tes notes → <b>${signe(x.c)}</b>.</p>`;
@@ -417,13 +433,11 @@ function predictionFiche(vue, cle, t) {
     }
     S.versionModele(p.mv);
     if (note && p.avant != null) {
-      const zn = $(".ff-note", vue); if (!zn || $(".ff-avant", zn)) return;
-      const ec = t.note - p.avant;
-      zn.insertAdjacentHTML("beforeend", `<p class="ff-avant" title="Prédiction calculée sans ta note">Silencio t'aurait prédit <b>${S.fmtNote(p.avant)}</b>${Math.abs(ec) >= 0.25 ? ` · ${ec > 0 ? "tu as aimé plus" : "tu as aimé moins"} (${signe(ec)})` : " · vu juste"}</p>`);
-      return;
+      const zn = $(".ff-note", vue);
+      if (zn && !$(".ff-avant", zn)) zn.insertAdjacentHTML("beforeend", `<p class="ff-avant" title="Prédiction calculée sans ta note">prédit <b>${S.fmtNote(p.avant)}</b></p>`);
     }
     if (!z) return;
-    S.complements[cle] = Object.assign(S.complements[cle] || {}, { pred: p.pred });     // la même note sur les affiches
+    if (!note) S.complements[cle] = Object.assign(S.complements[cle] || {}, { pred: p.pred });     // la même note sur les affiches
     const pos = p.pourquoi.filter(x => x.c > 0), neg = p.pourquoi.filter(x => x.c < 0);
     const max = Math.max(...p.pourquoi.map(x => Math.abs(x.c)), 0.3);
     const ligne = x => { const sous = sousTrait(x), det = detailCalcul(x, p);
@@ -433,7 +447,8 @@ function predictionFiche(vue, cle, t) {
     const reste = Math.round((p.pred - p.base - somme(p.pourquoi)) * 100) / 100;
     const pubs = [p.imdb != null ? `<span>IMDb <b>${n2(p.imdb)}</b></span>` : "", p.lb != null ? `<span>Letterboxd <b>${n2(p.lb)}</b><small> (${n2(p.lb * 2)}/10)</small></span>` : "", p.tmdb != null ? `<span>TMDB <b>${n2(p.tmdb)}</b></span>` : ""].filter(Boolean).join("");
     z.hidden = false;
-    z.innerHTML = `<h2>Ta note prédite</h2>
+    if (note) z.classList.add("pr-vu");
+    z.innerHTML = `${note ? `<details class="pr-replie"><summary><h2>Pourquoi ${S.fmtNote(p.avant ?? p.pred)} ?</h2></summary>` : ""}<h2${note ? " hidden" : ""}>Ta note prédite</h2>
       <div class="pr-tete"><b class="pr-note">${S.fmtNote(p.pred)}</b><div class="pr-pubs">${pubs || `<span class="discret">Pas encore de note du public</span>`}${p.coeur != null ? `<span class="pr-coeur">${S.ICONES.coeur} coup de cœur probable : <b>${pct(p.coeur)}</b></span>` : ""}</div></div>
       ${p.estime ? `<details class="pr-l pr-estime"><summary class="mini">Départ estimé : <b>${n2(p.base)}</b>, la note probable du public d'après ce qu'on sait du film</summary><div class="pr-calc"><table class="pr-types"><tr><th>D'après</th><th>Films</th><th>Public</th><th>Poids</th></tr>${(p.sources || []).map(y => `<tr><td>${esc(y.nom || nomSimple(y.famille, y.id, y.nom))}<small>${FAM[y.famille] || ""}</small></td><td>${y.n}</td><td>${n2(y.moy)}</td><td>${pct(y.poids)}</td></tr>`).join("")}</table></div></details>` : ""}
       ${p.fiabilite ? `<p class="pr-fiab">Fiabilité <b>${{ elevee: "élevée", moyenne: "moyenne", faible: "faible" }[p.fiabilite.niveau]}</b>${p.fiabilite.erreur != null ? ` (sur tes films à ce niveau, écart moyen de ±${n2(p.fiabilite.erreur)})` : ""} : ${[p.fiabilite.realisateur >= 0.5 ? "réalisateur bien connu" : p.fiabilite.realisateur > 0 ? "réalisateur peu vu" : "réalisateur jamais vu", p.fiabilite.personnes ? `${S.pluriel(p.fiabilite.personnes, "personne")} que tu connais` : "", p.fiabilite.types >= 2 ? "type de film bien connu" : "type de film peu vu", p.fiabilite.amis ? `${S.pluriel(p.fiabilite.amis, "ami")} l'${p.fiabilite.amis > 1 ? "ont" : "a"} noté` : "", p.fiabilite.estime ? "note du public estimée" : ""].filter(Boolean).join(", ")}.</p>` : ""}
@@ -442,9 +457,9 @@ function predictionFiche(vue, cle, t) {
       ${p.pourquoi.length ? `<div class="pr-colonnes">
         <div><h4 class="pr-t">Ce qui fait monter</h4><div class="pr-pourquoi">${pos.map(ligne).join("") || `<p class="mini discret">Rien de notable.</p>`}</div></div>
         <div><h4 class="pr-t">Pourquoi pas plus haut ?</h4><div class="pr-pourquoi">${neg.map(ligne).join("") || `<p class="mini discret">Rien ne tire vers le bas.</p>`}</div></div></div>`
-      : `<p class="mini discret">Aucune personne ou genre que tu connais assez pour ajuster : c'est la note du public.</p>`}`;
+      : `<p class="mini discret">Aucune personne ou genre que tu connais assez pour ajuster : c'est la note du public.</p>`}${note ? "</details>" : ""}`;
     // la même note sur les affiches déjà à l'écran
-    $$(`.vignette[data-cle="${cle}"] .v-pred`).forEach(e => e.textContent = String(p.pred).replace(".", ","));
+    if (!note) $$(`.vignette[data-cle="${cle}"] .v-pred`).forEach(e => e.textContent = String(p.pred).replace(".", ","));
   }).catch(() => {});
 }
 
@@ -475,13 +490,12 @@ function classementFilm(vue, cle, m, t) {
   const reals = m.re || m.eq?.real || [];
   const memeReal = reals.length ? tous.filter(c => ((S.info(c) || {}).re || (S.info(c) || {}).eq?.real || []).some(id => reals.includes(id))) : [];
   const g = rang(tous), pct = Math.max(1, Math.ceil(g.r / g.n * 100));
-  const e = n => `${n}<sup>${n === 1 ? "er" : "e"}</sup>`;
   const bouts = [];
-  if (memeAn.length > 2) { const x = rang(memeAn); bouts.push(`${e(x.r)} sur ${x.n} de tes films de ${m.a}`); }
-  if (memeReal.length > 1) { const x = rang(memeReal); bouts.push(`${e(x.r)} sur ${x.n} de tes films ${S.base.pers?.[reals[0]]?.n ? "de " + esc(S.base.pers[reals[0]].n) : "du même réalisateur"}`); }
-  if (g.n >= 20) bouts.push(pct <= 50 ? `top ${pct} % de tes ${cle[0] === "t" ? "séries" : "films"}` : `dans la moitié basse de tes ${cle[0] === "t" ? "séries" : "films"}`);
+  if (memeAn.length > 2) { const x = rang(memeAn); bouts.push(`<b>${x.r}</b>/${x.n} · ${m.a}`); }
+  if (memeReal.length > 1) { const x = rang(memeReal); bouts.push(`<b>${x.r}</b>/${x.n} · ${S.base.pers?.[reals[0]]?.n ? esc(S.base.pers[reals[0]].n.split(" ").slice(-1)[0]) : "réal."}`); }
+  if (g.n >= 20) bouts.push(`top ${pct} %`);
   const ancien = $(".ff-rang", z); if (ancien) ancien.remove();
-  if (bouts.length) z.insertAdjacentHTML("beforeend", `<p class="ff-rang" title="Classé sur ${S.moyenneDetail(t.detail) != null ? "la moyenne de tes notes détaillées" : "ta note"}">${bouts.join(" · ")}</p>`);
+  if (bouts.length) z.insertAdjacentHTML("beforeend", `<p class="ff-rang" title="Ton classement (${S.moyenneDetail(t.detail) != null ? "moyenne de tes notes détaillées" : "ta note"}) : dans l'année, chez ce réalisateur, parmi tous tes ${cle[0] === "t" ? "séries" : "films"}">${bouts.join("<i>·</i>")}</p>`);
 }
 
 // ------------------------------------------------------------------ notes détaillées, modifiables d'un coup depuis la fiche
@@ -531,8 +545,8 @@ function amisLb(z, cle, t) {
     const moy = notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null;
     const tri = [...amis].sort((a, b) => (b.note || 0) - (a.note || 0));
     z.hidden = false;
-    z.innerHTML = `<div class="lb-tete"><h2>Tes amis Letterboxd</h2>${moy != null ? `<span class="lb-moy"><span class="lb-note">${S.etoilesLb(Math.round(moy * 2) / 2)}</span> ${S.fmtNote(Math.round(moy * 20) / 10)} sur 10${t && t.note != null ? ` · toi ${S.fmtNote(t.note)}` : ""}</span>` : ""}</div>
-      <div class="lb-grille">${tri.map(a => `<a class="lb-g" href="https://letterboxd.com/${esc(a.u)}/" target="_blank" rel="noopener" title="${esc(a.nom)}"><span class="lb-av">${avatar(a)}</span><span class="lb-note">${a.note ? S.etoilesLb(a.note) : `<em>vu</em>`}</span><span class="lb-icones">${a.coeur ? `<span class="lb-coeur">♥</span>` : ""}${a.critique ? `<span title="A écrit une critique">≡</span>` : ""}${a.revu ? `<span title="Revu">↻</span>` : ""}</span><small>${esc(a.nom)}</small></a>`).join("")}</div>
+    z.innerHTML = `<div class="lb-tete"><h2>${amis.some(a => a.source === "refract") ? "Tes amis" : "Tes amis Letterboxd"}</h2>${moy != null ? `<span class="lb-moy"><span class="lb-note">${S.etoilesLb(Math.round(moy * 2) / 2)}</span> ${S.fmtNote(Math.round(moy * 20) / 10)}</span>` : ""}</div>
+      <div class="lb-grille">${tri.map(a => `<a class="lb-g" href="${a.source === "refract" ? "https://getrefract.app/" : `https://letterboxd.com/${esc(a.u)}/`}" target="_blank" rel="noopener" title="${esc(a.nom)}"><span class="lb-av">${avatar(a)}</span><span class="lb-note">${a.note ? S.etoilesLb(a.note) : `<em>vu</em>`}</span><span class="lb-icones">${a.coeur ? `<span class="lb-coeur">♥</span>` : ""}${a.critique ? `<span title="A écrit une critique">≡</span>` : ""}${a.revu ? `<span title="Revu">↻</span>` : ""}</span><small>${esc(a.nom)}</small></a>`).join("")}</div>
       ${crit.length ? `<h3 class="lb-h3">Leurs critiques</h3><div class="lb-critiques">${crit.map((c, i) => `<article class="lb-critique"><header><span class="lb-av petit">${avatar(c)}</span><div><span class="lb-qui">Critique de <b>${esc(c.nom)}</b></span><span class="lb-note">${S.etoilesLb(c.note)}</span>${amis.find(a => a.u === c.u)?.coeur ? ` <span class="lb-coeur">♥</span>` : ""}</div>${c.date ? `<time>${S.fmtDateP(c.date)}</time>` : ""}</header>
         ${c.spoiler ? `<button type="button" class="lien" data-spoiler="${i}">Contient des révélations : afficher</button><p class="cache" data-texte="${i}">${esc(c.texte).replace(/\n/g, "<br>")}</p>` : `<p data-texte="${i}" class="${c.texte.length > 420 ? "lb-court" : ""}">${esc(c.texte).replace(/\n/g, "<br>")}</p>${c.texte.length > 420 ? `<button type="button" class="lien" data-tout="${i}">Lire la suite</button>` : ""}`}
         ${c.lien ? `<a class="lb-lire" href="${esc(c.lien)}" target="_blank" rel="noopener">Sur Letterboxd</a>` : ""}</article>`).join("")}</div>` : ""}`;

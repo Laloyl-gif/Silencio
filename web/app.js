@@ -197,6 +197,9 @@ S.nomDe = pid => (S.docDe(pid)?.profil?.nom) || pid;
 S.monTitre = cle => { const t = S.moi?.titres?.[cle]; return t && !t.x ? t : {}; };
 S.dansWatchlist = (cle, doc = S.moi) => { const w = doc?.watchlist?.[cle]; return !!(w && !w.x); };
 S.journalDe = (cle, doc = S.moi) => Object.entries(doc?.journal || {}).filter(([, e]) => !e.x && e.cle === cle).map(([id, e]) => ({ id, ...e })).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
+// la note proposée d'après la moyenne détaillée : demi-point le plus proche, mais plus généreux aux extrêmes
+// (≥ 9,3 → 10 · 9 à 9,3 → 9,5 · 8,6 à 9 → 9 ; en bas, plus doux : < 1 → 0,5 · 1 à 1,3 → 1)
+S.noteCoherente = md => md == null ? null : md >= 9.3 ? 10 : md >= 9 ? 9.5 : md >= 8.6 ? 9 : md < 1 ? 0.5 : md < 1.3 ? 1 : Math.round(md * 2) / 2;
 S.reglage = (k, def) => (S.moi?.profil?.reglages || {})[k] ?? def;
 S.info = cle => S.base?.titres?.[cle] || S.infos[cle] || null;
 S.nomTitre = m => !m ? "…" : (S.reglage("titres", "fr") === "vo" ? (m.o || m.t) : (m.t || m.o)) || "…";

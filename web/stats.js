@@ -421,7 +421,7 @@ BLOC.depenses = (b, d) => {
     <div data-g style="margin-top:10px"></div>
     <h4 style="margin:16px 0 6px">Abonnements</h4>
     <div class="lignes">${abos.map(([id, a]) => `<div class="ligne"><div class="corps"><b>${esc(a.nom)}</b><span>${S.fmtNote(+a.prix)} € par mois, depuis ${esc(a.debut)}${a.fin ? ` jusqu'à ${esc(a.fin)}` : ", en cours"}${(a.sauf || []).length ? `, ${a.sauf.length} mois non payé(s)` : ""}</span></div><button class="lien" data-abo-mod="${id}">Modifier</button></div>`).join("") || `<p class="mini discret">Aucun abonnement noté. Avec un abonnement (Pathé, UGC…), tes séances ne coûtent que le supplément : note le prix du supplément sur la séance (0 si rien), et l'abonnement ici.</p>`}</div>
-    <button class="bouton petit" data-abo-ajout style="margin-top:8px">Ajouter un abonnement</button>`;
+    <button class="bouton petit" data-abo-ajout style="margin-top:8px">+</button>`;
   if (mois.length) {
     const series = [{ nom: "Abonnement", couleur: S.COULEURS[1], valeurs: mois.map(m => parMois.get(m).abo) }, { nom: "Places et suppléments", couleur: S.COULEURS[0], valeurs: mois.map(m => parMois.get(m).places) }];
     $("[data-g]", b).innerHTML = G.legende(series) + `<div data-gg></div>`;
@@ -1168,7 +1168,7 @@ S.pages.wrapped = async (vue, args, params = {}) => {
     moyP != null ? `<div class="w-carte"><span class="w-sur">${annee ? "Cette année contre les autres" : "Ce mois contre tes autres mois"}</span>
       <div class="w-gros">${n(rangP, rangP === 1 ? "1<sup>er</sup>" : rangP + "<sup>e</sup>")}<small>${annee ? "année" : "mois"} le plus chargé sur ${parP.length + 1}</small></div>
       <div class="w-records"><div style="--i:0"><b>${P.V.length} ${delta(P.V.length, moyP)}</b><span>visionnages, contre ${S.fmtNote(Math.round(moyP * 10) / 10)} d'habitude</span></div>
-      ${P.moy != null && moyTout != null ? `<div style="--i:1"><b>${S.fmtNote(P.moy)} ${delta(P.moy, moyTout, x => S.fmtNote(Math.round(x * 10) / 10))}</b><span>${P.moy < moyTout - 0.2 ? "plus sévère que d'habitude" : P.moy > moyTout + 0.2 ? "plus généreux que d'habitude" : "fidèle à toi-même"} (${S.fmtNote(Math.round(moyTout * 10) / 10)} en tout)</span></div>` : ""}</div></div>` : "",
+      ${P.moy != null && moyTout != null ? `<div style="--i:1"><b>${S.fmtNote(P.moy)} ${delta(P.moy, moyTout, x => S.fmtNote(Math.round(x * 10) / 10))}</b><span>moyenne</span></div>` : ""}</div></div>` : "",
     `<div class="w-carte"><span class="w-sur">Records</span><div class="w-records">
       <div style="--i:0"><b>${S.fmtNombre(Math.round(P.min / 60))} h</b><span>devant l'écran</span></div>
       ${parJour && parJour[1] > 1 ? `<div style="--i:1"><b>${parJour[1]} titres</b><span>le ${S.fmtDate(parJour[0])}</span></div>` : ""}

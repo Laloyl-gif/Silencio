@@ -32,8 +32,8 @@ P.profil = async (vue, args, params) => {
     const notes = Va.map(v => v.note).filter(n => n != null);
     const top = titresAn.map(c => [c, S.monTitre(c).note]).filter(x => x[1] != null).sort((a, b) => b[1] - a[1]).slice(0, 3);
     const min = titresAn.reduce((s2, c) => s2 + ((S.info(c) || {}).ty === "m" ? ((S.info(c) || {}).r || 0) : 0), 0);
-    return `<a class="annee-direct" href="#/wrapped/${an}"><div class="ad-tete"><b>${an}, en direct</b><span>Ton année complète →</span></div>
-      <div class="ad-chiffres"><span><b>${titresAn.length}</b> titres</span><span><b>${S.fmtNombre(Math.round(min / 60))}</b> h</span><span><b>${notes.length ? S.fmtNote(Math.round(notes.reduce((a, b) => a + b, 0) / notes.length * 10) / 10) : "–"}</b> de moyenne</span><span><b>${Va.filter(v => v.ou?.type === "cinema").length}</b> au ciné</span></div>
+    return `<a class="annee-direct" href="#/wrapped/${an}"><div class="ad-tete"><b>${an}</b><span>→</span></div>
+      <div class="ad-chiffres"><span><b>${titresAn.length}</b> titres</span><span><b>${S.fmtNombre(Math.round(min / 60))}</b> h</span><span><b>${notes.length ? S.fmtNote(Math.round(notes.reduce((a, b) => a + b, 0) / notes.length * 10) / 10) : "–"}</b> moy.</span><span><b>${Va.filter(v => v.ou?.type === "cinema").length}</b> au ciné</span></div>
       ${top.length ? `<div class="ad-top">${top.map(([c, n]) => `<span>${S.affiche(S.info(c) || {}, { taille: "w92" })}<em>${S.fmtNote(n)}</em></span>`).join("")}</div>` : ""}</a>`;
   })();
   vue.innerHTML = `
@@ -46,11 +46,19 @@ P.profil = async (vue, args, params) => {
       const cats = Array.from({ length: 20 }, (_, i) => (i + 1) / 2), cpt = cats.map(c => notes.filter(n => n === c).length), max = Math.max(...cpt, 1);
       const mode = cats[cpt.indexOf(Math.max(...cpt))];
       return `<a class="profil-histo" href="#/stats?o=chiffres" title="Tes notes"><div class="ph-barres">${cpt.map((v, i) => `<i style="height:${Math.max(3, Math.round(v / max * 100))}%" title="${S.fmtNote(cats[i])} : ${v}"></i>`).join("")}</div>
-        <div class="ph-axe"><span>½</span><span>moyenne <b>${S.fmtNote(Math.round(moyenne(notes) * 10) / 10)}</b> · le plus souvent <b>${S.fmtNote(mode)}</b></span><span>10</span></div></a>`; })()}
+        <div class="ph-axe"><span>½</span><span><b>${S.fmtNote(Math.round(moyenne(notes) * 10) / 10)}</b> moy.</span><span>10</span></div></a>`; })()}
     ${pid ? "" : anneeDirect || `<a class="bouton principal bouton-wrapped" href="#/wrapped/${an}">Ton année ${an}</a>`}
-    <div class="onglets">${ONGLETS.map(([k, l]) => `<a href="${base}?o=${k}"><button class="${onglet === k ? "actif" : ""}">${l}</button></a>`).join("")}</div>
+    <div class="onglets">${(() => {
+      // ton profil : Journal, Watchlist et Listes ouvrent les mêmes pages que le menu (mêmes boutons, mêmes actions)
+      const MENU = pid ? {} : { journal: "#/journal", watchlist: "#/watchlist", listes: "#/listes" };
+      const PRINCIPAUX = ["films", "journal", "watchlist", "listes", "critiques"];
+      const autres = ONGLETS.filter(([k]) => !PRINCIPAUX.includes(k)), ouvert = autres.some(([k]) => k === onglet);
+      const b = ([k, l]) => `<a href="${MENU[k] || `${base}?o=${k}`}"><button class="${onglet === k ? "actif" : ""}">${l}</button></a>`;
+      return ONGLETS.filter(([k]) => PRINCIPAUX.includes(k)).map(b).join("") + (ouvert ? autres.map(b).join("") : `<button class="onglets-plus" data-plus-onglets aria-label="Plus d'onglets">⋯</button><span class="cache" data-autres-onglets>${autres.map(b).join("")}</span>`);
+    })()}</div>
     <div data-contenu></div>`;
   const z = $("[data-contenu]", vue);
+  const po = $("[data-plus-onglets]", vue); if (po) po.onclick = () => { $("[data-autres-onglets]", vue).classList.remove("cache"); $("[data-autres-onglets]", vue).style.display = "contents"; po.remove(); };
   const ed = $("[data-editer]", vue); if (ed) ed.onclick = editerProfil;
   ({ films: () => ongletFilms(z, pid, T), journal: () => rendreJournal(z, doc, pid), watchlist: () => grilleCles(z, Object.entries(S.vivants(doc.watchlist)).sort((a, b) => (b[1].ajout || "").localeCompare(a[1].ajout || "")).map(([c]) => c), "Watchlist vide"),
     listes: () => cartesListes(z, doc, pid), critiques: () => critiques(z, V), citations: () => citations(z, doc), personnes: () => personnesFavorites(z, doc), wrapped: () => pid ? (z.innerHTML = S.vide("Le Wrapped est sur ton profil")) : wrappedMois(z, V, ""),
@@ -230,7 +238,7 @@ function rendreJournal(z, doc, pid) {
   peindre();
 }
 P.journal = (vue) => {
-  vue.innerHTML = `<div class="entete"><h1>Journal</h1><span class="espace"></span><nav class="liens-tete"><button data-selection>Sélectionner</button><button data-ajout2>Ajouter un visionnage</button></nav></div><div data-z></div>`;
+  vue.innerHTML = `<div class="entete"><h1>Journal</h1><span class="espace"></span><nav class="liens-tete"><button data-selection>Sélectionner</button><button class="bt-plus" data-ajout2 title="Ajouter un visionnage" aria-label="Ajouter un visionnage">+</button></nav></div><div data-z></div>`;
   $("[data-ajout2]", vue).onclick = () => S.ouvrirAjout();
   rendreJournal($("[data-z]", vue), S.moi, "");
   const sel = S.selectionnable($("[data-z]", vue), { attr: "j", actions: ["suppr", "liste", "wl"] });
@@ -256,8 +264,9 @@ function cartesListes(z, doc, pid) {
   const listes = Object.entries(S.vivants(doc.listes)).sort((a, b) => (b[1].maj || 0) - (a[1].maj || 0));
   const wl = Object.keys(S.vivants(doc.watchlist));
   const q = pid ? `?p=${encodeURIComponent(pid)}` : "";
-  const ligne = (href, items, nom, prive) => { const vus = items.filter(c => S.monTitre(c).vu).length; return `<a class="ligne ligne-liste" href="${href}">${S.affiche(S.info(items[0]) || {}, { taille: "w92" })}<div class="corps"><b>${esc(nom)}</b><span>${S.pluriel(items.length, "titre")}</span></div>${items.length ? `<div class="part-vue"><b>${Math.round(100 * vus / items.length)} %</b><span>vu</span></div>` : ""}</a>`; };
-  z.innerHTML = `<div class="lignes">${ligne(pid ? `#/profil/${encodeURIComponent(pid)}?o=watchlist` : "#/watchlist", wl, "Watchlist")}${listes.map(([id, l]) => ligne(`#/liste/${id}${q}`, l.items || [], l.nom, l.privee)).join("")}</div>`;
+  const ligne = (href, items, nom, prive, id) => { const vus = items.filter(c => S.monTitre(c).vu).length; return `<a class="ligne ligne-liste" href="${href}"${id && !pid ? ` data-l="${id}"` : ""}>${S.affiche(S.info(items[0]) || {}, { taille: "w92" })}<div class="corps"><b>${esc(nom)}</b><span>${S.pluriel(items.length, "titre")}</span></div>${items.length ? `<div class="part-vue"><b>${Math.round(100 * vus / items.length)} %</b><span>vu</span></div>` : ""}</a>`; };
+  z.innerHTML = `<div class="lignes">${ligne(pid ? `#/profil/${encodeURIComponent(pid)}?o=watchlist` : "#/watchlist", wl, "Watchlist")}${listes.map(([id, l]) => ligne(`#/liste/${id}${q}`, l.items || [], l.nom, l.privee, id)).join("")}</div>`;
+  if (!pid) S.selectionnable(z, { attr: "l", actions: ["epingler", "suppr_listes"] });     // appui long : plusieurs listes d'un coup
 }
 // listes toujours à jour, calculées depuis ton journal
 S.LISTES_AUTO = [
@@ -298,9 +307,8 @@ P.listes = (vue, args = []) => {
     const items = def ? S.listeAuto(def[0]) : [];
     const vraie = Object.entries(S.vivants(S.moi.listes)).find(([, l]) => l.auto === args[1]);
     const an = /:(\d{4})$/.exec(args[1] || "");
-    vue.innerHTML = `<a class="fil" href="#/listes">Listes</a><div class="entete"><div><h1>${esc(def ? def[1] : "Liste")}</h1><div class="mini discret">Liste automatique, à jour avec ton journal</div></div><span class="espace"></span>
+    vue.innerHTML = `<a class="fil" href="#/listes">Listes</a><div class="entete"><div><h1>${esc(def ? def[1] : "Liste")}</h1><div class="mini discret">${items.length}</div></div><span class="espace"></span>
       <nav class="liens-tete"><button data-mosaique>Mosaïque</button>${items.length > 2 ? `<a href="#/duels/${encodeURIComponent("auto:" + args[1])}">Classer par duels</a>` : ""}<button data-selection>Sélectionner</button>${an ? `<a href="#/annee/${an[1]}">Stats de ${an[1]}</a>` : ""}${vraie ? `<a href="#/liste/${vraie[0]}">Voir la vraie liste</a>` : `<button data-vraie>En faire une vraie liste</button>`}</nav></div>
-      ${vraie ? "" : `<p class="mini discret" style="margin-top:-6px">Une vraie liste part sur tes plateformes (IMDb, TMDB…) et reste à jour toute seule.</p>`}
       <div data-filtres></div><div data-g></div>`;
     let courants = items;
     const g = $("[data-g]", vue);
@@ -313,7 +321,7 @@ P.listes = (vue, args = []) => {
     return;
   }
   const ans = [...new Set(Object.values(S.vivants(S.moi.journal)).map(e => e.date?.slice(0, 4)).filter(Boolean))].sort().reverse();
-  vue.innerHTML = `<div class="entete"><h1>Listes</h1><span class="espace"></span><nav class="liens-tete"><button data-intelligente>Nouvelle liste intelligente</button><button data-nouvelle>Nouvelle liste</button></nav></div>
+  vue.innerHTML = `<div class="entete"><h1>Listes</h1><span class="espace"></span><nav class="liens-tete"><button data-intelligente title="Nouvelle liste intelligente (se remplit seule)">+ ✦</button><button class="bt-plus" data-nouvelle title="Nouvelle liste" aria-label="Nouvelle liste">+</button></nav></div>
     <div data-z></div>
     <div class="section"><div class="section-titre"><h2>Tes listes automatiques</h2></div><div class="lignes">${S.LISTES_AUTO.map(([id, nom]) => { const l = S.listeAuto(id); return l.length ? `<a class="ligne ligne-liste" href="#/listes/auto/${id}">${S.affiche(S.info(l[0]) || {}, { taille: "w92" })}<div class="corps"><b>${nom}</b><span>${S.pluriel(l.length, "titre")}</span></div></a>` : ""; }).join("")}</div></div>
     <div class="section"><div class="section-titre"><h2>Par année</h2></div><div class="lignes">${ans.map(a => { const c = S.listeAuto("an:" + a), cs = S.listeAuto("salle:" + a); return `<a class="ligne ligne-liste" href="#/listes/auto/an:${a}">${S.affiche(S.info(c[0]) || {}, { taille: "w92" })}<div class="corps"><b>Vus en ${a}</b><span>${S.pluriel(c.length, "titre")}</span></div></a>${cs.length ? `<a class="ligne ligne-liste ligne-sous" href="#/listes/auto/salle:${a}">${S.affiche(S.info(cs[0]) || {}, { taille: "w92" })}<div class="corps"><b>Vus en salle en ${a}</b><span>${S.pluriel(cs.length, "titre")}</span></div></a>` : ""}`; }).join("")}</div></div>`;
@@ -323,13 +331,32 @@ P.listes = (vue, args = []) => {
 };
 function editerListe(id) {
   const l = id ? S.vivants(S.moi.listes)[id] : { nom: "", description: "", classee: false, privee: false, epinglee: false };
-  const corps = el(`<div><label class="etiquette" style="margin-top:0">Nom</label><input class="champ" data-nom value="${esc(l.nom)}" placeholder="Mes Lynch préférés"><label class="etiquette">Description</label><textarea class="champ" data-desc>${esc(l.description || "")}</textarea><label class="case"><input type="checkbox" data-classee ${l.classee ? "checked" : ""}> Liste classée (ordre qui compte : top 10…)</label><label class="case"><input type="checkbox" data-privee ${l.privee ? "checked" : ""}> Liste privée (visible par toi seul)</label><label class="case"><input type="checkbox" data-epinglee ${l.epinglee ? "checked" : ""}> Épinglée dans le menu</label></div>`);
+  const corps = el(`<div><label class="etiquette" style="margin-top:0">Nom</label><input class="champ" data-nom value="${esc(l.nom)}" placeholder="Mes Lynch préférés"><label class="etiquette">Description</label><textarea class="champ" data-desc>${esc(l.description || "")}</textarea><label class="case"><input type="checkbox" data-classee ${l.classee ? "checked" : ""}> Liste classée (ordre qui compte : top 10…)</label><label class="case"><input type="checkbox" data-privee ${l.privee ? "checked" : ""}> Liste privée (visible par toi seul)</label><label class="case"><input type="checkbox" data-epinglee ${l.epinglee ? "checked" : ""}> Épinglée dans le menu</label><label class="case"><input type="checkbox" data-weather ${id && S.reglage("weather_liste") === id ? "checked" : ""}> Liste de conseils (Weather Advice)</label><div data-weather-opt class="${id && S.reglage("weather_liste") === id ? "" : "cache"}"><label class="etiquette">Dépôt du site</label><input class="champ" data-weather-depot value="${esc(S.reglage("weather_depot", "Laloyl-gif/weather-advice"))}"><div class="flex" style="margin-top:8px"><button class="bouton" data-weather-publier>Publier</button><span class="mini discret" data-weather-etat></span></div></div></div>`);
   S.ouvrirModale({ titre: id ? "Modifier la liste" : "Nouvelle liste", corps, pied: `${id ? `<button class="aj-supprimer" data-suppr>Supprimer</button>` : ""}<button class="bouton principal" data-ok>${id ? "Enregistrer" : "Créer"}</button>` });
   const m = corps.closest(".modale");
   $("[data-nom]", corps).focus();
+  const wcase = $("[data-weather]", corps), wopt = $("[data-weather-opt]", corps), wetat = $("[data-weather-etat]", corps);
+  wcase.onchange = () => wopt.classList.toggle("cache", !wcase.checked);
+  const majEtat = async () => {
+    const e = await S.api("/api/weather").catch(() => null); if (!e) return;
+    wetat.textContent = e.erreur ? e.erreur : e.derniere ? `${S.pluriel(e.films, "film")} · ${new Date(e.derniere * 1000).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}` : "";
+  };
+  if (wcase.checked) majEtat();
+  $("[data-weather-publier]", corps).onclick = async (ev) => {
+    ev.preventDefault();
+    if (!id) { S.toast("Crée d'abord la liste"); return; }
+    await S.agir("profil", { champs: { reglages: { weather_liste: id, weather_depot: $("[data-weather-depot]", corps).value.trim() } } }, { sansAnnuler: true, sansRendu: true });
+    wetat.textContent = "Publication…";
+    const r = await S.post("/api/weather/publier").catch(() => null);
+    S.toast(r?.ok ? "Publié" : (r?.erreur || "Échec de la publication"));
+    majEtat();
+  };
   $("[data-ok]", m).onclick = async () => {
     const nom = $("[data-nom]", corps).value.trim(); if (!nom) return;
     const r = await S.agir("liste", { liste: { id, nom, description: $("[data-desc]", corps).value.trim(), classee: $("[data-classee]", corps).checked, privee: $("[data-privee]", corps).checked, epinglee: $("[data-epinglee]", corps).checked } }, { toast: id ? "Liste enregistrée" : `Liste « ${nom} » créée`, sansRendu: true });
+    const lid = id || r.modifs[0][1], etait = S.reglage("weather_liste") === lid;
+    if (wcase.checked) await S.agir("profil", { champs: { reglages: { weather_liste: lid, weather_depot: $("[data-weather-depot]", corps).value.trim() } } }, { sansAnnuler: true, sansRendu: true });
+    else if (etait) await S.agir("profil", { champs: { reglages: { weather_liste: "" } } }, { sansAnnuler: true, sansRendu: true });
     S.fermerModale(); S.majChrome();
     if (!id) S.aller("#/liste/" + r.modifs[0][1]); else S.rafraichir(true);
   };
@@ -342,7 +369,7 @@ P.liste = (vue, args, params) => {
   const moi = estMoi(pid);
   const items = (l.items || []);
   const f = S.filtresMemo["liste_" + id] = S.filtresMemo["liste_" + id] || { vue: l.classee ? "liste" : "grille" };
-  vue.innerHTML = `<div class="entete"><div style="min-width:0"><h1>${esc(l.nom)}</h1><div class="mini discret">${pid ? `par ${esc(S.nomDe(pid))}, ` : ""}${S.pluriel(items.length, "titre")}${l.classee ? ", classée" : ""}</div></div><span class="espace"></span>${moi ? `<nav class="liens-tete"><button data-selection>Sélectionner</button>${items.length >= 2 ? `<a href="#/duels/${id}">Classer par duels</a>` : ""}${l.regles ? `<button data-regles>Règles</button>` : `<button data-ajouter>Ajouter</button>`}<button data-editer>Modifier</button></nav>` : ""}</div>
+  vue.innerHTML = `<div class="entete"><div style="min-width:0"><h1>${esc(l.nom)}</h1><div class="mini discret">${pid ? `${esc(S.nomDe(pid))} · ` : ""}${items.length}${l.classee ? " · classée" : ""}</div></div><span class="espace"></span>${moi ? `<nav class="liens-tete"><button data-selection>Sélectionner</button>${items.length >= 2 ? `<a href="#/duels/${id}">Classer par duels</a>` : ""}${l.regles ? `<button data-regles>Règles</button>` : `<button class="bt-plus" data-ajouter title="Ajouter des titres" aria-label="Ajouter des titres">+</button>`}<button data-editer>Modifier</button></nav>` : ""}</div>
     ${l.description ? `<p class="synopsis">${esc(l.description)}</p>` : ""}
     ${l.regles ? `<p class="mini discret regles-resume">Liste intelligente, à jour toute seule : ${esc(S.resumeRegles(l.regles))}</p>` : ""}
     <div class="filtres"><div class="segments" data-vue><button data-v="grille">Grille</button><button data-v="liste">Liste</button></div><span class="mini discret">${S.pluriel(items.filter(c => S.monTitre(c).vu).length, "titre vu", "titres vus")} par toi</span><span class="espace"></span><button class="lien" data-mosaique>Mosaïque</button></div>
@@ -463,7 +490,7 @@ P.amis = (vue) => {
 P.decouvrir = (vue, args, params) => {
   if (!args[0]) return decouvrirAccueil(vue);
   const onglet = args[0];
-  const ONG = [["predites", "Tes plus grosses notes prédites"], ["pourtoi", "Pour toi"], ["soir", "Ce soir entre amis"], ["commune", "Watchlist commune"], ["explorer", "Explorer"], ["sorties", "Sorties"], ["palmares", "Palmarès"]];
+  const ONG = [["predites", "Prédites"], ["pourtoi", "Pour toi"], ["soir", "Ce soir entre amis"], ["commune", "Watchlist commune"], ["explorer", "Explorer"], ["sorties", "Sorties"], ["palmares", "Palmarès"]];
   vue.innerHTML = `<div class="entete"><a class="fil" href="#/decouvrir">Découvrir</a><h1>${esc((ONG.find(o => o[0] === onglet) || ["", "Découvrir"])[1])}</h1></div><div data-z></div>`;
   const z = $("[data-z]", vue);
   ({ predites: predites, pourtoi: pourToi, soir: ceSoir, commune: commune, explorer: explorer, sorties: sorties, palmares: palmaresListe }[onglet] || pourToi)(z, params);
@@ -509,7 +536,7 @@ function decouvrirAccueil(vue) {
     if (!r.length) return;
     r.forEach(x => S.infos[x.cle] = S.infos[x.cle] || { k: x.cle, ty: "m", t: x.t, af: x.af, a: x.a ? +x.a : null, vt: x.vt });
     const raison = x => { const p = S.base?.pers?.[x.raison.personne]?.n; return p ? `${x.raison.critere} : ${p}` : ""; };
-    $("[data-criteres]", vue).innerHTML = `<div class="section-titre"><h2>D'après tes notes détaillées</h2></div><p class="mini discret" style="margin:-4px 0 10px">Les autres films des personnes derrière ce que tu notes le plus haut.</p><div class="rangee">${r.slice(0, 18).map(x => S.vignette(x.cle, { info: raison(x) })).join("")}</div>`;
+    $("[data-criteres]", vue).innerHTML = `<div class="section-titre"><h2>D'après tes notes détaillées</h2></div><div class="rangee">${r.slice(0, 18).map(x => S.vignette(x.cle, { info: raison(x) })).join("")}</div>`;
   };
   if (S.memo.sugg) parCriteres(S.memo.sugg); else S.api("/api/pourtoi/criteres").then(d => { S.memo.sugg = d.r; parCriteres(d.r); }).catch(() => {});
   if (mesPlat.length) S.api(`/api/decouvrir?type=movie&sort_by=vote_average.desc&vote_count.gte=800&with_watch_providers=${mesPlat.join("|")}`).then(d => {
@@ -532,7 +559,7 @@ function realisateursADecouvrir(z) {
   S.api("/api/realisateurs-a-decouvrir").then(d => {
     if (!z.isConnected || !d.r?.length) return;
     d.r.forEach(x => x.films.forEach(f => { S.infos[f.cle] = S.infos[f.cle] || { k: f.cle, ty: f.cle[0], t: f.t, af: f.af, a: f.a }; S.complements[f.cle] = Object.assign(S.complements[f.cle] || {}, { pred: f.pred }); }));
-    z.innerHTML = `<div class="section-titre"><h2>Réalisateurs à découvrir</h2></div><p class="mini discret" style="margin:-4px 0 10px">Tu n'as vu qu'un de leurs films, et tu l'as aimé : le reste de leur filmographie est très bien prédit.</p>
+    z.innerHTML = `<div class="section-titre"><h2>Réalisateurs à découvrir</h2></div>
       <div class="rd-liste">${d.r.map(x => `<div class="rd-l"><a class="rd-tete" href="#/personne/${x.id}">${x.photo ? `<img class="rd-photo" src="${S.img(x.photo, "w185")}" alt="" loading="lazy">` : `<span class="avatar">${esc(S.initiales(x.nom || "?"))}</span>`}<span><b>${esc(x.nom || "")}</b><small>${S.fmtNote(x.moy)} prédit en moyenne · ${x.n} films · tu as mis ${S.fmtNote(x.ta_note)} au seul vu</small></span></a>
         <div class="rd-films">${x.films.map(f => S.vignette(f.cle, {})).join("")}</div></div>`).join("")}</div>`;
   }).catch(() => {});
@@ -621,7 +648,7 @@ function filmosAimer(z, essais = 0) {
   if (!z) return;
   const peindre = d => {
     if (!z.isConnected || !d.r?.length) return;
-    z.innerHTML = `<div class="section-titre"><h2>Les filmos que tu vas le plus aimer</h2></div><p class="mini discret" style="margin:-4px 0 12px">Les réalisateurs dont il te reste les films les plus prometteurs (longs métrages, moyenne des 5 meilleures notes prédites).</p>
+    z.innerHTML = `<div class="section-titre"><h2>Les filmos que tu vas le plus aimer</h2></div>
       <div class="fa-liste">${d.r.slice(0, 12).map(x => `<div class="fa-l"><a class="fa-tete" href="#/personne/${x.pid}">${x.photo ? `<img src="${S.img(x.photo, "w185")}" alt="" loading="lazy">` : `<span class="avatar">${esc(S.initiales(x.nom))}</span>`}
         <span><b>${esc(x.nom)}</b><small>${S.fmtNote(Math.round(x.moy * 10) / 10)} prédit en moyenne · ${x.vus} vu${x.vus > 1 ? "s" : ""}, ${x.reste} à voir</small></span></a>
         <div class="fa-films">${x.films.map(f => `<a href="#/titre/${f.cle}" title="${esc(f.t)} (${f.a}) : ≈ ${S.fmtNote(f.pred)}">${S.affiche({ af: f.af, t: f.t }, { taille: "w154" })}<span>${S.fmtNote(f.pred)}</span></a>`).join("")}</div></div>`).join("")}</div>`;
@@ -743,7 +770,7 @@ function sorties(z) {
 }
 function palmaresListe(z) {
   z.innerHTML = S.chargement();
-  S.api("/api/palmares").then(l => { z.innerHTML = `<div class="lignes">${Object.entries(l).map(([k, n]) => `<a class="ligne" href="#/palmares/${k}"><div class="corps"><b>${esc(n)}</b><span data-p="${k}">…</span></div></a>`).join("")}</div>`; const vus = new Set(St.donnees().T.map(t => t.cle)); for (const k of Object.keys(l)) S.api("/api/palmares/" + k).then(p => { const s = $(`[data-p="${k}"]`, z); if (s) s.textContent = `${p.films.filter(f => vus.has(f.cle)).length} vus sur ${p.films.length}`; }).catch(() => {}); }).catch(() => z.innerHTML = S.vide("Hors ligne"));
+  S.api("/api/palmares").then(l => { z.innerHTML = `<div class="lignes">${Object.entries(l).map(([k, n]) => `<a class="ligne" href="#/palmares/${k}"><span class="palm-ic">${S.ICONE_STATUETTE("gagne", n)}</span><div class="corps"><b>${esc(n)}</b><span data-p="${k}">…</span></div></a>`).join("")}</div>`; const vus = new Set(St.donnees().T.map(t => t.cle)); for (const k of Object.keys(l)) S.api("/api/palmares/" + k).then(p => { const s = $(`[data-p="${k}"]`, z); if (s) s.textContent = `${p.films.filter(f => vus.has(f.cle)).length}/${p.films.length}`; }).catch(() => {}); }).catch(() => z.innerHTML = S.vide("Hors ligne"));
 }
 P.palmares = (vue, args) => {
   vue.innerHTML = S.chargement();
@@ -753,8 +780,8 @@ P.palmares = (vue, args) => {
     const v = p.films.filter(f => vus.has(f.cle));
     const notes = v.map(f => S.noteEff(S.monTitre(f.cle))).filter(n => n != null);
     const st = S.filtresMemo["palm_" + args[0]] = S.filtresMemo["palm_" + args[0]] || { vu: "tous", tri: "recent" };
-    vue.innerHTML = `<div class="entete"><h1>${esc(p.nom)}</h1></div>
-      <div class="carte" style="margin-bottom:16px"><div class="flex"><b style="font-size:22px">${v.length}/${p.films.length}</b><span class="muet">films vus${notes.length ? ` · ta moyenne ${S.fmtNote(Math.round(moyenne(notes) * 10) / 10)}` : ""}</span></div>
+    vue.innerHTML = `<div class="entete"><h1>${S.ICONE_STATUETTE("gagne", p.nom)} ${esc(p.nom)}</h1></div>
+      <div class="carte" style="margin-bottom:16px"><div class="flex"><b style="font-size:22px">${v.length}/${p.films.length}</b><span class="muet">${notes.length ? `moy. ${S.fmtNote(Math.round(moyenne(notes) * 10) / 10)}` : ""}</span></div>
         <div class="jauge" style="margin-top:10px"><i style="width:${100 * v.length / (p.films.length || 1)}%"></i></div><p class="mini" data-prochain style="margin:10px 0 0"></p></div>
       <div class="filtres"><div class="segments" data-vu><button data-v="tous">Tous</button><button data-v="pasvus">Pas vus</button><button data-v="vus">Vus</button></div>
         <select class="champ" data-tri style="width:auto"><option value="recent">Plus récents</option><option value="ancien">Plus anciens</option><option value="pred">Ta note prédite</option><option value="note">Ta note</option><option value="imdb">Note IMDb</option></select></div>
@@ -768,7 +795,7 @@ P.palmares = (vue, args) => {
       else if (st.tri === "note") l.sort((a, b) => S.comparerNotes(a.cle, b.cle));
       else if (st.tri === "imdb") l.sort((a, b) => (S.info(b.cle)?.ir || S.complements[b.cle]?.ir || 0) - (S.info(a.cle)?.ir || S.complements[a.cle]?.ir || 0));
       else if (st.tri === "pred") l.sort((a, b) => (vus.has(a.cle) - vus.has(b.cle)) || ((predDe(b.cle) ?? -1) - (predDe(a.cle) ?? -1)));
-      $("[data-g]", vue).innerHTML = l.map(f => S.vignette(f.cle, { vu: vus.has(f.cle), info: f.annee ? `${p.nom.split(" ")[0]} ${f.annee}` : "" })).join("") || S.vide("Rien ici");
+      $("[data-g]", vue).innerHTML = l.map(f => S.vignette(f.cle, { vu: vus.has(f.cle), info: [f.annee, (f.real || []).join(", ")].filter(Boolean).join(" · ") })).join("") || S.vide("Rien ici");
       $$("[data-vu] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === st.vu));
       const prochain = p.films.filter(f => !vus.has(f.cle) && predDe(f.cle) != null).sort((a, b) => predDe(b.cle) - predDe(a.cle))[0];
       $("[data-prochain]", vue).innerHTML = prochain ? `Le prochain à voir selon ta note prédite : <a href="#/titre/${prochain.cle}"><b>${esc(S.nomTitre(S.info(prochain.cle) || { t: prochain.titre }))}</b></a> (≈ ${S.fmtNote(predDe(prochain.cle))})` : "";
@@ -845,7 +872,7 @@ function rubriqueCoherence(z) {
   const l = Object.entries(S.vivants(S.moi.titres)).map(([c, t]) => {
     const md = S.moyenneDetail(t.detail);
     if (md == null || t.note == null || traites.has(c)) return null;
-    const prop = Math.round(md * 2) / 2;
+    const prop = S.noteCoherente(md);
     return Math.abs(t.note - prop) >= 0.5 ? { c, t, md, prop } : null;
   }).filter(Boolean).sort((a, b) => Math.abs(b.t.note - b.prop) - Math.abs(a.t.note - a.prop));
   const notes = Array.from({ length: 20 }, (_, i) => (i + 1) / 2);

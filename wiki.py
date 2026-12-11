@@ -55,11 +55,12 @@ def palmares(code):
     """[{cle, annee, titre}] : les films qui ont reçu ce prix (config.PRIX), avec leur identifiant TMDB."""
     libelle, nom_en = config.PRIX[code]
     nom = nom_en.replace('"', '\\"')
-    q = f"""SELECT DISTINCT ?tmdb ?annee ?filmLabel WHERE {{
+    q = f"""SELECT DISTINCT ?tmdb ?annee ?filmLabel ?realLabel WHERE {{
   ?prix rdfs:label "{nom}"@en .
   ?film p:P166 ?st . ?st ps:P166 ?prix .
   ?film wdt:P4947 ?tmdb .
   OPTIONAL {{ ?st pq:P585 ?date . BIND(YEAR(?date) AS ?annee) }}
+  OPTIONAL {{ ?film wdt:P57 ?real }}
   SERVICE wikibase:label {{ bd:serviceParam wikibase:language "fr,en" . }}
 }}"""
     res = {}
@@ -67,7 +68,10 @@ def palmares(code):
         cle = "m:" + l["tmdb"]
         a = int(l["annee"]) if l.get("annee") else None
         if cle not in res or (a and (res[cle]["annee"] or 9999) > a):
-            res[cle] = {"cle": cle, "annee": a, "titre": l.get("filmLabel", "")}
+            res[cle] = {"cle": cle, "annee": a, "titre": l.get("filmLabel", ""), "real": (res.get(cle) or {}).get("real", [])}
+        r = l.get("realLabel")
+        if r and not r.startswith("Q") and r not in res[cle]["real"]:      # le ou les réalisateurs (les lauréats)
+            res[cle]["real"].append(r)
     return {"code": code, "nom": libelle, "films": sorted(res.values(), key=lambda x: x["annee"] or 0)}
 
 
@@ -95,15 +99,17 @@ def prix_film(cle):
     """{gagnes: [{prix, ceremonie, annee}], nominations: [...]} pour les 7 grandes cérémonies (Wikidata)."""
     import re as _re
     prop = "P4947" if cle.startswith("m:") else "P4983"
-    q = f"""SELECT ?type ?prixFr ?prixEn ?annee WHERE {{
+    q = f"""SELECT ?type ?prixFr ?prixEn ?annee ?quiLabel WHERE {{
   ?f wdt:{prop} "{int(cle[2:])}" .
   {{ ?f p:P166 ?st . ?st ps:P166 ?prix . BIND("gagne" AS ?type) }} UNION {{ ?f p:P1411 ?st . ?st ps:P1411 ?prix . BIND("nomme" AS ?type) }}
   OPTIONAL {{ ?st pq:P585 ?date . BIND(YEAR(?date) AS ?annee) }}
   OPTIONAL {{ ?prix rdfs:label ?prixFr . FILTER(LANG(?prixFr) = "fr") }}
   OPTIONAL {{ ?prix rdfs:label ?prixEn . FILTER(LANG(?prixEn) = "en") }}
+  OPTIONAL {{ ?st pq:P1346 ?qui }}
+  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "fr,en" . ?qui rdfs:label ?quiLabel . }}
 }}"""
     res = {"gagnes": [], "nominations": []}
-    vus = set()
+    vus = {}
     for l in _sparql(q):
         en = l.get("prixEn") or l.get("prixFr") or ""
         cer = next((nom for motif, nom in CEREMONIES if _re.search(motif, en, _re.I)), None)
@@ -111,11 +117,16 @@ def prix_film(cle):
             continue
         nom = l.get("prixFr") or en
         k = (l["type"], nom)
-        if k in vus:
+        qui = l.get("quiLabel") or ""
+        if qui and _re.fullmatch(r"Q\d+", qui):
+            qui = ""
+        if k in vus:                                   # même prix : on ajoute le ou la lauréate
+            if qui and qui not in vus[k]["qui"]:
+                vus[k]["qui"].append(qui)
             continue
-        vus.add(k)
-        res["gagnes" if l["type"] == "gagne" else "nominations"].append(
-            {"prix": nom, "ceremonie": cer, "annee": int(l["annee"]) if l.get("annee") else None})
+        e = {"prix": nom, "ceremonie": cer, "annee": int(l["annee"]) if l.get("annee") else None, "qui": [qui] if qui else []}
+        vus[k] = e
+        res["gagnes" if l["type"] == "gagne" else "nominations"].append(e)
     gagnes = {p["prix"] for p in res["gagnes"]}
     res["nominations"] = [p for p in res["nominations"] if p["prix"] not in gagnes]
     return res

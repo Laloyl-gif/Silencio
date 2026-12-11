@@ -71,6 +71,28 @@ class AmisLb:
                 self.demandes.setdefault(cle, time.time())
             return {"cle": cle, "attente": cle in self.demandes, **(e or {})}
 
+    def film_connu(self, cle):
+        """Sans extension (téléphone) : ce qui a déjà été lu, complété par les notes complètes des comptes suivis."""
+        with _verrou:
+            e = dict(self.films.get(cle) or {})
+            amis = list(e.get("amis") or [])
+            deja = {a.get("u") for a in amis}
+            av = {u: a for u, a in self.photos.items() if _avatar_ok(a)}
+            for u, d in (self.notes or {}).items():
+                if u in deja:
+                    continue
+                for x in d.get("items") or []:
+                    if self.slugs.get(x.get("slug")) == cle and x.get("note"):
+                        amis.append({"u": u, "nom": d.get("nom") or u, "note": float(x["note"]), "avatar": av.get(u, "")})
+                        deja.add(u)
+                        break
+            for u, d in (self.notes_c or {}).items():
+                n = (d.get("n") or {}).get(cle)
+                if u not in deja and n:
+                    amis.append({"u": u, "nom": d.get("nom") or u, "note": float(n), "avatar": av.get(u, "")})
+            e["amis"] = amis
+            return {"cle": cle, "attente": False, **e}
+
     def fil_amis(self):
         with _verrou:
             if time.time() - self.fil.get("t", 0) > FRAIS_FIL:

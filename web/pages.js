@@ -472,11 +472,11 @@ function rendreTitre(vue, cle, data) {
     <div class="ff-primes" data-primes hidden></div>
     <section class="ff-cartes">
       <div class="ff-carte ff-note"><div data-anneau></div>
-        <div class="ff-detail-moy" data-detail-moy>${(() => { const md = S.moyenneDetail(t.detail); return md != null ? `<b>${S.fmtNote(Math.round(md * 10) / 10)}</b><span>notes détaillées${t.note != null ? (() => { const e = Math.round((t.note - md) * 10) / 10; return e ? ` <em>${e > 0 ? "+" : ""}${S.fmtNote(e)} pour ta note</em>` : ` <em>pile ta note</em>`; })() : ""}</span>` : `<span>Pas encore de notes détaillées</span>`; })()}</div>
+        <div class="ff-detail-moy" data-detail-moy>${(() => { const md = S.moyenneDetail(t.detail); return md != null ? `<b>${S.fmtNote(Math.round(md * 10) / 10)}</b><span>détail</span>` : ""; })()}</div>
         <div class="ff-etats"><button data-etat-vu class="${vuDeja ? "actif" : ""}">${vuDeja ? "Vu" : "Pas vu"}</button><button data-coeur class="${t.coeur ? "actif" : ""}">Coup de cœur</button><button data-modifier-tout>Modifier</button></div></div>
       ${tv ? `<div class="ff-carte"><span>Épisodes</span><b>${d.number_of_episodes || "–"}</b><small>${S.pluriel(d.number_of_seasons || 0, "saison")}</small></div>` : ""}
-      ${d.budget || d.revenue ? `<div class="ff-carte ff-argent"><div class="ff-argent-l"><div><span>Budget</span><b>${d.budget ? S.argent(d.budget) : "–"}</b></div><div><span>Box-office</span><b>${d.revenue ? S.argent(d.revenue) : "–"}</b></div></div>${ratio != null ? `<div class="ff-jauge ${verdict[1]}"><i style="width:${Math.min(100, ratio / 6 * 100)}%"></i><em style="left:${2.5 / 6 * 100}%"></em></div><small>${verdict[0]}, ${S.fmtNote(ratio)} fois le budget</small>` : `<small>Rentabilité inconnue</small>`}</div>` : ""}
-      <div class="ff-carte ff-ou"><span>Sur tes abonnements</span>${chezToi.length ? `<div class="ff-ou-l">${chezToi.map(p => `<a href="${lienP(p)}" target="_blank" rel="noopener" title="${esc(p.provider_name)}"><img src="${S.img(p.logo_path, "w92")}" alt=""><b>${esc(p.provider_name)}</b></a>`).join("")}</div>` : `<small>${mesPlat.size ? "Sur aucun de tes abonnements pour l'instant." : `Choisis tes abonnements dans <a class="lien-souligne" href="#/reglages/affichage">Réglages → Affichage</a>.`}</small>`}</div>
+      ${d.budget || d.revenue ? `<div class="ff-carte ff-argent"><div class="ff-argent-l"><div><span>Budget</span><b>${d.budget ? S.argent(d.budget) : "–"}</b></div><div><span>Box-office</span><b>${d.revenue ? S.argent(d.revenue) : "–"}</b></div></div>${ratio != null ? `<div class="ff-jauge ${verdict[1]}"><i style="width:${Math.min(100, ratio / 6 * 100)}%"></i><em style="left:${2.5 / 6 * 100}%"></em></div><small>×${S.fmtNote(Math.round(ratio * 10) / 10)}</small>` : `<small>Rentabilité inconnue</small>`}</div>` : ""}
+      <div class="ff-carte ff-ou"><span>Sur tes abonnements</span>${chezToi.length ? `<div class="ff-ou-l">${chezToi.map(p => `<a href="${lienP(p)}" target="_blank" rel="noopener" title="${esc(p.provider_name)}"><img src="${S.img(p.logo_path, "w92")}" alt=""><b>${esc(p.provider_name)}</b></a>`).join("")}</div>` : `<small>${mesPlat.size ? "—" : `<a class="lien-souligne" href="#/reglages/affichage">Choisir mes abonnements</a>`}</small>`}</div>
       ${(() => { const det = Object.entries(t.detail || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
         return det.length ? `<div class="ff-carte ff-crit-c"><span>Tes notes détaillées</span><div class="ff-crit-l">${det.slice(0, 8).map(([k, v]) => `<div><em>${esc(S.libCritere(k))}</em><i><u style="width:${v * 10}%"></u></i><b>${v}</b></div>`).join("")}</div></div>` : ""; })()}
     </section>
@@ -492,11 +492,11 @@ function rendreTitre(vue, cle, data) {
       const parts = data.collection.parts.filter(p => p.release_date && p.release_date <= auj).sort((a, b) => a.release_date.localeCompare(b.release_date));
       const vus = parts.filter(p => S.monTitre("m:" + p.id).vu || S.monTitre("m:" + p.id).note != null).length;
       const suivant = parts.find(p => !(S.monTitre("m:" + p.id).vu || S.monTitre("m:" + p.id).note != null));
-      return `<section class="ff-section"><div class="section-titre"><h2>${esc(data.collection.name)}</h2><span class="mini discret">${vus === parts.length ? "saga complète" : `tu en as vu ${vus} sur ${parts.length}`}</span></div>
+      return `<section class="ff-section"><div class="section-titre"><h2>${esc(data.collection.name)}</h2><span class="mini discret">${vus}/${parts.length}</span></div>
         ${parts.length ? `<i class="pc-barre saga-barre"><u style="width:${Math.round(vus / parts.length * 100)}%"></u></i>` : ""}
-        ${suivant && vus ? `<p class="mini" style="margin:6px 0 10px">Le prochain à voir : <a href="#/titre/m:${suivant.id}"><b>${esc(suivant.title)}</b></a> (${suivant.release_date.slice(0, 4)})</p>` : ""}
+        ${suivant && vus ? `<p class="mini" style="margin:6px 0 10px">Suivant : <a href="#/titre/m:${suivant.id}"><b>${esc(suivant.title)}</b></a> (${suivant.release_date.slice(0, 4)})</p>` : ""}
         <div class="prog-rangee">${data.collection.parts.sort((a, b) => (a.release_date || "9").localeCompare(b.release_date || "9")).map(p => S.vignette(S.retenir(p, "movie"), { vu: S.monTitre("m:" + p.id).vu })).join("")}</div></section>`; })() : ""}
-    ${!t.vu && t.note == null ? `<section class="ff-section" data-prediction hidden></section>` : ""}
+    <section class="ff-section" data-prediction hidden></section>
     <section class="ff-section" data-bo hidden></section>
     ${!tv ? `<section class="ff-section" data-repartition hidden></section>` : ""}
     ${!tv ? `<section class="ff-section" data-amis-lb hidden></section>` : ""}
@@ -567,7 +567,7 @@ function rendreTitre(vue, cle, data) {
   const peindrePrix = r => {
     if (!r || (!r.gagnes.length && !r.nominations.length && !Object.keys(r.personnes || {}).length)) return;
     // en résumé : « 2 Oscars », « Palme d'or »… ; tout le palmarès s'ouvre d'un clic
-    pz.innerHTML = `${S.resumePrix(r.gagnes).map(t => `<span>${S.ICONE_STATUETTE("gagne")}${esc(t)}</span>`).join("")}${r.nominations.length ? `<span class="nomination">${S.ICONE_STATUETTE("nomme")}${S.pluriel(r.nominations.length, "nomination")}</span>` : ""}${r.gagnes.length || r.nominations.length ? `<button class="lien" data-palmares>Palmarès</button>` : ""}`;
+    pz.innerHTML = `${S.resumePrix(r.gagnes).map(t => `<span>${S.ICONE_STATUETTE("gagne", t)}${esc(t)}</span>`).join("")}${r.nominations.length ? `<span class="nomination">${S.ICONE_STATUETTE("nomme")}${S.pluriel(r.nominations.length, "nomination")}</span>` : ""}${r.gagnes.length || r.nominations.length ? `<button class="lien" data-palmares>Palmarès</button>` : ""}`;
     const b = $("[data-palmares]", pz); if (b) b.onclick = () => S.ouvrirModale({ titre: "Palmarès", corps: S.palmaresFilm(r) });
     S.statuettes(vue, r.personnes || {});
   };
@@ -600,9 +600,9 @@ function monJournal(z, cle, t, journal) {
   const ou = j => j.ou?.type === "cinema" ? `au ${esc(j.ou.cinema || "cinéma")}${j.ou.salle ? `, salle ${esc(j.ou.salle)}` : ""}` : j.ou?.nom ? `sur ${esc(j.ou.nom)}` : "";
   z.innerHTML = `${journal.length ? journal.map(j => `<button class="toi-vis" data-j="${j.id}"><span class="toi-date">${esc(S.fmtDateP(j.date))}</span><span class="toi-det">${[(n => n === 1 ? "1er visionnage" : n ? `${n}e visionnage` : "")(S.numVis().j[j.id]), ou(j), j.version, (j.avec || []).length ? "avec " + esc(j.avec.map(a => S.amis[a]?.profil?.nom || a).join(", ")) : ""].filter(Boolean).join(", ")}${!j.ou || (j.approx && j.date) ? `<em class="toi-completer">${j.approx && j.date ? "date approximative, " : ""}ajouter le lieu, la version…</em>` : ""}</span>${j.note != null ? `<span class="toi-note">${S.fmtNote(j.note)}</span>` : ""}<span class="toi-modifier">Modifier</span>${j.critique ? `<span class="toi-critique">${esc(j.critique)}</span>` : ""}</button>`).join("")
       : t.vu ? `<button class="toi-vis" data-sans-date><span class="toi-date">Vu</span><span class="toi-det">sans date dans ton journal<em class="toi-completer">ajouter la date, le cinéma, la version…</em></span><span class="toi-modifier">Compléter</span></button>` : `<p class="toi-vide">Pas encore dans ton journal.</p>`}
-    ${det.length ? `<dl class="prog-equipe" style="margin-top:10px">${det.map(([k, v]) => `<dt>${esc(LIB[k] || k)}</dt><dd>${v} sur 10</dd>`).join("")}</dl>` : ""}
+    ${det.length ? `<dl class="prog-equipe" style="margin-top:10px">${det.map(([k, v]) => `<dt>${esc(LIB[k] || k)}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}
     ${et.length ? `<p class="toi-etiquettes">${et.map(e => `<span><a href="#/etiquette/${encodeURIComponent(e)}">${esc(e)}</a> <button data-et-suppr="${esc(e)}" aria-label="Retirer">×</button></span>`).join(", ")}</p>` : ""}
-    <div class="toi-actions"><button data-et>Ajouter une étiquette</button><button data-prive>${t.prive ? "Montrer ce film à tes amis" : "Cacher ce film à tes amis"}</button>${t.vu || journal.length || t.note != null ? `<button data-suppr-titre>Retirer ce film de ton profil</button>` : ""}</div>`;
+    <div class="toi-actions"><button data-et>+ Étiquette</button><button data-prive>${t.prive ? "Montrer aux amis" : "Cacher aux amis"}</button>${t.vu || journal.length || t.note != null ? `<button data-suppr-titre>Retirer</button>` : ""}</div>`;
   $$("[data-j]", z).forEach(l => l.onclick = () => S.ouvrirAjout(cle, journal.find(j => j.id === l.dataset.j)));
   const sd = $("[data-sans-date]", z); if (sd) sd.onclick = () => S.ouvrirAjout(cle, null, { sansDate: true });
   $$("[data-et-suppr]", z).forEach(b => b.onclick = () => S.agir("titre", { cle, champs: { etiquettes: et.filter(e => e !== b.dataset.etSuppr) } }, { toast: "Étiquette retirée" }));

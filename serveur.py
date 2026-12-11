@@ -28,6 +28,7 @@ import corrections
 import sauvegarde
 import traduction
 import amis_lb
+import weather
 import justwatch
 import imdbplus
 import prediction
@@ -74,6 +75,7 @@ class App:
         self.demarrage = time.time()
         self.seances = seances.Seances(self.stock, self.tmdb)
         self._verif_cine = 0
+        self.weather = weather.Weather(self)
 
     # ---- arrière-plan
     def demarrer(self):
@@ -495,6 +497,8 @@ class App:
                     threading.Thread(target=self.departs_streaming, kwargs={"notifier": True}, daemon=True).start()
                 self.recap_du_mois()
                 self.test_hebdo()
+                if tour % 4 == 1 and not self.est_android() and self.weather.reglages["liste"]:
+                    threading.Thread(target=self.weather.publier, daemon=True).start()   # Weather Advice, si la liste a changé
                 if (vite or tour % 2 == 0) and self.refract.cle:
                     if self.refract.passage():
                         self.synchro.demander(5)
@@ -1347,6 +1351,20 @@ class App:
     # ---- fiche enrichie : anecdotes (IMDb) et films similaires par critère précis
     GQL_IMDB = os.environ.get("SILENCIO_IMDB_GQL") or "https://api.graphql.imdb.com/"
 
+    def avec_refract(self, r, cle):
+        """Ajoute aux amis Letterboxd d'un film ceux de Refract (d'après le fil gardé en cache), pour une fiche complète."""
+        c = lire_json(os.path.join(config.CACHE, f"refract_fil_{self.stock.pid}.json"), {}) or {}
+        deja = {(a.get("nom") or "").lower() for a in r.get("amis") or []}
+        plus = []
+        for x in c.get("items") or []:
+            if x.get("tmdb") == cle[2:] and (x.get("nom") or "").lower() not in deja:
+                deja.add((x.get("nom") or "").lower())
+                plus.append({"u": x.get("u"), "nom": x.get("nom"), "avatar": x.get("avatar"), "note": x.get("note"),
+                             "coeur": x.get("coeur"), "critique": bool(x.get("critique")), "source": "refract"})
+        if plus:
+            r = dict(r, amis=list(r.get("amis") or []) + plus, indispo=False)
+        return r
+
     def anecdotes(self, cle):
         """Les anecdotes IMDb d'un titre (sans divulgâchage), gardées 30 jours."""
         im = (self._meta(cle) or {}).get("im")
@@ -1360,6 +1378,17 @@ class App:
         f = os.path.join(config.CACHE, "anecdotes", im + ".json")
         cache = lire_json(f)
         if cache and time.time() - cache.get("t", 0) < 30 * 86400:
+            # v39 : une traduction ratée une fois est retentée (au plus toutes les 6 h), pour des fiches toujours en français
+            sans = [a for a in cache["r"] if not a.get("vo")]
+            if sans and time.time() - cache.get("tr", 0) > 6 * 3600:
+                cache["tr"] = time.time()
+                try:
+                    for a, t in zip(sans, traduction.traduire([a["texte"] for a in sans])):
+                        if t != a["texte"]:
+                            a["vo"], a["texte"] = a["texte"], t
+                except Exception:  # noqa: BLE001
+                    pass
+                ecrire_json(f, cache)
             return {"r": cache["r"], "imdb": im}
         requetes = [
             ("query T($id: ID!) { title(id: $id) { trivia(first: 25, filter: {spoilers: EXCLUDE_SPOILERS}) "
@@ -2854,13 +2883,17 @@ def fabriquer_handler(app):
                 pseudo = app.stock.appareil.get("letterboxd_pseudo", "")
                 base = {"pseudo": pseudo, "extension": time.time() - ext < 3 * 86400}
                 if not pseudo or not base["extension"]:
+                    # pas d'extension ici (téléphone) : on montre quand même ce qui est connu, pour une fiche toujours pareille
+                    cle = r.split("/", 1)[1] if "/" in r else ""
+                    if re.fullmatch(r"m:\d+", cle):
+                        return self._envoyer(200, app.avec_refract({**base, **app.amis.film_connu(cle)}, cle))
                     return self._envoyer(200, {**base, "indispo": True})
                 if r == "amis-lb-fil":
                     return self._envoyer(200, {**base, **app.amis.fil_amis()})
                 cle = r.split("/", 1)[1]
                 if not re.fullmatch(r"m:\d+", cle):
                     return self._envoyer(200, {**base, "indispo": True})
-                return self._envoyer(200, {**base, **app.amis.film(cle, q.get("forcer") == "1")})
+                return self._envoyer(200, app.avec_refract({**base, **app.amis.film(cle, q.get("forcer") == "1")}, cle))
             if r == "etat":
                 return self._envoyer(200, app.etat())
             if r == "version":
@@ -2908,6 +2941,8 @@ def fabriquer_handler(app):
                                                                     int(q.get("debut") or 0), min(80, int(q.get("nb") or 40)), q.get("pf") == "1"))
             if r == "realisateurs-a-decouvrir":
                 return self._envoyer(200, app.realisateurs_a_decouvrir())
+            if r == "weather":
+                return self._envoyer(200, dict(app.weather.etat, **app.weather.reglages))
             if r == "alertes-pred":
                 return self._envoyer(200, app.alertes_pred())
             m = re.fullmatch(r"recos-film/([mt]:\d+)", r)
@@ -3064,6 +3099,8 @@ def fabriquer_handler(app):
             return self.headers.get("X-Silencio-Jeton") == app.jeton_extension()
 
         def _api_post(self, r, q):
+            if r == "weather/publier":
+                return self._envoyer(200, app.weather.publier(forcer=True))
             if r.startswith("ext/"):
                 if not self._jeton_ok():
                     return self._envoyer(403, {"erreur": "jeton d'appairage invalide"})

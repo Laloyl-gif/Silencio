@@ -40,7 +40,13 @@ document.addEventListener("touchstart", ev => {
   const v = ev.target.closest('a.vignette[href^="#/titre/"]');
   if (!v || v.closest("[data-selectionnable]") || v.closest(".modale")) return;
   appuiFait = false;
-  appuiLong = setTimeout(() => { appuiFait = true; navigator.vibrate?.(15); ajoutRapide(v.getAttribute("href").slice(8)); }, 520);
+  // v39 : l'appui long sélectionne (partout) ; toucher d'autres affiches les ajoute, puis une action groupée
+  appuiLong = setTimeout(() => {
+    appuiFait = true; navigator.vibrate?.(15);
+    const zone = v.closest(".grille, .prog-rangee, .lignes, .rangee, .ff-section, section") || v.parentElement;
+    const sel = zone._selection || S.selectionnable(zone);
+    sel.commencer(v.getAttribute("href").slice(8));
+  }, 480);
 }, { passive: true });
 const annuler = () => clearTimeout(appuiLong);
 document.addEventListener("touchmove", annuler, { passive: true });
@@ -48,6 +54,7 @@ document.addEventListener("touchend", ev => { annuler(); if (appuiFait) { ev.pre
 document.addEventListener("click", ev => { if (appuiFait && ev.target.closest("a.vignette")) { ev.preventDefault(); ev.stopPropagation(); } }, true);
 // sur écran tactile, pas de menu « ouvrir le lien » par-dessus l'ajout rapide
 document.addEventListener("contextmenu", ev => { if (matchMedia("(pointer: coarse)").matches && ev.target.closest('a.vignette[href^="#/titre/"]')) ev.preventDefault(); });
+S.ajoutRapide = ajoutRapide;
 function ajoutRapide(cle) {
   const m = S.info(cle) || {};
   let note = null;

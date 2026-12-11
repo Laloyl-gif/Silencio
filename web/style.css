@@ -2139,3 +2139,21 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .imp-l b { text-align: right; font-variant-numeric: tabular-nums; }
 .imp-l small { display: block; color: var(--texte-3); font-size: 11.5px; }
 .rd-photo { width: 44px; height: 44px; object-fit: cover; border-radius: 50%; }
+/* v39 : moins de texte ; le détail de la prédiction reste accessible sur un film vu (replié) */
+.ff-rang i { font-style: normal; margin: 0 6px; color: var(--texte-3); }
+.ff-rang b { color: var(--texte); }
+.pr-replie > summary { list-style: none; cursor: pointer; display: flex; align-items: center; gap: 8px; }
+.pr-replie > summary::-webkit-details-marker { display: none; }
+.pr-replie > summary::after { content: "›"; color: var(--texte-3); font-size: 20px; transition: transform .15s; }
+.pr-replie[open] > summary::after { transform: rotate(90deg); }
+.pr-replie > summary h2 { margin: 0; }
+/* v39 : boutons « + » plutôt que des phrases */
+.bt-plus { width: 34px; height: 34px; display: inline-grid; place-items: center; border-radius: 2px; border: 1px solid var(--ligne-2); color: #fff; font-size: 22px; line-height: 1; }
+.bt-plus:hover { border-color: #fff; }
+.onglets-plus { padding: 0 12px; color: var(--texte-2); font-size: 18px; }
+/* v39 : trophées */
+.statuette.nomme path[fill="none"] { stroke: #e3b341; }
+.entete h1 .statuette { width: 16px; height: 32px; vertical-align: -6px; }
+.palm-ic { width: 34px; display: grid; place-items: center; }
+.palm-ic .statuette { width: 15px; height: 30px; }
+.palm-l b { color: var(--texte); font-weight: 600; }

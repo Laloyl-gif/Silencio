@@ -1054,6 +1054,61 @@ with sync_playwright() as p:
         pp.wait_for_timeout(60)
     pp.wait_for_selector(".rech-rapide.ouverte", timeout=3000)
     pp.keyboard.press("Escape")
+    # ---- v39 : Weather Advice (publication de la liste de conseils), moins de texte, « + », sélection groupée, trophées
+    etat = api("/api/etat")["profil"]
+    lid = next(k for k, l in etat["listes"].items() if not l.get("x") and l.get("nom", "").startswith("Lynch"))
+    api("/api/action", {"type": "profil", "champs": {"reglages": {"weather_liste": lid, "weather_depot": "test/weather-advice"}}})
+    rw = api("/api/weather/publier", {})
+    assert rw.get("ok") and rw.get("films") == 4, ("Weather Advice publié", rw)
+    wd = json.loads(faux_services.WEATHER["data/silencio.json"][1])
+    assert len(wd["films"]) == 4 and wd["films"][0]["cle"] == etat["listes"][lid]["items"][0] and wd["films"][0].get("n") is not None, ("export : films de la liste, avec ma note", wd["films"][:1])
+    assert "data/catalogue.json" in faux_services.WEATHER and "data/edits.json" in faux_services.WEATHER, "catalogue et edits.json créés"
+    tout = b"".join(v[1] for v in faux_services.WEATHER.values())
+    assert b"jeton-etienne" not in tout and b"Bearer" not in tout, "aucun jeton dans les fichiers publiés"
+    faux_services.WEATHER["data/edits.json"] = ("e1", json.dumps({"films": {}, "personnes": {"marie": {"nom": "Marie", "films": ["m:11220"]}}}).encode())
+    rw = api("/api/weather/publier", {})
+    wd = json.loads(faux_services.WEATHER["data/silencio.json"][1])
+    assert any(f["cle"] == "m:11220" and f.get("hors") for f in wd["films"]), "un film choisi pour une personne est exporté (hors liste)"
+    assert api("/api/weather")["films"] == 5, "état de la publication"
+    pp.goto(URL + "/#/liste/" + lid)
+    pp.reload()
+    pp.wait_for_selector("[data-items] .vignette, [data-items] .ligne", timeout=8000)
+    pp.locator(".liens-tete button[data-editer]").first.click()
+    pp.wait_for_selector("[data-weather]:checked", state="attached", timeout=4000)
+    capture(pp, "69_pc_liste_weather")
+    pp.keyboard.press("Escape")
+    pp.wait_for_timeout(400)
+    pp.goto(URL + "/#/listes")
+    pp.wait_for_selector(".bt-plus[data-nouvelle]", timeout=5000)
+    pp.goto(URL + "/#/profil")
+    pp.wait_for_selector(".onglets a[href='#/listes']", timeout=5000)
+    assert pp.locator(".onglets a[href='#/journal']").count() == 1, "profil : Journal ouvre la même page que le menu"
+    assert "tr-palme" in pp.evaluate("Silencio.ICONE_STATUETTE('gagne', \"Palme d'or\")") and "tr-ours" in pp.evaluate("Silencio.ICONE_STATUETTE('nomme', 'Ours d’or')"), "trophées par cérémonie"
+    assert pp.evaluate("[9.4, 9.1, 8.7, 8.4, 0.8, 1.2, 4.26].map(Silencio.noteCoherente).join()") == "10,9.5,9,8.5,0.5,1,4.5", "cohérence aux extrêmes"
+    pp.goto(URL + "/#/titre/m:1018")
+    pp.wait_for_selector(".ff-note", timeout=8000)
+    pp.wait_for_timeout(2500)
+    txt = pp.locator(".ff-note").inner_text()
+    assert "aurait prédit" not in txt and "tu as aimé" not in txt, ("moins de texte sur la fiche", txt)
+    if pp.locator(".ff-rang").count():
+        assert " sur " not in pp.locator(".ff-rang").inner_text(), pp.locator(".ff-rang").inner_text()
+    if pp.locator(".ff-avant").count():
+        assert pp.locator(".pr-replie").count() == 1, "détail de la prédiction sur un film vu"
+    capture(pp, "70_pc_fiche_vue_v39", plein=True)
+    # sélection groupée : + Liste → nouvelle liste avec la sélection
+    pp.goto(URL + "/#/liste/" + lid)
+    pp.wait_for_selector("[data-selection]", timeout=5000)
+    pp.locator("[data-selection]").first.click()
+    vs = pp.locator("[data-items] [data-cle]")
+    vs.nth(0).click()
+    vs.nth(1).click()
+    pp.evaluate("window.prompt = () => 'Sélection v39'")
+    pp.locator(".barre-selection [data-a='liste']").click()
+    pp.wait_for_selector("[data-nouv]", timeout=3000)
+    pp.locator("[data-nouv]").click()
+    pp.wait_for_function("location.hash.startsWith('#/liste/') && !location.hash.includes('" + lid + "')", timeout=6000)
+    nl = [l for l in api("/api/etat")["profil"]["listes"].values() if l.get("nom") == "Sélection v39"]
+    assert nl and len(nl[0]["items"]) == 2, ("nouvelle liste créée avec la sélection", nl)
     print("Bilan :", {k: v for k, v in api("/api/prediction-bilan").items() if k in ("mae", "mae_base", "ia", "par_mois", "duree")})
     nav.close()
 
