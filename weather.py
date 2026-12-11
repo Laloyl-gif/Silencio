@@ -9,6 +9,7 @@ Le jeton utilisé est celui de la synchro Silencio ; il n'est jamais écrit dans
 """
 import base64
 import hashlib
+import re
 import json
 import threading
 import time
@@ -17,7 +18,7 @@ import config
 import imdb
 from reseau import ErreurHTTP, requete
 
-DEPOT_DEFAUT = "Laloyl-gif/weather-advice"
+DEPOT_DEFAUT = "Laloyl-gif/Weather-Advice"
 DELAI_MIN = 10 * 60          # au plus une publication automatique toutes les 10 minutes
 
 
@@ -35,7 +36,12 @@ class Weather:
     @property
     def reglages(self):
         r = ((self.app.stock.doc or {}).get("profil") or {}).get("reglages") or {}
-        return {"liste": r.get("weather_liste") or "", "depot": (r.get("weather_depot") or DEPOT_DEFAUT).strip()}
+        d = (r.get("weather_depot") or DEPOT_DEFAUT).strip()
+        # on accepte aussi l'adresse complète (https://github.com/…/….git ou l'adresse du site)
+        m = re.search(r"github\.com[/:]([\w.-]+)/([\w.-]+?)(?:\.git)?/?$", d) or re.search(r"([\w-]+)\.github\.io/([\w.-]+)", d)
+        if m:
+            d = f"{m.group(1)}/{m.group(2)}"
+        return {"liste": r.get("weather_liste") or "", "depot": d.strip("/ ")}
 
     def _api(self, methode, chemin, corps=None, brut=False):
         jeton = (self.app.synchro.reglages.get("jeton") or "").strip()
