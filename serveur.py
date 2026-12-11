@@ -497,6 +497,8 @@ class App:
                     threading.Thread(target=self.departs_streaming, kwargs={"notifier": True}, daemon=True).start()
                 self.recap_du_mois()
                 self.test_hebdo()
+                if tour % 2 == 0 and self.weather.reglages["canal"]:
+                    threading.Thread(target=self.weather.releve, daemon=True).start()   # coches des amis (Weather Advice)
                 if tour % 4 == 1 and not self.est_android() and self.weather.reglages["liste"]:
                     threading.Thread(target=self.weather.publier, daemon=True).start()   # Weather Advice, si la liste a changé
                 if (vite or tour % 2 == 0) and self.refract.cle:
@@ -2942,7 +2944,15 @@ def fabriquer_handler(app):
             if r == "realisateurs-a-decouvrir":
                 return self._envoyer(200, app.realisateurs_a_decouvrir())
             if r == "weather":
-                return self._envoyer(200, dict(app.weather.etat, **app.weather.reglages))
+                return self._envoyer(200, dict(app.weather.etat, **{k: v for k, v in app.weather.reglages.items() if k != "canal"}))
+            if r == "weather/suivi":
+                app.weather.releve()
+                return self._envoyer(200, app.weather.suivi())
+            if r == "weather/pour":
+                try:
+                    return self._envoyer(200, {"personnes": app.weather.pour_film(q.get("cle", ""))})
+                except Exception as e:  # noqa: BLE001
+                    return self._envoyer(200, {"personnes": [], "erreur": app.weather._message(e)})
             if r == "alertes-pred":
                 return self._envoyer(200, app.alertes_pred())
             m = re.fullmatch(r"recos-film/([mt]:\d+)", r)
@@ -3101,6 +3111,13 @@ def fabriquer_handler(app):
         def _api_post(self, r, q):
             if r == "weather/publier":
                 return self._envoyer(200, app.weather.publier(forcer=True))
+            if r == "weather/recommander":
+                c = self._json()
+                try:
+                    return self._envoyer(200, app.weather.recommander(c.get("cle"), c.get("slug"), bool(c.get("oui", True)),
+                                                                     bool(c.get("special")), c.get("mot")))
+                except Exception as e:  # noqa: BLE001
+                    return self._envoyer(200, {"ok": False, "erreur": str(e)[:200]})
             if r.startswith("ext/"):
                 if not self._jeton_ok():
                     return self._envoyer(403, {"erreur": "jeton d'appairage invalide"})

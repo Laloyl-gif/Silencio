@@ -2157,3 +2157,8 @@ html { touch-action: manipulation; -webkit-text-size-adjust: 100%; text-size-adj
 .palm-ic { width: 34px; display: grid; place-items: center; }
 .palm-ic .statuette { width: 15px; height: 30px; }
 .palm-l b { color: var(--texte); font-weight: 600; }
+/* Weather Advice : suivi des amis, recommander à… */
+.wa-barre { height: 3px; background: linear-gradient(90deg, #fff var(--p), rgba(255,255,255,.12) var(--p)); grid-column: 1 / -1; margin-top: 6px; }
+.wa-pour { display: grid; gap: 8px; }
+.wa-ligne { display: grid; grid-template-columns: minmax(110px, 1fr) auto; gap: 6px 12px; align-items: center; padding-bottom: 8px; border-bottom: 1px solid var(--ligne); }
+.wa-ligne .champ { grid-column: 1 / -1; }

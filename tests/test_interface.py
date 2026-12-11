@@ -25,7 +25,7 @@ DONNEES = tempfile.mkdtemp(prefix="silencio_ui_")
 ENV = dict(os.environ, SILENCIO_DONNEES=DONNEES, SILENCIO_PORT=str(PS), SILENCIO_SANS_NAVIGATEUR="1",
            SILENCIO_TMDB=f"http://127.0.0.1:{PF}/tmdb/3", SILENCIO_TMDB_IMG=f"http://127.0.0.1:{PF}/img/",
            SILENCIO_GITHUB=f"http://127.0.0.1:{PF}/github", SILENCIO_WIKIDATA=f"http://127.0.0.1:{PF}/wikidata",
-           SILENCIO_IMDB=f"http://127.0.0.1:{PF}/imdb.tsv.gz", SILENCIO_REFRACT=f"http://127.0.0.1:{PF}/refract/v1", SILENCIO_ALLOCINE=f"http://127.0.0.1:{PF}/allocine", SILENCIO_IMDB_GQL=f"http://127.0.0.1:{PF}/imdbgql", SILENCIO_MONDE=f"http://127.0.0.1:{PF}/monde.json", SILENCIO_NOMINATIM=f"http://127.0.0.1:{PF}/nominatim", SILENCIO_JUSTWATCH=f"http://127.0.0.1:{PF}/justwatch")
+           SILENCIO_IMDB=f"http://127.0.0.1:{PF}/imdb.tsv.gz", SILENCIO_REFRACT=f"http://127.0.0.1:{PF}/refract/v1", SILENCIO_ALLOCINE=f"http://127.0.0.1:{PF}/allocine", SILENCIO_IMDB_GQL=f"http://127.0.0.1:{PF}/imdbgql", SILENCIO_MONDE=f"http://127.0.0.1:{PF}/monde.json", SILENCIO_NOMINATIM=f"http://127.0.0.1:{PF}/nominatim", SILENCIO_JUSTWATCH=f"http://127.0.0.1:{PF}/justwatch", SILENCIO_NTFY=f"http://127.0.0.1:{PF}/ntfy")
 os.environ.update({k: v for k, v in ENV.items() if k.startswith("SILENCIO_")})
 import faux_services  # noqa: E402
 faux_services.lancer(PF)
@@ -1074,6 +1074,33 @@ with sync_playwright() as p:
     wd = json.loads(faux_services.WEATHER["data/silencio.json"][1])
     assert any(f["cle"] == "m:11220" and f.get("hors") for f in wd["films"]), "un film choisi pour une personne est exporté (hors liste)"
     assert api("/api/weather")["films"] == 5, "état de la publication"
+    # ---- v43 : canal publié, coches des amis relevées (notification), suivi, « Recommander à… »
+    assert wd.get("canal", "").startswith("wa-"), "canal ntfy publié"
+    _t = time.time()
+    faux_services.NTFY.extend([
+        {"id": "n1", "time": _t, "event": "message", "message": json.dumps({"v": 1, "p": "marie", "e": "etat", "i": 0, "nb": 1, "vus": "m:1018=9,m:11220=0", "env": "m:550"})},
+        {"id": "n2", "time": _t, "event": "message", "message": json.dumps({"v": 1, "p": "marie", "e": "vu", "c": "m:11220", "n": 7, "a": "Pas mal"})},
+        {"id": "n3", "time": _t, "event": "message", "message": json.dumps({"v": 1, "p": "inconnu", "e": "vu", "c": "m:550", "n": 2})},
+    ])
+    sv = api("/api/weather/suivi")
+    ma = next(x for x in sv["personnes"] if x["slug"] == "marie")
+    assert ma["vus"] == {"m:1018": 9.0, "m:11220": 7.0} and ma["recos_vues"] == 1 and ma["envies"] == ["m:550"] and ma["avis"]["m:11220"] == "Pas mal", ma
+    nts = [n for n in api("/api/notifs")["r"] if n.get("titre", "").startswith("Marie a vu")]
+    assert len(nts) == 1 and "★★★½" in nts[0]["texte"] and "Pas mal" in nts[0]["texte"], ("notification « Marie a vu… »", nts)
+    sv = api("/api/weather/suivi")
+    assert len([n for n in api("/api/notifs")["r"] if n.get("titre", "").startswith("Marie a vu")]) == 1, "pas de notification en double"
+    rr = api("/api/weather/recommander", {"cle": "m:1018", "slug": "marie", "oui": True, "special": True, "mot": "Pour toi !"})
+    assert rr.get("ok"), rr
+    ew = json.loads(faux_services.WEATHER["data/edits.json"][1])
+    assert "m:1018" in ew["personnes"]["marie"]["spe"] and ew["films"]["m:1018"]["mots"]["marie"] == "Pour toi !", ew
+    pf = api("/api/weather/pour?cle=m:1018")["personnes"]
+    assert pf and pf[0]["spe"] and pf[0]["mot"] == "Pour toi !", pf
+    pp.goto(URL + "/#/weather"); pp.reload()
+    pp.wait_for_selector("a.ligne[href='#/weather/marie']", timeout=6000)
+    pp.locator("a.ligne[href='#/weather/marie']").click()
+    pp.wait_for_selector("[data-wa] .grille", timeout=6000)
+    capture(pp, "72_pc_weather_suivi")
+    assert pp.locator("[data-menu-wa]:not(.cache)").count() == 1, "menu Weather Advice visible"
     pp.goto(URL + "/#/liste/" + lid)
     pp.reload()
     pp.wait_for_selector("[data-items] .vignette, [data-items] .ligne", timeout=8000)

@@ -542,7 +542,7 @@ function rendreTitre(vue, cle, data) {
   $("[data-plus-film]", vue).onclick = () => {
     const mm = S.ouvrirModale({ titre: S.nomTitre(m), corps: `<nav class="menu-tel">
       <a href="#" data-a="liste">Ajouter à une liste</a><a href="#" data-a="partager">Partager une image</a>${!tv ? `<a href="#" data-a="collection">${t.collection ? "Dans ta collection : modifier" : "Ajouter à ta collection"}</a>` : ""}
-      <a href="#" data-a="affiche">Choisir l'affiche</a><a href="#" data-a="filmo">Finir la filmo du réalisateur</a></nav>` });
+      <a href="#" data-a="affiche">Choisir l'affiche</a><a href="#" data-a="filmo">Finir la filmo du réalisateur</a>${S.reglage("weather_liste") ? `<a href="#" data-a="wa">Recommander à… (Weather Advice)</a>` : ""}</nav>` });
     $$("[data-a]", mm).forEach(a => a.onclick = ev => {
       ev.preventDefault(); const k = a.dataset.a; S.fermerModale();
       setTimeout(() => {
@@ -550,6 +550,7 @@ function rendreTitre(vue, cle, data) {
         if (k === "partager") S.partagerFilm(cle, d, m, { journal, date, tv });
         else if (k === "collection") collection(cle);
         else if (k === "affiche") S.choisirAffiche(cle);
+        else if (k === "wa") S.recommanderWA(cle);
         else if (k === "filmo" && reals[0]) S.objectifFilmo({ pid: reals[0].id, nom: reals[0].name, photo: reals[0].profile_path, role: "real" });
       }, 350);
     });

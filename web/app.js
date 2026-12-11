@@ -718,6 +718,7 @@ function majChrome() {
     pied.innerHTML = `${S.moi ? `<a href="#/profil" class="lat-profil">${S.avatar(e.appareil?.profil || "moi", nom, 32)}<span><b>${esc(nom)}</b></span></a>` : ""}<small class="lat-etat">${lignes.join("<br>")}</small>${S.moi ? `<button class="lat-sync" data-sync-global>Synchroniser maintenant</button>` : ""}`;
     const bs = $("[data-sync-global]", pied); if (bs) bs.onclick = () => S.synchroniser && S.synchroniser();
   }
+  const wa = $("[data-menu-wa]"); if (wa) wa.classList.toggle("cache", !S.reglage("weather_liste"));   // ton suivi Weather Advice
   const ep = $("[data-epinglees]");
   if (ep && S.moi) {
     const l = Object.entries(S.vivants(S.moi.listes)).filter(([, v]) => v.epinglee);

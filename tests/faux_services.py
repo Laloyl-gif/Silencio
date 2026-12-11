@@ -328,6 +328,11 @@ class H(BaseHTTPRequestHandler):
         p = u.path
         if p.startswith("/refract/v1"):
             return self.refract("GET", p[11:], q)
+        if p.startswith("/ntfy/") and p.endswith("/json"):          # v43 : le canal des amis de Weather Advice
+            depuis = q.get("since", "")
+            ids = [m["id"] for m in NTFY]
+            lot = NTFY[ids.index(depuis) + 1:] if depuis in ids else NTFY
+            return self.envoyer(200, "".join(json.dumps(m) + "\n" for m in lot).encode(), "application/x-ndjson")
         if p.startswith("/allocine/_/autocomplete/"):
             return self.envoyer(200, {"results": [{"entity_type": "theater", "entity_id": "P9999", "label": "L'Arsenal", "data": {"city": "Valenciennes"}}]})
         if p.startswith("/allocine/_/showtimes/"):
@@ -566,6 +571,7 @@ class H(BaseHTTPRequestHandler):
 
 ECRITURES = []
 WEATHER = {}
+NTFY = []
 REFRACT = []
 REFRACT_CAPS = False
 
