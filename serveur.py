@@ -363,6 +363,9 @@ class App:
         if aps:
             texte += ("\n" if texte else "") + "Avant-premières : " + ", ".join(dict.fromkeys(aps[:4]))
         prem = nouveaux[0] if nouveaux else None
+        for w, nom, c, af in nouveaux:              # v46 : seule notification cinéma gardée, un film de ta watchlist qui sort
+            if w and c:
+                self.notifs.ajouter(f"salle:{c}", "sortie", nom, "Sort cette semaine dans tes cinémas", "#/titre/" + c, af)
         self.notifs.ajouter(f"mercredi:{semaine}", "cinema", "Cette semaine au cinéma", texte, "#/", prem[3] if prem else None)
         self.alerte_fait_pour_toi(semaine)
         return texte
@@ -476,6 +479,24 @@ class App:
         app["migre_rf_7"] = True
         self.stock.sauver_appareil()
 
+    def _migrer_46(self):
+        """v46 : les entrées du journal déjà envoyées sur Letterboxd ne sont pas renvoyées parce que leur note ou leur
+        cœur venait du film (ce n'est plus le cas) : seule la note du film, ou son cœur, part désormais."""
+        app = self.stock.appareil
+        if app.get("migre_lb_46") or not self.stock.doc:
+            return
+        voulu, fait = miroir.souhaite(self.stock.doc, "lb"), miroir.miroir(self.stock.doc, "lb")
+        maj = {}
+        for k, v in fait.items():
+            w = voulu.get(k)
+            if k.startswith("vu|") and isinstance(v, dict) and isinstance(w, dict) and v != dict(w, **({"ref": v["ref"]} if v.get("ref") else {})):
+                if all(v.get(c) == w.get(c) for c in ("cle", "date", "rewatch", "critique")):
+                    maj[f"lb|{k}"] = dict(v, note=w.get("note"), like=w.get("like"))
+        if maj:
+            self.stock.poser_miroirs(maj)
+        app["migre_lb_46"] = True
+        self.stock.sauver_appareil()
+
     def _entretien(self):
         time.sleep(2)
         tour = 0
@@ -484,6 +505,7 @@ class App:
             self.reveil_rf.clear()
             try:
                 self._migrer()
+                self._migrer_46()
                 self.reparer_coeurs()
                 if tour % 2 == 0:
                     self.listes_auto()
@@ -512,13 +534,17 @@ class App:
                     threading.Thread(target=self.precharger_hors_ligne, daemon=True).start()   # fiches gardées pour le hors-ligne
                 if tour % 4 == 2:
                     self.veille_amis()
+                if tour % 20 == 3 and not self.est_android() and self.synchro.active and not os.environ.get("SILENCIO_DONNEES"):
+                    cercle.ecrire_local(self)                                            # pour Twin Picks sur ce PC
                 if tour % 120 == 30:
                     threading.Thread(target=self.sauvegarde_hebdo, daemon=True).start()   # zip de tes données, chaque semaine (PC)
                 if tour % 60 == 7 and self.refract.cle:
                     threading.Thread(target=self.fil_refract, daemon=True).start()       # archive des notes Refract des amis
+                if tour % 20 == 11 and self.refract.cle:
+                    threading.Thread(target=self.importer_refract, daemon=True).start()  # Refract appli principale (6 h)
                 if tour % 2 == 0 and self.weather.reglages["canal"]:
                     threading.Thread(target=self.weather.releve, daemon=True).start()   # coches des amis (Weather Advice)
-                if tour % 4 == 1 and not self.est_android() and self.weather.reglages["liste"]:
+                if tour % 2 == 1 and not self.est_android() and self.weather.reglages["liste"]:
                     threading.Thread(target=self.weather.publier, daemon=True).start()   # Weather Advice, si la liste a changé
                 if (vite or tour % 2 == 0) and self.refract.cle:
                     if self.refract.passage():
@@ -740,7 +766,8 @@ class App:
                         echecs=[dict(v, cle=k) for k, v in (echecs.get(p) or {}).items()][:50],
                         depuis=(app.get("miroir_depart") or {}).get(p))
         r["rf"].update(connecte=bool(self.refract.cle), nom_compte=(app.get("refract") or {}).get("nom", ""),
-                       erreur=self.refract.etat["erreur"])
+                       erreur=self.refract.etat["erreur"], import_t=app.get("refract_import_t", 0),
+                       import_n=app.get("refract_import_n"), import_err=app.get("refract_import_err", ""))
         r["lb"]["pseudo"] = app.get("letterboxd_pseudo", "")
         r["modes"] = app.get("modes_ext") or {"lb": "auto", "imdb": "clic"}
         r["imdb"]["pseudo"] = app.get("imdb_pseudo", "")
@@ -1497,6 +1524,57 @@ class App:
             except OSError:
                 pass
         return f
+
+    def importer_refract(self, forcer=False):
+        """v46 : pour qui utilise surtout Refract (réglage « Refract est mon appli principale ») : ses films vus et ses
+        notes Refract arrivent dans Silencio, toutes les 6 heures. Ce qui vient de Refract n'y est pas renvoyé."""
+        app = self.stock.appareil
+        reg = ((self.stock.doc or {}).get("profil") or {}).get("reglages") or {}
+        if not self.refract.cle or not reg.get("refract_principal") or not self.stock.doc:
+            return {"ok": False, "raison": "inactif"}
+        if not forcer and time.time() - app.get("refract_import_t", 0) < 6 * 3600:
+            return {"ok": True, "attente": True}
+        app["refract_import_t"] = time.time()
+        try:
+            items = self.refract.bibliotheque()
+        except (ValueError, HorsLigne, ErreurHTTP) as e:
+            app["refract_import_err"] = str(e)[:200]
+            self.stock.sauver_appareil()
+            return {"ok": False, "erreur": app["refract_import_err"]}
+        memo = app.setdefault("refract_import", {})
+        doc = self.stock.doc
+        deja = {(e.get("cle"), e.get("date")) for e in _vivants(doc.get("journal")).values()}
+        titres, journal, changes = {}, {}, []
+        for cle, note, date in items:
+            if memo.get(cle) == [note, date]:
+                continue
+            t = self.stock.titre(cle)
+            if cle in memo and note is not None and t.get("note") is not None and note != t.get("note"):
+                changes.append((cle, note))                  # la note a changé sur Refract depuis le dernier import
+            elif not t.get("vu") or (note is not None and t.get("note") is None):
+                titres[cle] = {"vu": True, **({"note": note} if note is not None else {})}
+            if date and (cle, date) not in deja:
+                jid = "rf" + hashlib.sha1(f"{cle}|{date}".encode()).hexdigest()[:10]
+                journal[jid] = {"cle": cle, "date": date, "revision": bool(t.get("vu")), **({"note": note} if note is not None else {})}
+                titres.setdefault(cle, {"vu": True})
+            memo[cle] = [note, date]
+        if titres or journal:
+            self.stock.action("import", {"sections": {"titres": titres, "journal": journal},
+                                         "libelle": f"Refract : {len(titres)} film{'s' if len(titres) > 1 else ''}"})
+        for cle, note in changes:
+            self.stock.action("titre", {"cle": cle, "champs": {"note": note}, "libelle": "Note venue de Refract"})
+        # ce qui vient de Refract y est déjà : rien ne repart (pas de visionnage en double)
+        voulu = miroir.souhaite(self.stock.doc, "rf")
+        cles = set(titres) | {c for c, _ in changes}
+        pose = {f"rf|{k}": v for k, v in voulu.items()
+                if (k.startswith("vu|") and k[3:] in journal) or (k.startswith("note|") and k[5:] in cles)}
+        if pose:
+            self.stock.poser_miroirs(pose)
+        app.pop("refract_import_err", None)
+        app["refract_import_n"] = len(items)
+        self.stock.sauver_appareil()
+        self.synchro.demander(5)
+        return {"ok": True, "films": len(titres), "journal": len(journal), "notes": len(changes)}
 
     def fil_refract(self, forcer=False):
         """Le fil de tes amis Refract (relu au plus toutes les heures). Chaque lecture enrichit une archive
@@ -3109,6 +3187,7 @@ def fabriquer_handler(app):
             if r == "etat":
                 return self._envoyer(200, app.etat())
             if r == "version":
+                app.synchro.client_vu = time.time()
                 return self._envoyer(200, {"v": app.stock.version, "sync": app.synchro.etat,
                                            "notifs": sum(1 for n in app.notifs.d["liste"] if not n["lu"])})
             if r == "base":
@@ -3170,6 +3249,11 @@ def fabriquer_handler(app):
             if r == "weather/suivi":
                 app.weather.releve()
                 return self._envoyer(200, app.weather.suivi())
+            if r == "weather/predictions":
+                try:
+                    return self._envoyer(200, app.weather.predictions(q.get("slug", "")))
+                except Exception as e:  # noqa: BLE001
+                    return self._envoyer(200, {"r": [], "erreur": str(e)[:200]})
             if r == "weather/pour":
                 try:
                     return self._envoyer(200, {"personnes": app.weather.pour_film(q.get("cle", ""))})
@@ -3359,6 +3443,8 @@ def fabriquer_handler(app):
                     return self._envoyer(200, {"ok": True})
                 except ValueError as e:
                     return self._envoyer(200, {"ok": False, "erreur": str(e)})
+            if r == "refract/importer":
+                return self._envoyer(200, app.importer_refract(forcer=True))
             if r == "weather/recommander":
                 c = self._json()
                 try:

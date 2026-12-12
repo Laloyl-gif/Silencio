@@ -74,10 +74,11 @@ def souhaite(doc, plateforme):
                 continue
             d = e.get("date") or ""
             if len(d) == 10 and not e.get("approx"):
-                t = titres.get(c) or {}
-                n = e.get("note") if e.get("note") is not None else t.get("note")
+                # v46 : une entrée du journal ne porte que SA note et SON cœur. Changer la note d'un film ou le mettre en
+                # favori ne touche que le film sur Letterboxd (note|…, like|…), jamais les entrées de son journal.
+                n = e.get("note")
                 r[f"vu|{jid}"] = {"cle": c, "date": d, "rewatch": bool(e.get("revision")), "note": etoiles(n),
-                                  "like": bool(e.get("coeur") or t.get("coeur")),
+                                  "like": bool(e.get("coeur")),
                                   "critique": "" if e.get("critique_privee", True) else (e.get("critique") or "").strip()}
                 dates.setdefault(c, []).append(d)
         for c, t in titres.items():

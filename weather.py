@@ -23,7 +23,7 @@ from reseau import ErreurHTTP, requete
 from stockage import ecrire_json, lire_json
 
 DEPOT_DEFAUT = "Laloyl-gif/Weather-Advice"
-DELAI_MIN = 10 * 60          # au plus une publication automatique toutes les 10 minutes
+DELAI_MIN = 90               # v46 : au plus une publication automatique toutes les 90 secondes (le site lit GitHub en direct)
 
 
 def _vivants(d):
@@ -199,7 +199,8 @@ class Weather:
         for cle, t in titres.items():
             if t.get("note"):
                 m = self.app._meta(cle) or {}
-                catalogue.append({"cle": cle, "t": m.get("t") or cle, "a": m.get("a"), "n": t["note"]})
+                catalogue.append({"cle": cle, "t": m.get("t") or cle, "a": m.get("a"), "n": t["note"], "p": m.get("af"),
+                                  "d": m.get("r")})
         catalogue.sort(key=lambda x: (-(x["n"] or 0), x["t"]))
         nom = ((doc.get("profil") or {}).get("nom") or "").strip()
         return {"nom": "Weather Advice", "auteur": nom, "liste": liste.get("nom"), "canal": self.canal(),
@@ -213,7 +214,9 @@ class Weather:
         items = l.get("items") or []
         notes = [titres.get(c, {}).get("note") for c in items]
         nb = sum(1 for t in titres.values() if t.get("note"))
-        return hashlib.sha1(json.dumps([lid, self.reglages["depot"], items, notes, nb, time.strftime("%Y-%W")]).encode()).hexdigest()
+        # v46 : un film ajouté pour une personne dans le mode éditeur du site part aussi tout de suite
+        pour = sorted({c for p in self.personnes().values() for c in p.get("films") or [] if isinstance(c, str)})
+        return hashlib.sha1(json.dumps([lid, self.reglages["depot"], items, notes, nb, pour, time.strftime("%Y-%W")]).encode()).hexdigest()
 
     def _message(self, e):
         """Une erreur GitHub dite en clair, avec quoi faire."""
@@ -232,7 +235,7 @@ class Weather:
     # ---- les personnes (lues dans edits.json du site) et les recommandations faites depuis Silencio
     def edits(self, frais=False):
         t, e = self._personnes
-        if frais or time.time() - t > 300:
+        if frais or time.time() - t > 100:
             try:
                 _, brut = self._lire("data/edits.json")
                 e = json.loads(brut.decode("utf-8")) if brut else {}
@@ -309,6 +312,7 @@ class Weather:
             except Exception:  # noqa: BLE001
                 return 0
             texte = brut.decode("utf-8", "replace") if isinstance(brut, bytes) else str(brut)
+            self._relu = False
             noms = {k: (v or {}).get("nom") or k for k, v in self.personnes().items()}
             nb = 0
             for ligne in texte.splitlines():
@@ -325,6 +329,9 @@ class Weather:
                 except ValueError:
                     continue
                 slug = str(x.get("p") or "")[:40]
+                if slug and slug not in noms and not getattr(self, "_relu", False):   # une personne toute neuve ?
+                    self._relu = True
+                    noms = {k: (v or {}).get("nom") or k for k, v in self.personnes(frais=True).items()}
                 if not slug or slug not in noms:          # seulement les liens perso connus
                     continue
                 pe = d["personnes"].setdefault(slug, {"vus": {}, "avis": {}, "envies": [], "journal": []})
@@ -364,6 +371,42 @@ class Weather:
             ecrire_json(f, d)
             return nb
 
+    def predictions(self, slug, n=40):
+        """v46 : ce qu'une personne devrait aimer, d'après ses notes sur le site : les films de ta liste et ceux que tu as
+        bien notés (7 et plus), pas encore vus par elle, avec sa note prédite. Pour lui en conseiller d'autres."""
+        import prediction
+        d = (lire_json(self._f_suivi(), {}) or {}).get("personnes", {}).get(slug) or {}
+        vus = {c: float(v) for c, v in (d.get("vus") or {}).items() if re.fullmatch(r"[mt]:\d+", c)}
+        notes = {c: v for c, v in vus.items() if v and v > 0}
+        doc = self.app.stock.doc or {}
+        liste = set((_vivants(doc.get("listes")).get(self.reglages["liste"]) or {}).get("items") or [])
+        p = self.personnes().get(slug) or {}
+        deja = set(p.get("films") or [])
+        titres = _vivants(doc.get("titres"))
+        cands = [c for c in liste | {c for c, t in titres.items() if (t.get("note") or 0) >= 7} if c not in vus]
+        metas = {c: m for c in set(notes) | set(cands) if (m := self.app._meta(c))}
+        mo = prediction.Modele({c: notes[c] for c in notes if c in metas}, metas) if sum(1 for c in notes if c in metas) >= 10 else None
+        ecart = 0.0
+        if mo is None:
+            e = [notes[c] - b for c in notes if c in metas and (b := prediction.base_publique(metas[c])) is not None]
+            ecart = sum(e) / len(e) * min(1.0, len(e) / 5) if e else 0.0
+        r = []
+        for c in cands:
+            m = metas.get(c)
+            if not m:
+                continue
+            if mo is not None:
+                v = mo.predire(m, cle=c)
+            else:
+                b = prediction.base_publique(m)
+                v = None if b is None else max(1.0, min(10.0, b + ecart))
+            if v is None:
+                continue
+            r.append({"cle": c, "p": round(float(v), 1), "liste": c in liste, "reco": c in deja,
+                      "moi": (titres.get(c) or {}).get("note")})
+        r.sort(key=lambda x: -x["p"])
+        return {"notes": len(notes), "modele": "complet" if mo is not None else "simple", "r": r[:n]}
+
     def suivi(self):
         """L'avancement de chaque personne : ses recos vues, la liste générale, ses envies, sa dernière visite."""
         doc = self.app.stock.doc or {}
@@ -371,7 +414,7 @@ class Weather:
         generale = set(liste.get("items") or [])
         d = lire_json(self._f_suivi(), {}) or {}
         sortie = []
-        for slug, p in self.personnes().items():
+        for slug, p in self.personnes(frais=True).items():
             pe = (d.get("personnes") or {}).get(slug) or {}
             vus = pe.get("vus") or {}
             recos = list(p.get("films") or [])

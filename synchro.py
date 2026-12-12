@@ -61,6 +61,7 @@ class Synchro:
         self.etat = {"en_cours": False, "derniere": 0, "erreur": "", "amis": 0, "envoye": 0}
         self._minuteur = None
         self._branche_ok = False
+        self.client_vu = 0                 # Silencio ouvert à l'écran : relecture toutes les 30 s (sinon 5 min)
 
     # ---- réglages
     @property
@@ -76,7 +77,19 @@ class Synchro:
         return bool(g.get("depot") and g.get("jeton"))
 
     def _memo(self):
-        return self.stock.appareil.setdefault("sync", {})
+        """Ce qu'on sait déjà du dépôt (shas, empreintes), dépôt par dépôt : changer de dépôt repart de zéro."""
+        g = self.reglages
+        cle = f"{g.get('depot', '')}@{g.get('branche', '')}"
+        app = self.stock.appareil
+        par = app.setdefault("sync_depots", {})
+        ancien = app.get("sync")
+        if cle not in par:
+            par[cle] = ancien if isinstance(ancien, dict) and app.get("sync_depot") in (None, cle) else {}
+        elif app.get("sync_depot") == cle and isinstance(ancien, dict) and ancien != par[cle]:
+            par[cle] = ancien                       # remis à zéro ailleurs (compte, restauration…)
+        app["sync_depot"] = cle
+        app["sync"] = par[cle]
+        return par[cle]
 
     def _api(self, methode, chemin, corps=None, brut=False, params=None, accept=None):
         g = self.reglages
@@ -189,6 +202,7 @@ class Synchro:
             distant = json.loads(gzip.decompress(self._lire(f_pub)).decode("utf-8"))
             self.stock.integrer(distant)
             memo["sha_pub"] = sha_pub
+            self.etat["recu"] = time.time()
         cpt = self.stock.appareil.get("compte") or {}
         phrase = cpt.get("cle") if cpt.get("id") == pid else (g.get("phrase") or "")
         if phrase and sha_priv and sha_priv != memo.get("sha_priv"):
@@ -301,7 +315,7 @@ class Synchro:
         while True:
             if self.active:
                 self.cycle()
-            self.reveil.wait(300)
+            self.reveil.wait(30 if time.time() - self.client_vu < 120 else 300)
             self.reveil.clear()
 
     def demander(self, delai=12):

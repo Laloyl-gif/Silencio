@@ -312,11 +312,61 @@ S.majTuiles = cles => {
   }
   S.majChrome && S.majChrome();
 };
+/* Recadrage sur les visages : dans une image recadrée (object-fit: cover ou background-size: cover), on garde le
+   plus important à l'écran, surtout la tête des personnages. Repère les zones couleur peau (règles RVB et YCbCr),
+   prend la fenêtre la plus dense ; sans peau, le tiers haut (là où sont les têtes, d'habitude). */
+S.pointFort = function (img) {
+  const L = 72, H = Math.max(8, Math.round(L * (img.naturalHeight || 1) / (img.naturalWidth || 1)));
+  const c = document.createElement("canvas"); c.width = L; c.height = H;
+  const x = c.getContext("2d", { willReadFrequently: true });
+  x.drawImage(img, 0, 0, L, H);
+  const d = x.getImageData(0, 0, L, H).data;            // lève une erreur si l'image n'autorise pas la lecture (CORS)
+  const peau = new Float32Array(L * H);
+  let n = 0;
+  for (let i = 0; i < L * H; i++) {
+    const r = d[i * 4], g = d[i * 4 + 1], b = d[i * 4 + 2];
+    const mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    const cb = 128 - 0.169 * r - 0.331 * g + 0.5 * b, cr = 128 + 0.5 * r - 0.419 * g - 0.081 * b;
+    if (r > 80 && g > 35 && b > 20 && mx - mn > 15 && r > g && r > b && Math.abs(r - g) > 12 && cb > 77 && cb < 130 && cr > 135 && cr < 175) {
+      const y = Math.floor(i / L);
+      peau[i] = 1 + 0.6 * (1 - y / H);                    // un visage est plus souvent en haut qu'en bas
+      n++;
+    }
+  }
+  if (n < L * H * 0.004) return { x: 50, y: 30 };
+  const R = Math.max(3, Math.round(L / 10));              // fenêtre glissante : la zone de peau la plus dense
+  let best = -1, bx = L / 2, by = H / 3;
+  for (let y = 0; y < H; y += 2) for (let x0 = 0; x0 < L; x0 += 2) {
+    let s = 0;
+    for (let yy = Math.max(0, y - R); yy < Math.min(H, y + R); yy++) for (let xx = Math.max(0, x0 - R); xx < Math.min(L, x0 + R); xx++) s += peau[yy * L + xx];
+    if (s > best) { best = s; bx = x0; by = y; }
+  }
+  return { x: Math.round(bx / L * 100), y: Math.round(Math.max(0, by / H * 100 - 8)) };
+}
+// les images de fond (fiche, bannière, tirage au sort, récaps) se recadrent sur les visages dès qu'elles sont chargées
+document.addEventListener("load", e => {
+  const img = e.target;
+  if (!(img instanceof HTMLImageElement) || !img.matches(".fond-film img, .fiche-fond img, .banniere img, .tirage img.fond, .wm-carte img") || img.dataset.cadre) return;
+  img.dataset.cadre = "1";
+  try { const p = S.pointFort(img); img.style.objectPosition = `${p.x}% ${p.y}%`; } catch { img.style.objectPosition = "50% 30%"; }
+}, true);
 // recherche partout : tout en haut d'une page, on continue de tirer vers le haut (molette ou doigt), ou touche « / »
 (() => {
-  const z = el(`<form class="rech-rapide" role="search" aria-hidden="true"><input type="search" placeholder="Rechercher un film, une série, une personne…" autocomplete="off" enterkeyhint="search" aria-label="Rechercher"><button type="button" class="rr-fermer" aria-label="Fermer">×</button></form>`);
+  const z = el(`<form class="rech-rapide" role="search" aria-hidden="true"><input type="search" placeholder="Rechercher un film, une série, une personne…" autocomplete="off" enterkeyhint="search" aria-label="Rechercher"><button type="button" class="rr-fermer" aria-label="Fermer">×</button><div class="rr-sugg" hidden></div></form>`);
   document.body.appendChild(z);
-  const champ = $("input", z);
+  const champ = $("input", z), sugg = $(".rr-sugg", z);
+  // propositions sous le champ : tes titres d'abord, puis TMDB (fautes de frappe tolérées)
+  const proposer = cles => {
+    sugg.hidden = !cles.length;
+    sugg.innerHTML = cles.map(c => { const m = S.info(c) || {}; const t = S.monTitre(c);
+      return `<a class="ligne" href="#/titre/${c}" data-cle="${c}">${S.affiche(m, { taille: "w92" })}<div class="corps"><b>${esc(S.nomTitre(m))}</b><span>${m.a || ""}${c[0] === "t" ? ", série" : ""}</span></div><span class="droite">${t.note != null ? `<span class="note-txt">${S.fmtNote(t.note)}</span>` : t.vu ? `<span class="etat-txt">vu</span>` : ""}</span></a>`; }).join("");
+  };
+  sugg.onclick = e => { if (e.target.closest("a")) { fermer(); champ.value = ""; proposer([]); } };
+  champ.oninput = S.debounce(async () => {
+    const q = champ.value.trim(); if (q.length < 2) return proposer([]);
+    const loc = S.rechercheLocale(q, 4); proposer(loc);
+    try { const r = await S.rechercheTMDB(q); if (champ.value.trim() === q) proposer([...new Set([...loc, ...r.map(x => S.retenir(x)).filter(Boolean)])].slice(0, 7)); } catch { /* hors ligne */ }
+  }, 180);
   let ouverte = false;
   const ouvrir = () => { if (ouverte || pile.length) return; ouverte = true; z.classList.add("ouverte"); z.removeAttribute("aria-hidden"); setTimeout(() => champ.focus(), 60); };
   const fermer = () => { if (!ouverte) return; ouverte = false; z.classList.remove("ouverte"); z.setAttribute("aria-hidden", "true"); champ.blur(); };

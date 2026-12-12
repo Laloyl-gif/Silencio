@@ -55,6 +55,32 @@ def invitation(app):
             "lien": f"https://{proprio.lower()}.github.io/{depot}/invitation.html#{code}", "nom": nom}
 
 
+FICHIER_LOCAL = os.path.join(os.path.expanduser("~"), ".silencio", "cercle.json")
+
+
+def ecrire_local(app):
+    """v46 (PC) : le cercle est noté dans ~/.silencio/cercle.json, pour que Twin Picks, sur le même ordinateur, trouve
+    les comptes Silencio tout seul (sans coller d'invitation). Le fichier ne quitte pas l'ordinateur."""
+    try:
+        code = invitation(app)["code"]
+    except ValueError:
+        return False
+    try:
+        ancien = open(FICHIER_LOCAL, encoding="utf-8").read()
+    except OSError:
+        ancien = ""
+    contenu = json.dumps({"code": code, "maj": time.strftime("%Y-%m-%d %H:%M")}, ensure_ascii=False)
+    if json.loads(ancien or "{}").get("code") == code:
+        return True
+    try:
+        os.makedirs(os.path.dirname(FICHIER_LOCAL), exist_ok=True)
+        with open(FICHIER_LOCAL, "w", encoding="utf-8") as f:
+            f.write(contenu)
+        return True
+    except OSError:
+        return False
+
+
 def lire(app, code):
     d = decoder(code)
     g = app.synchro.reglages

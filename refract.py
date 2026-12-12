@@ -159,6 +159,57 @@ class Refract:
         cache[cle] = trouve
         return trouve
 
+    # ---- v46 : Refract comme appli principale (un ami) : ses notes et ses films vus arrivent dans Silencio
+    def bibliotheque(self):
+        """[(clé, note sur 10 ou None, date vue « AAAA-MM-JJ » ou "")] : ta bibliothèque Refract (films et séries).
+        L'adresse exacte dépend de l'API : on essaie celles que sa description annonce, puis les plus probables."""
+        caps = self.capacites()
+        connus = [c.split(" ", 1)[1] for c in caps.get("chemins") or [] if c.startswith("GET ")]
+        candidats = [re.sub(r"^/?v1/?", "", c) for c in connus
+                     if re.search(r"library|ratings|history|watched", c.lower()) and "{" not in c]
+        for ch in candidats + ["library", "ratings", "history"]:
+            try:
+                titres = self._lister_bibliotheque(ch)
+            except ErreurHTTP as e:
+                if e.code in (404, 405):
+                    continue
+                raise
+            if titres:
+                return titres
+        raise ValueError("L'API Refract ne donne pas (encore) la liste de ta bibliothèque.")
+
+    def _lister_bibliotheque(self, chemin):
+        r_tout, curseur = {}, None
+        for _ in range(60):
+            r = self._req("GET", chemin, params={"limit": 200, **({"cursor": curseur} if curseur else {})}) or {}
+            data = r if isinstance(r, list) else next((r[k] for k in ("data", "items", "results", "library") if isinstance(r.get(k), list)), [])
+            for it in data:
+                if not isinstance(it, dict):
+                    continue
+                media = it.get("movie") or it.get("show") or it.get("media") or it.get("item") or it
+                ids = (media.get("ids") if isinstance(media, dict) else None) or it.get("ids") or {}
+                tmdb = ids.get("tmdb") or (media.get("tmdb_id") if isinstance(media, dict) else None) or it.get("tmdb_id")
+                if not tmdb:
+                    continue
+                typ = str(it.get("type") or (media.get("type") if isinstance(media, dict) else "") or "")
+                cle = ("t:" if typ in ("show", "tv", "series") or it.get("show") else "m:") + str(tmdb)
+                note = next((it.get(k) for k in ("rating", "user_rating", "my_rating", "score") if it.get(k) is not None), None)
+                if isinstance(note, dict):
+                    note = note.get("value") or note.get("rating")
+                try:
+                    note = float(note) if note is not None else None
+                except (TypeError, ValueError):
+                    note = None
+                vu = str(next((it.get(k) for k in ("last_watched_at", "watched_at", "first_watched_at", "date") if it.get(k)), "") or "")[:10]
+                statut = str(it.get("status") or "").lower()
+                if note is None and not vu and statut not in ("watched", "completed", "seen"):
+                    continue
+                r_tout[cle] = (note if note and 0 < note <= 10 else None, vu if re.fullmatch(r"\d{4}-\d{2}-\d{2}", vu) else "")
+            curseur = r.get("next_cursor") if isinstance(r, dict) and r.get("has_more") else None
+            if not curseur:
+                break
+        return [(c, n, d) for c, (n, d) in r_tout.items()]
+
     # ---- lecture (pour le point de départ)
     def watchlist(self):
         titres, curseur = [], None

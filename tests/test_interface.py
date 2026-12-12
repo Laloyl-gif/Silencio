@@ -1196,6 +1196,24 @@ with sync_playwright() as p:
     assert rs.get("ok") and rs.get("secours") != cs["secours"], rs
     assert api("/api/etat")["compte"]["connecte"] and api("/api/etat")["appareil"]["profil"] == moi == "etienne", "reconnecté avec le nouveau mot de passe"
     assert "lily" in api("/api/etat")["amis"], "les amis survivent au code de secours"
+    # ---- v46 : propositions sous la recherche rapide, notes prédites d'une personne (Weather Advice), notifications
+    pp.goto(URL + "/#/"); pp.wait_for_timeout(800)
+    mot = pp.evaluate("(Silencio.info('m:1018')?.t || 'Mulholland').split(' ')[0]")
+    pp.evaluate("Silencio.ouvrirRecherche()"); pp.wait_for_timeout(300)
+    pp.fill(".rech-rapide input", mot)
+    try:
+        pp.wait_for_selector(".rr-sugg .ligne", timeout=8000)
+    except Exception:
+        print("RECHERCHE", mot, pp.evaluate("[document.activeElement?.outerHTML?.slice(0,80), Silencio.rechercheLocale(" + repr(mot) + ").length]")); capture(pp, "77_debug"); raise
+    capture(pp, "77_pc_recherche_propositions")
+    pp.keyboard.press("Escape")
+    wp = api("/api/weather/predictions?slug=marie")
+    assert "r" in wp and wp.get("notes", 0) >= 1, wp
+    pp.goto(URL + "/#/weather/marie")
+    pp.wait_for_selector("[data-wa-pred] .ligne, [data-wa-pred] .vide", timeout=10000)
+    capture(pp, "78_pc_wa_personne")
+    types = {n.get("type") for n in api("/api/notifs")["r"] if not n.get("lu")}
+    assert types <= {"ami", "dispo", "sortie"}, ("seulement les notifications essentielles", types)
     print("Bilan :", {k: v for k, v in api("/api/prediction-bilan").items() if k in ("mae", "mae_base", "ia", "par_mois", "duree")})
     nav.close()
 

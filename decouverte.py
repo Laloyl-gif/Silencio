@@ -153,13 +153,34 @@ class Notifications:
         self.f = os.path.join(config.DONNEES, "notifs.json")
         self.d = lire_json(self.f, {"liste": [], "vus": {}, "dispo": {}, "verif": 0, "recap": ""})
         self.verrou = threading.Lock()
+        if not self.d.get("purge_46"):                    # v46 : les anciennes notifications ne restent pas « non lues »
+            for n in self.d["liste"]:
+                n["lu"] = True
+            self.d["purge_46"] = True
 
     def sauver(self):
         with self.verrou:
             self.d["liste"] = self.d["liste"][-150:]
             ecrire_json(self.f, self.d)
 
+    def essentielle(self, cle_unique):
+        """v46 : seulement l'essentiel. Weather Advice (un visiteur a vu et noté un film de ta liste) et les films de ta
+        watchlist qui sortent (en salle) ou arrivent sur tes abonnements. Le reste (récaps, souvenirs, cinéma, amis,
+        échecs d'envoi : ceux-ci sont dans Réglages › Échecs de synchro) ne fait plus de notification."""
+        k = str(cle_unique)
+        if k.startswith(("wa:", "dispo:")):
+            return True
+        if k.startswith(("sortie:", "salle:")):
+            cle = k.split(":", 1)[1]
+            try:
+                return self.stock._dans_watchlist(cle)
+            except Exception:  # noqa: BLE001
+                return False
+        return False
+
     def ajouter(self, cle_unique, type_, titre, texte, lien, image=None):
+        if not self.essentielle(cle_unique):
+            return
         with self.verrou:
             if cle_unique in self.d["vus"]:
                 return

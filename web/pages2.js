@@ -1116,7 +1116,9 @@ function plateformes(z, e) {
     ${bloc("rf", "Par l'API officielle de Refract, avec ta clé, toute seule, toutes les minutes : films vus, épisodes, watchlist et notes (arrondies à l'entier, de 1 à 10).", `
       <div class="aj-ligne"><span>Compte</span><b>${rf.connecte ? esc(rf.nom_compte || "relié") : "pas relié"}</b></div>
       <div class="aj-ligne aj-sous-ligne"><span>Clé personnelle</span><div><input class="aj-champ" data-rf-cle placeholder="${rf.connecte ? "•••• (enregistrée)" : "rfk_…"}" autocomplete="off"><div class="toi-actions" style="margin-top:4px"><button data-rf-ok>${rf.connecte ? "Changer la clé" : "Relier Refract"}</button>${rf.connecte ? `<button data-rf-off>Délier</button>` : ""}</div></div></div>
-      ${rf.erreur ? `<p class="pf-alerte">${esc(rf.erreur)}</p>` : ""}`)}
+      ${rf.erreur ? `<p class="pf-alerte">${esc(rf.erreur)}</p>` : ""}
+      ${rf.connecte ? `<label class="case" style="margin-top:10px"><input type="checkbox" data-rf-principal ${S.reglage("refract_principal") ? "checked" : ""}> Refract est mon appli principale : mes notes et mes films vus sur Refract arrivent dans Silencio (toutes les 6 heures)</label>
+        ${S.reglage("refract_principal") ? `<p class="mini discret">${rf.import_err ? esc(rf.import_err) : rf.import_t ? `Dernier import : ${quand(rf.import_t)}${rf.import_n != null ? `, ${S.fmtNombre(rf.import_n)} titres lus sur Refract` : ""}.` : "Pas encore importé."} <button class="lien-souligne" data-rf-importer>Importer maintenant</button></p>` : ""}` : ""}`)}
     ${bloc("lb", "Par l'extension Silencio Sync dans Firefox, sur ton PC et ton téléphone, avec ta session Letterboxd déjà ouverte, discrètement : quelques actions à la fois, espacées.", `
       <div class="aj-ligne"><span>Ton pseudo Letterboxd</span><input class="aj-valeur" style="width:160px" data-lb-pseudo value="${esc(lb.pseudo || "")}" placeholder="pseudo"></div>
       <div class="aj-ligne"><span>Envoi</span><select class="aj-valeur" data-mode="lb">${[["auto", "automatique et discret"], ["clic", "un clic par action"], ["liens", "à la main, avec les liens"], ["coupe", "coupé"]].map(([k, l]) => `<option value="${k}" ${(P.modes || {}).lb === k ? "selected" : ""}>${l}</option>`).join("")}</select></div>
@@ -1143,6 +1145,10 @@ function plateformes(z, e) {
       <div class="toi-actions"><a href="#/erreurs">Ce qui coince</a><a href="#/envois">Historique des envois</a><button data-copier>Copier le code</button><button data-nouveau-jeton>Nouveau code</button><a href="extension/LISEZMOI.html" target="_blank">Installer l'extension</a></div>
     </div>`;
   const enreg = async (corps, toast) => { try { await S.post("/api/reglages", corps); S.toast(toast); S.rafraichir(true); } catch (er) { S.toast(er.message); } };
+  const rfp = $("[data-rf-principal]", z);
+  if (rfp) rfp.onchange = async () => { await S.agir("profil", { champs: { reglages: { refract_principal: rfp.checked } } }, { sansAnnuler: true, sansRendu: true, toast: false }); if (rfp.checked) S.post("/api/refract/importer").catch(() => {}); S.rafraichir(true); };
+  const rfi = $("[data-rf-importer]", z);
+  if (rfi) rfi.onclick = async () => { rfi.disabled = true; const r = await S.post("/api/refract/importer").catch(e => ({ erreur: e.message })); S.toast(r.erreur || `Refract : ${r.films || 0} film(s), ${r.journal || 0} visionnage(s), ${r.notes || 0} note(s) changée(s)`); S.rafraichir(true); };
   $("[data-rf-ok]", z).onclick = () => { const v = $("[data-rf-cle]", z).value.trim(); if (v) enreg({ refract_cle: v }, "Refract relié"); };
   const off = $("[data-rf-off]", z); if (off) off.onclick = () => { if (confirm("Délier Refract de Silencio ?")) enreg({ refract_cle: "" }, "Refract délié"); };
   $("[data-lb-pseudo]", z).onchange = ev => enreg({ letterboxd_pseudo: ev.target.value }, "Pseudo enregistré");
@@ -1198,6 +1204,7 @@ P.reglages = async (vue, args, params) => {
     <section class="carte" data-rub="amis"><h3>Synchronisation GitHub (amis et appareils)</h3>
       <p class="muet petit">Ton profil est enregistré dans un dépôt GitHub partagé avec tes amis : chacun écrit son fichier avec son propre compte, et lit ceux des autres. Hors ligne, tout est gardé et envoyé au retour du réseau.</p>
       <div class="flex" style="margin:6px 0"><span class="espace petit">${!s.active ? "Pas encore réglée" : s.erreur ? esc(s.erreur) : `Synchronisée${s.derniere ? " à " + new Date(s.derniere * 1000).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" }) : ""}, ${S.pluriel(s.amis || 0, "ami")}`}</span>${s.active ? `<button class="bouton petit" data-sync>Maintenant</button>` : ""}</div>
+      ${s.active ? `<p class="mini discret">Dépôt utilisé : <b>${esc(g.depot)}</b>. ${s.recu ? `Dernier changement reçu d'un autre appareil : ${new Date(s.recu * 1000).toLocaleString("fr-FR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}.` : "Rien reçu d'un autre appareil depuis le lancement."} Le téléphone et le PC doivent avoir le même dépôt.</p>` : ""}
       <div class="grille-2"><div><label class="etiquette">Dépôt (compte/nom)</label><input class="champ" data-g="depot" value="${esc(g.depot)}" placeholder="etienne/silencio"></div><div><label class="etiquette">Branche</label><input class="champ" data-g="branche" value="${esc(g.branche || "profils")}"></div></div>
       <label class="etiquette">Ton jeton GitHub (fine-grained, accès « Contents : read and write » à ce dépôt)</label><input class="champ" type="password" data-g="jeton" placeholder="${g.jeton ? "•••• (enregistré)" : "github_pat_…"}">
       ${e.compte?.connecte ? `<p class="mini discret">Tes films cachés et tes critiques privées sont chiffrés par le mot de passe de ton compte.</p><input type="hidden" data-g="phrase" value="">` : `<label class="etiquette">Phrase secrète (chiffre tes films cachés et critiques privées ; la même sur tous tes appareils)</label><input class="champ" type="password" data-g="phrase" placeholder="${g.phrase ? "•••• (enregistrée)" : "facultatif"}">`}
@@ -1230,8 +1237,11 @@ P.reglages = async (vue, args, params) => {
   // v44 : trois parties ; « Avancé » replié
   const PARTIES = [["Essentiel", ["compte", "coherence", "cinemas", "fichiers"]], ["Affichage", ["affichage"]], ["Avancé", ["plateformes", "completer", "nettoyage", "historique", "avance"]]];
   const lien = k => { const r = RUBS.find(x => x[0] === k); return `<a class="ligne" href="#/reglages/${k}"><div class="corps"><b>${r[1]}</b></div></a>`; };
+  // v46 : les envois ratés (Letterboxd, IMDb, Refract) ne font plus de notification : ils sont ici
+  const nEchecs = Object.values(e.plateformes || {}).reduce((n, x) => n + (x.echecs || []).length, 0);
+  const ligneEchecs = `<a class="ligne" href="#/reglages/plateformes"><div class="corps"><b>Échecs de synchro</b></div><span class="droite">${nEchecs ? `<span class="pastille-n">${nEchecs}</span>` : `<span class="mini discret">aucun</span>`}</span></a>`;
   if (!rub) $(".col", vue).insertAdjacentHTML("afterbegin", PARTIES.map(([nom, ks], i) => i < 2
-    ? `<h2 class="reg-partie">${nom}</h2><div class="lignes menu-reglages">${ks.map(lien).join("")}</div>`
+    ? `<h2 class="reg-partie">${nom}</h2><div class="lignes menu-reglages">${ks.map(lien).join("")}${i === 0 ? ligneEchecs : ""}</div>`
     : `<details class="reg-avance"><summary class="reg-partie">${nom}</summary><div class="lignes menu-reglages">${ks.map(lien).join("")}<a class="ligne" href="#/erreurs"><div class="corps"><b>Ce qui coince</b></div></a></div></details>`).join(""));
   else $(".entete h1", vue).insertAdjacentHTML("beforebegin", `<a class="fil" href="#/reglages">Réglages</a>`), $(".entete h1", vue).textContent = RUBS.find(r => r[0] === rub)?.[1] || "Réglages";
   if (groupe.includes("plateformes")) plateformes($("[data-plateformes]", vue), e);

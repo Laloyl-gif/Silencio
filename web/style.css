@@ -2245,3 +2245,24 @@ body[data-theme=film] .ff-jauge i, body[data-theme=film] .ff-crit-l u, body[data
 .tp-bloc .chiffres-ligne { margin-top: 4px; }
 .tp-succes { margin-top: 10px; }
 .tp-succes .puce { cursor: default; }
+
+/* v46 : propositions sous la recherche rapide */
+.rech-rapide { flex-wrap: wrap; }
+.rr-sugg { flex-basis: 100%; max-height: min(60vh, 460px); overflow-y: auto; margin-top: 4px; }
+.rr-sugg .ligne { display: flex; align-items: center; gap: 10px; padding: 6px 2px; color: inherit; text-decoration: none; border-bottom: 1px solid rgba(255,255,255,.06); }
+.rr-sugg .ligne:last-child { border-bottom: 0; }
+.rr-sugg .ligne .affiche, .rr-sugg .ligne img { width: 34px; flex: none; border-radius: 2px; }
+.rr-sugg .corps { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.rr-sugg .corps b { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.rr-sugg .corps span { font-size: 12.5px; color: var(--texte-2); }
+
+.pastille-n { display: inline-block; min-width: 22px; padding: 2px 7px; border-radius: 2px; background: #fff; color: #121212; font-size: 12px; font-weight: 700; text-align: center; }
+/* v46 : anniversaires, l'anneau blanc est dessiné à l'intérieur du rond (il n'est plus coupé par la rangée) */
+.personne-v.anniv .portrait { box-shadow: none; }
+.personne-v.anniv .portrait::after { content: ""; position: absolute; inset: 0; border-radius: 50%; box-shadow: inset 0 0 0 2px #fff, inset 0 0 0 4px var(--fond, #121212); pointer-events: none; }
+.rangee-anniv { padding-left: 2px; padding-right: 2px; }
+/* v46 : fiche au téléphone, l'affiche reste en haut à côté du titre (même quand le titre est long) */
+@media (max-width: 899px) {
+  .ff-tete { align-items: start; }
+  .ff-tete .ff-titres h1 { overflow-wrap: anywhere; }
+}

@@ -32,7 +32,22 @@ P.weather = async (vue, args) => {
     ${p.journal.length ? `<h2 class="sous-titre-bloc">Derniers</h2><div class="lignes">${p.journal.slice(0, 12).map(j => `<a class="ligne" href="#/titre/${j.c}"><div class="corps"><b>${esc(S.info(j.c)?.t || j.c)}</b><span>${etoiles(j.n)}${j.a ? ` · « ${esc(j.a)} »` : ""}</span></div></a>`).join("")}</div>` : ""}
     ${p.recos.length ? `<h2 class="sous-titre-bloc">Tes recos · ${p.recos_vues}/${p.recos.length}</h2><div class="grille">${p.recos.map(c => vig(c, (c in p.vus ? etoiles(p.vus[c]) : "pas vu") + (p.spe.includes(c) ? " · ★" : ""))).join("")}</div>` : ""}
     ${p.envies.length ? `<h2 class="sous-titre-bloc">Ses envies</h2><div class="grille">${p.envies.map(c => vig(c, "à voir")).join("")}</div>` : ""}
+    <h2 class="sous-titre-bloc">Ce que ${esc(p.nom)} devrait aimer</h2><div data-wa-pred>${S.vide("Calcul…")}</div>
     <h2 class="sous-titre-bloc">Vus · ${vus.length}</h2><div class="grille">${vus.map(([c, n]) => vig(c, etoiles(n) + (p.avis[c] ? " · avis" : ""))).join("") || S.vide("Rien pour l'instant")}</div>`;
+  // v46 : ses notes prédites (d'après ce qu'elle a noté sur le site), pour lui conseiller d'autres films en un geste
+  const zp = $("[data-wa-pred]", z);
+  const pr = await S.api("/api/weather/predictions?slug=" + encodeURIComponent(p.slug)).catch(() => null);
+  if (!zp.isConnected) return;
+  if (!pr || !pr.r?.length) { zp.innerHTML = S.vide(pr?.erreur || "Pas encore assez de notes", "Dès qu'elle note quelques films sur le site, ses notes prédites apparaissent ici."); return; }
+  zp.innerHTML = `<p class="mini discret">D'après ses ${pr.notes} note${pr.notes > 1 ? "s" : ""} sur le site${pr.modele === "simple" ? " (estimation simple, elle a encore peu noté)" : ""}.</p>
+    <div class="lignes">${pr.r.slice(0, 25).map(x => S.ligneTitre(x.cle, { glisse: false, sous: [S.info(x.cle)?.a, x.liste ? "dans ta liste" : "hors liste", x.moi != null ? `ta note ${S.fmtNote(x.moi)}` : ""].filter(Boolean).join(", "),
+      droite: `<span class="note-txt">${S.fmtNote(x.p)}</span><button class="bouton petit" data-reco="${x.cle}"${x.reco ? " disabled" : ""}>${x.reco ? "Conseillé" : "Lui conseiller"}</button>` })).join("")}</div>`;
+  $$("[data-reco]", zp).forEach(b => b.onclick = async ev => {
+    ev.preventDefault(); ev.stopPropagation();
+    b.disabled = true; b.textContent = "Envoi…";
+    const r = await S.post("/api/weather/recommander", { cle: b.dataset.reco, slug: p.slug, oui: true }).catch(() => null);
+    b.textContent = r?.ok ? "Conseillé" : "Échec"; if (!r?.ok) { b.disabled = false; S.toast(r?.erreur || "Échec de l'envoi"); }
+  });
 };
 
 // ---- « Recommander à… » sur une fiche
@@ -60,7 +75,7 @@ S.recommanderWA = async cle => {
       const r = await S.post("/api/weather/recommander", { cle, slug: l.dataset.slug, oui, special: spe, mot }).catch(() => null);
       if (!r?.ok) { etat.textContent = r?.erreur || "Échec de l'envoi"; return; }
     }
-    S.fermerModale(); S.toast("Recommandation enregistrée · sur le site d'ici 2 min");
+    S.fermerModale(); S.toast("Recommandation enregistrée · sur le site d'ici une minute");
   };
   return m;
 };
