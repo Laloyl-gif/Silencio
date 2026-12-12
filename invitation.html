@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Invitation Silencio</title>
+<meta name="theme-color" content="#121212">
+<style>
+  :root { color-scheme: dark; }
+  body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #121212; color: #fff; font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 420px; padding: 32px 24px; text-align: center; }
+  h1 { font: italic 500 34px Georgia, serif; margin: 0 0 8px; }
+  p { color: rgba(255,255,255,.72); }
+  a.bouton { display: block; margin: 14px 0; padding: 14px; border-radius: 2px; border: 1px solid rgba(255,255,255,.3); color: #fff; text-decoration: none; font-weight: 600; }
+  a.bouton.plein { background: #fff; color: #121212; border-color: #fff; }
+  small { color: rgba(255,255,255,.5); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Silencio</h1>
+  <p id="qui">Tu es invité sur Silencio.</p>
+  <a class="bouton plein" id="ouvrir" href="#">Ouvrir dans Silencio</a>
+  <a class="bouton" href="https://github.com/Laloyl-gif/Silencio/releases/download/application/silencio.apk">Installer Silencio (Android)</a>
+  <p><small>Installe d'abord l'application si tu ne l'as pas, puis reviens ici et touche « Ouvrir dans Silencio ».<br>Ce lien contient la clé du cercle de ton ami : ne le partage pas.</small></p>
+</main>
+<script>
+  var code = location.hash.slice(1);
+  document.getElementById("ouvrir").href = "silencio://invitation?" + code;
+  try {
+    var d = JSON.parse(decodeURIComponent(escape(atob(code.replace(/-/g, "+").replace(/_/g, "/")))));
+    if (d.n) document.getElementById("qui").textContent = d.n + " t'invite sur Silencio : son cercle d'amis cinéphiles.";
+  } catch (e) { /* invitation abîmée : le bouton reste */ }
+</script>
+</body>
+</html>

@@ -163,7 +163,7 @@ function formulaire(modale, corps, cle, ex, o = {}) {
   e.coeur = !!(t.coeur || (ex && ex.coeur));          // le cœur du film, même si ce visionnage ne le portait pas
   let coeurChoisi = false;
   const detail = Object.assign({}, t.detail || {});
-  $("h2", modale).textContent = o.suite ? `Compléter, ${o.position}` : ex ? "Modifier" : "J'ai vu";
+  $("h2", modale).textContent = o.suite ? `Compléter, ${o.position}` : ex?.id ? "Modifier" : "J'ai vu";
   // boutons de cinémas : seulement ceux où tu as vu au moins 5 films (les autres : par la recherche)
   const nbCine = S.filmsParCinema(), assez = nom => (nbCine[nom] || 0) >= 5;
   const habituels = S.mesCinemas();
@@ -196,6 +196,7 @@ function formulaire(modale, corps, cle, ex, o = {}) {
       </div>
       <div class="aj-ligne aj-avec"><span>Avec</span><div class="aj-tags">${Object.entries(S.amis).map(([id, a]) => `<button class="${(e.avec || []).includes(id) ? "actif" : ""}" data-ami="${esc(id)}">${esc((a.profil?.nom || id).split(" ")[0])}</button>`).join("")}${persos.map(p => `<button class="${(e.avec || []).some(x => S.normNom(x) === S.normNom(p)) ? "actif" : ""}" data-perso="${esc(p)}">${esc(p)}</button>`).join("")}${S.mesCompagnons().map((g, i) => `<button class="groupe" data-groupe="${i}">${esc(g.nom)}</button>`).join("")}</div></div>
       <input class="aj-champ" data-avec-libre placeholder="Quelqu'un d'autre ? Son nom (virgules entre plusieurs)" value="${esc((e.avec || []).filter(x => !S.amis[x] && !persos.some(p => S.normNom(p) === S.normNom(x))).join(", "))}">
+      <div class="aj-ligne aj-avec"><span>Mots-clés</span><div class="aj-tags" data-mots>${S.motsClesAjout(t.etiquettes).map(k => `<button type="button" class="${(t.etiquettes || []).includes(k) ? "actif" : ""}" data-mot="${esc(k)}">${esc(k)}</button>`).join("")}<button type="button" class="aj-plus-mot" data-mot-plus aria-label="Autre mot-clé">+</button></div></div>
     </div>
     <div class="plus-details" data-plus>
       <button type="button" class="aj-plus">Critique et notes détaillées</button>
@@ -212,7 +213,7 @@ function formulaire(modale, corps, cle, ex, o = {}) {
     </div>`;
   const pied = el(o.suite
     ? `<div class="pied-m pied-completer"><button class="aj-supprimer" data-passer>Passer</button><button class="aj-supprimer" data-garder>Garder tel quel</button><button class="bouton principal grand" data-ok>Enregistrer</button></div>`
-    : `<div class="pied-m">${ex ? `<button class="aj-supprimer" data-suppr>Supprimer</button>` : ""}<button class="bouton principal grand" data-ok>${ex ? "Enregistrer" : "Ajouter au journal"}</button></div>`);
+    : `<div class="pied-m">${ex?.id ? `<button class="aj-supprimer" data-suppr>Supprimer</button>` : ""}<button class="bouton principal grand" data-ok>${ex?.id ? "Enregistrer" : "Ajouter au journal"}</button></div>`);
   $(".pied-m", modale)?.remove(); modale.append(pied);
   const chiffreAj = $("[data-chiffre-aj]", corps);
   const ecrireNote = () => { chiffreAj.textContent = e.note == null ? "" : S.fmtNote(e.note); };
@@ -296,6 +297,17 @@ function formulaire(modale, corps, cle, ex, o = {}) {
     champAvec.value = l.join(", "); majGroupes();
   });
   champAvec.oninput = majGroupes; majGroupes();
+  // mots-clés (étiquettes) : ceux choisis dans Réglages › Affichage, et « + » pour un nouveau
+  $("[data-mots]", corps).onclick = ev => {
+    const b = ev.target.closest("button"); if (!b) return; ev.preventDefault();
+    if (b.dataset.motPlus != null) {
+      const k = (prompt("Nouveau mot-clé") || "").trim().slice(0, 40); if (!k) return;
+      const liste = S.reglage("mots_cles", null) || S.motsClesAjout();
+      if (!liste.includes(k)) S.agir("profil", { champs: { reglages: { mots_cles: [...liste, k] } } }, { toast: false, sansRendu: true, sansAnnuler: true });
+      b.insertAdjacentHTML("beforebegin", `<button type="button" class="actif" data-mot="${esc(k)}">${esc(k)}</button>`); return;
+    }
+    b.classList.toggle("actif");
+  };
   const plus = $("[data-plus]", corps);
   $("button", plus).onclick = () => { plus.classList.toggle("ouvert"); $("[data-details]", plus).classList.toggle("cache"); };
   if (ex && (ex.critique || ex.prive)) $("button", plus).click();
@@ -336,6 +348,10 @@ function formulaire(modale, corps, cle, ex, o = {}) {
     $("[data-ok]", pied).disabled = true;
     try {
       await S.agir("journal", { entree }, { toast: ex ? "Modifié" : "Ajouté au journal", sansRendu: true });
+      const mots = $$("[data-mot].actif", corps).map(b => b.dataset.mot), avant = t.etiquettes || [];
+      const proposes = $$("[data-mot]", corps).map(b => b.dataset.mot);
+      const etiq = [...new Set([...avant.filter(k => !proposes.includes(k)), ...mots])];
+      if (JSON.stringify(etiq) !== JSON.stringify(avant)) await S.agir("titre", { cle, champs: { etiquettes: etiq } }, { toast: false, sansRendu: true });
       const d = Object.fromEntries(Object.entries(detail).filter(([, v]) => v != null));
       if (JSON.stringify(d) !== JSON.stringify(t.detail || {})) await S.agir("titre", { cle, champs: { detail: d } }, { toast: false, sansRendu: true });
       S.son("ajout");

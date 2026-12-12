@@ -41,6 +41,29 @@ def _propre(x):
     return x
 
 
+MOTS_EXIGEANTS = ("surreal", "avant-garde", "experimental", "art house", "arthouse", "black and white", "slow cinema",
+                  "nonlinear", "dream", "minimalism", "philosophical", "silent film", "absurdism")
+
+
+def niveau_cinephile(votes_imdb, votes_tmdb, annee, langue, duree, mots, genres):
+    """De 1 (grand public) à 5 (pour cinéphiles avertis) : notoriété d'abord, puis âge, langue, durée, style."""
+    v = votes_imdb if votes_imdb else (votes_tmdb or 0) * 12
+    n = 1.0 if v >= 500000 else 1.6 if v >= 150000 else 2.4 if v >= 50000 else 3.1 if v >= 15000 else 3.8 if v >= 3000 else 4.4
+    if annee and annee < 1960:
+        n += 0.8
+    elif annee and annee < 1980:
+        n += 0.4
+    if langue and langue not in ("en", "fr"):
+        n += 0.4
+    if duree and duree > 160:
+        n += 0.3
+    bas = " ".join(mots or []).lower()
+    n += min(1.0, 0.5 * sum(1 for m in MOTS_EXIGEANTS if m in bas))
+    if any(g in ("Animation", "Familial", "Family", "Comédie", "Comedy") for g in genres or []):
+        n -= 0.3
+    return int(min(5, max(1, round(n))))
+
+
 class Weather:
     def __init__(self, app):
         self.app = app
@@ -144,6 +167,8 @@ class Weather:
             "pf": pf[:6], "ba": videos[0]["key"] if videos else None,
             "ac": [c["name"] for c in (credits.get("cast") or [])[:6]], "mc": [x for x in mots if x],
         }
+        out["ci"] = niveau_cinephile(n_imdb[1] if n_imdb else None, d.get("vote_count"), out.get("a"), d.get("original_language"),
+                                     out.get("d"), mots, [g.get("name") for g in d.get("genres") or []])
         if rang is not None:
             out["rang"] = rang
         return {k: v for k, v in out.items() if v not in (None, "", [])}

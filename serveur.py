@@ -22,6 +22,7 @@ import wiki
 from reseau import ErreurHTTP, HorsLigne, requete
 from stockage import SECTIONS, Stock, ecrire_json, lire_json, slug
 import compte
+import cercle
 import diagnostic
 import miroir
 import corrections
@@ -47,6 +48,16 @@ mimetypes.add_type("application/manifest+json", ".webmanifest")
 
 def _vivants(section):
     return {k: v for k, v in (section or {}).items() if not v.get("x")}
+
+
+class _ModeleSimple:
+    """Prédiction de secours pour un ami qui a peu de notes : la note du public plus son écart moyen."""
+    def __init__(self, ecart):
+        self.ecart, self.version = ecart, "simple"
+
+    def predire(self, m, cle=None):
+        b = prediction.base_publique(m)
+        return None if b is None else round(max(1.0, min(10.0, b + self.ecart)), 1)
 
 
 class App:
@@ -497,6 +508,14 @@ class App:
                     threading.Thread(target=self.departs_streaming, kwargs={"notifier": True}, daemon=True).start()
                 self.recap_du_mois()
                 self.test_hebdo()
+                if tour % 720 == 45 and self.est_android():
+                    threading.Thread(target=self.precharger_hors_ligne, daemon=True).start()   # fiches gardées pour le hors-ligne
+                if tour % 4 == 2:
+                    self.veille_amis()
+                if tour % 120 == 30:
+                    threading.Thread(target=self.sauvegarde_hebdo, daemon=True).start()   # zip de tes données, chaque semaine (PC)
+                if tour % 60 == 7 and self.refract.cle:
+                    threading.Thread(target=self.fil_refract, daemon=True).start()       # archive des notes Refract des amis
                 if tour % 2 == 0 and self.weather.reglages["canal"]:
                     threading.Thread(target=self.weather.releve, daemon=True).start()   # coches des amis (Weather Advice)
                 if tour % 4 == 1 and not self.est_android() and self.weather.reglages["liste"]:
@@ -680,7 +699,9 @@ class App:
         return {
             "version": self.stock.version, "app": config.VERSION, "relancer": config.version_disque() != config.VERSION,
             "profil": {k: v for k, v in self.stock.doc.items() if k != "miroirs"} if self.stock.doc else None,
-            "amis": self.stock.amis,
+            "amis": cercle.mes_amis(self),
+            "cercle": cercle.cercle(self),
+            "avec_toi": self.avec_toi(),
             "appareil": {"profil": self.stock.pid, "tmdb": {"connecte": bool(self.tmdb.session),
                                                            "nom": (app.get("tmdb") or {}).get("nom", "")},
                          "github": {"depot": g.get("depot", ""), "branche": g.get("branche"),
@@ -1353,15 +1374,164 @@ class App:
     # ---- fiche enrichie : anecdotes (IMDb) et films similaires par critère précis
     GQL_IMDB = os.environ.get("SILENCIO_IMDB_GQL") or "https://api.graphql.imdb.com/"
 
+    def recherche_tolerante(self, q, page=1):
+        """Recherche TMDB qui pardonne les fautes : si peu de résultats, on cherche par débuts de mots
+        et on garde ce qui ressemble assez à ce qui a été tapé (« mulolland drve » → Mulholland Drive)."""
+        import difflib
+        import unicodedata
+        r = self.tmdb.recherche(q, page)
+        if page != 1 or len(r) >= 3 or len(q.strip()) < 4:
+            return r
+        n = lambda s: re.sub(r"[^a-z0-9 ]", "", unicodedata.normalize("NFD", (s or "").lower()).encode("ascii", "ignore").decode())  # noqa: E731
+        qq = n(q)
+        mots = sorted({m for m in qq.split() if len(m) >= 4}, key=len, reverse=True)[:2]
+        vus, plus = {(x.get("media_type"), x.get("id")) for x in r}, []
+        for m in mots:
+            for k in (4, 3):
+                try:
+                    lot = self.tmdb.recherche(m[:k])
+                except Exception:  # noqa: BLE001
+                    continue
+                for x in lot:
+                    cle = (x.get("media_type"), x.get("id"))
+                    if cle in vus:
+                        continue
+                    noms = [n(x.get(c)) for c in ("title", "original_title", "name", "original_name") if x.get(c)]
+                    sim = max((difflib.SequenceMatcher(None, qq, nm).ratio() for nm in noms), default=0)
+                    if sim >= 0.6:
+                        vus.add(cle)
+                        plus.append((sim, x.get("popularity") or 0, x))
+        plus.sort(key=lambda t: (-round(t[0], 1), -t[1]))
+        return r + [x for _, _, x in plus[:12]]
+
+    def precharger_hors_ligne(self, maxi=40):
+        """Sur le téléphone : les fiches de ta watchlist et de tes listes sont gardées sur l'appareil à l'avance,
+        pour les consulter sans réseau (quelques-unes à chaque passage, sans gêner)."""
+        doc = self.stock.doc or {}
+        cles = list((doc.get("watchlist") or {}).keys())
+        for l in (doc.get("listes") or {}).values():
+            if isinstance(l, dict) and not l.get("x"):
+                cles += list(l.get("items") or [])
+        fait = 0
+        for c in dict.fromkeys(cles):
+            if fait >= maxi or not re.fullmatch(r"[mt]:\d+", c or ""):
+                continue
+            try:
+                self.tmdb.details(c)                 # en cache disque ; hors ligne, la dernière version connue
+                fait += 1
+            except Exception:  # noqa: BLE001
+                return fait
+            time.sleep(0.4)
+        return fait
+
+    def veille_amis(self):
+        """Demandes d'ami reçues ou acceptées, et films qu'un ami a vus « avec toi » : une notification chacun."""
+        if not self.stock.doc:
+            return
+        app = self.stock.appareil
+        vus = app.setdefault("amis_vus", {"recues": [], "acceptees": [], "avec": []})
+        st = cercle.statut(self)
+        nom = lambda p: ((self.stock.amis.get(p) or {}).get("profil") or {}).get("nom") or p  # noqa: E731
+        change = False
+        for p, e in st.items():
+            if e == "recue" and p not in vus["recues"]:
+                self.notifs.ajouter(f"ami:demande:{p}", "ami", f"{nom(p)} veut être ton ami", "Accepte dans Amis", "#/amis")
+                vus["recues"].append(p)
+                change = True
+            if e == "ami" and p in (cercle.liste_de(self.stock.doc) or []) and p not in vus["acceptees"]:
+                if cercle.liste_de(self.stock.amis.get(p)) is not None:
+                    self.notifs.ajouter(f"ami:ok:{p}", "ami", f"{nom(p)} et toi êtes amis", "", f"#/profil/{p}")
+                vus["acceptees"].append(p)
+                change = True
+        for a in self.avec_toi():
+            if a["id"] not in vus["avec"]:
+                meta = self._meta(a["cle"]) or {}
+                self.notifs.ajouter(f"ami:avec:{a['id']}", "ami", f"{a['nom']} a vu {meta.get('t') or 'un film'} avec toi",
+                                    "Ajoute-le à ton journal en un geste", "#/", meta.get("af"))
+                vus["avec"].append(a["id"])
+                change = True
+        if change:
+            vus["avec"] = vus["avec"][-300:]
+            self.stock.sauver_appareil()
+
+    def avec_toi(self):
+        """Les visionnages de tes amis où tu es noté « avec », absents de ton journal (90 derniers jours)."""
+        if not self.stock.doc:
+            return []
+        moi = self.stock.pid
+        mien = {(e.get("cle"), e.get("date")) for e in (self.stock.doc.get("journal") or {}).values() if isinstance(e, dict) and not e.get("x")}
+        ignores = set(self.stock.appareil.get("avec_ignores") or [])
+        limite = time.strftime("%Y-%m-%d", time.localtime(time.time() - 90 * 86400))
+        res = []
+        for pid, doc in cercle.mes_amis(self).items():
+            for jid, e in (doc.get("journal") or {}).items():
+                if not isinstance(e, dict) or e.get("x") or moi not in (e.get("avec") or []) or (e.get("date") or "") < limite:
+                    continue
+                i = f"{pid}:{jid}"
+                if (e.get("cle"), e.get("date")) in mien or i in ignores:
+                    continue
+                res.append({"id": i, "pid": pid, "nom": ((doc.get("profil") or {}).get("nom") or pid), "cle": e.get("cle"),
+                            "date": e.get("date"), "ou": e.get("ou"), "version": e.get("version")})
+        return sorted(res, key=lambda x: x["date"] or "", reverse=True)[:20]
+
+    def sauvegarde_hebdo(self):
+        """Sur le PC, une fois par semaine : l'export complet (tableaux + sauvegarde JSON) dans donnees/sauvegardes,
+        les 8 dernières gardées."""
+        if self.est_android() or not self.stock.doc:
+            return None
+        dossier = os.path.join(config.DONNEES, "sauvegardes")          # gardé à chaque nouvelle version, jamais publié
+        os.makedirs(dossier, exist_ok=True)
+        deja = sorted(f for f in os.listdir(dossier) if f.startswith("silencio-") and f.endswith(".zip"))
+        if deja and time.time() - os.path.getmtime(os.path.join(dossier, deja[-1])) < 7 * 86400:
+            return None
+        doc = self.stock.doc
+        metas = {c: (self._meta(c) or {}) for c in self.cles_utiles(amis=False)}
+        noms = {i: (d.get("profil") or {}).get("nom") or i for i, d in self.stock.amis.items()}
+        f = os.path.join(dossier, f"silencio-{time.strftime('%Y-%m-%d')}.zip")
+        with open(f + ".tmp", "wb") as sortie:
+            sortie.write(imports.export_complet(doc, metas, noms))
+        os.replace(f + ".tmp", f)
+        for vieux in deja[:-7]:
+            try:
+                os.remove(os.path.join(dossier, vieux))
+            except OSError:
+                pass
+        return f
+
+    def fil_refract(self, forcer=False):
+        """Le fil de tes amis Refract (relu au plus toutes les heures). Chaque lecture enrichit une archive
+        film → amis → note, gardée sans limite : les fiches montrent ainsi les notes Refract même anciennes."""
+        f = os.path.join(config.CACHE, f"refract_fil_{self.stock.pid}.json")
+        c = lire_json(f, {}) or {}
+        if forcer or time.time() - c.get("t", 0) > 3600:
+            try:
+                c = {"t": time.time(), **self.refract.fil_amis()}
+            except (HorsLigne, ErreurHTTP, ValueError) as e:
+                c = {"t": time.time() - 3000, "indispo": True, "erreur": str(e)[:200]}
+            os.makedirs(os.path.dirname(f), exist_ok=True)
+            ecrire_json(f, c)
+            if c.get("items"):
+                fa = os.path.join(config.CACHE, f"refract_archive_{self.stock.pid}.json")
+                a = lire_json(fa, {}) or {}
+                for x in c["items"]:
+                    if x.get("tmdb") and (x.get("u") or x.get("nom")):
+                        a.setdefault(x["tmdb"], {})[x.get("u") or x.get("nom")] = {k: x.get(k) for k in ("nom", "avatar", "note", "coeur", "critique", "quand")}
+                ecrire_json(fa, a)
+        return c
+
     def avec_refract(self, r, cle):
-        """Ajoute aux amis Letterboxd d'un film ceux de Refract (d'après le fil gardé en cache), pour une fiche complète."""
+        """Ajoute aux amis Letterboxd d'un film ceux de Refract (archive de leur fil), pour une fiche complète."""
+        a = lire_json(os.path.join(config.CACHE, f"refract_archive_{self.stock.pid}.json"), {}) or {}
         c = lire_json(os.path.join(config.CACHE, f"refract_fil_{self.stock.pid}.json"), {}) or {}
-        deja = {(a.get("nom") or "").lower() for a in r.get("amis") or []}
+        for x in c.get("items") or []:                       # le fil récent, au cas où l'archive n'a pas encore été écrite
+            if x.get("tmdb") == cle[2:]:
+                a.setdefault(cle[2:], {}).setdefault(x.get("u") or x.get("nom"), x)
+        deja = {(x.get("nom") or "").lower() for x in r.get("amis") or []}
         plus = []
-        for x in c.get("items") or []:
-            if x.get("tmdb") == cle[2:] and (x.get("nom") or "").lower() not in deja:
+        for u, x in (a.get(cle[2:]) or {}).items():
+            if (x.get("nom") or "").lower() not in deja:
                 deja.add((x.get("nom") or "").lower())
-                plus.append({"u": x.get("u"), "nom": x.get("nom"), "avatar": x.get("avatar"), "note": x.get("note"),
+                plus.append({"u": u, "nom": x.get("nom"), "avatar": x.get("avatar"), "note": x.get("note"),
                              "coeur": x.get("coeur"), "critique": bool(x.get("critique")), "source": "refract"})
         if plus:
             r = dict(r, amis=list(r.get("amis") or []) + plus, indispo=False)
@@ -2033,6 +2203,51 @@ class App:
         return res
 
     # ------------------------------------------------------------------ Découvrir : calcul sans fin, pages
+    def modele_ami(self, pid):
+        """Un modèle de prédiction léger pour un ami Silencio, à partir de ses notes (gardé tant qu'elles ne changent pas)."""
+        doc = cercle.mes_amis(self).get(pid)
+        if not doc:
+            return None
+        notes = {c: t["note"] for c, t in (doc.get("titres") or {}).items()
+                 if isinstance(t, dict) and not t.get("x") and t.get("note") is not None}
+        sig = (len(notes), sum(hash((c, n)) for c, n in notes.items()))
+        memo = self.__dict__.setdefault("_mod_amis", {})
+        if pid in memo and memo[pid][0] == sig:
+            return memo[pid][1]
+        metas = {c: m for c in notes if (m := self._meta(c))}
+        mo = prediction.Modele({c: notes[c] for c in metas}, metas) if len(metas) >= 10 else None
+        if mo is None and notes:              # trop peu de films connus : la note du public, décalée de son écart habituel
+            ecarts = [notes[c] - b for c, m in metas.items() if (b := prediction.base_publique(m)) is not None]
+            mo = _ModeleSimple(sum(ecarts) / len(ecarts) * min(1.0, len(ecarts) / 5) if ecarts else 0.0)
+        memo[pid] = (sig, mo)
+        return mo
+
+    def pred_commune(self, cles, qui):
+        """Notes prédites de plusieurs personnes (toi = « moi ») et une note commune : la moyenne, moins une pénalité
+        quand quelqu'un risque de ne pas aimer (sous 6,5)."""
+        mods = {}
+        for p in qui:
+            mods[p] = self.modele() if p == "moi" else self.modele_ami(p)
+        res = {}
+        for c in cles[:200]:
+            m = self._meta(c)
+            if not m:
+                continue
+            notes = {}
+            for p, mo in mods.items():
+                if not mo:
+                    continue
+                doc = self.stock.doc if p == "moi" else cercle.mes_amis(self).get(p) or {}
+                t = (doc.get("titres") or {}).get(c) or {}
+                notes[p] = {"note": t["note"], "vue": True} if isinstance(t, dict) and t.get("note") is not None and not t.get("x") \
+                    else {"note": self.pred_rapide(mo, c, m) if p == "moi" else mo.predire(m, cle=c), "vue": False}
+            vals = [x["note"] for x in notes.values() if x["note"] is not None]
+            commune = None
+            if len(vals) >= 2:
+                commune = round(sum(vals) / len(vals) - 0.6 * max(0.0, 6.5 - min(vals)), 1)
+            res[c] = {"notes": notes, "commune": commune}
+        return res
+
     def pred_rapide(self, mo, c, m, calculer=True):
         """La note prédite d'un titre, gardée pour la version du modèle en cours (même valeur partout). Sur le téléphone,
         seules les notes reçues du PC servent, sauf sur la fiche d'un film (calculer=True)."""
@@ -2870,16 +3085,7 @@ def fabriquer_handler(app):
                                                "amis": app.amis.a_faire() if app.stock.appareil.get("letterboxd_pseudo") else {}})
                 return self._envoyer(404, {"erreur": "inconnu"})
             if r == "amis-refract-fil":
-                f = os.path.join(config.CACHE, f"refract_fil_{app.stock.pid}.json")
-                c = lire_json(f, {}) or {}
-                if time.time() - c.get("t", 0) > 3600:
-                    try:
-                        c = {"t": time.time(), **app.refract.fil_amis()}
-                    except (HorsLigne, ErreurHTTP, ValueError) as e:
-                        c = {"t": time.time() - 3000, "indispo": True, "erreur": str(e)[:200]}
-                    os.makedirs(os.path.dirname(f), exist_ok=True)
-                    ecrire_json(f, c)
-                return self._envoyer(200, c)
+                return self._envoyer(200, app.fil_refract())
             if r.startswith("amis-lb/") or r == "amis-lb-fil":
                 ext = app.stock.appareil.get("extension_info", {}).get("t", 0)
                 pseudo = app.stock.appareil.get("letterboxd_pseudo", "")
@@ -2895,7 +3101,11 @@ def fabriquer_handler(app):
                 cle = r.split("/", 1)[1]
                 if not re.fullmatch(r"m:\d+", cle):
                     return self._envoyer(200, {**base, "indispo": True})
-                return self._envoyer(200, app.avec_refract({**base, **app.amis.film(cle, q.get("forcer") == "1")}, cle))
+                lu = app.amis.film(cle, q.get("forcer") == "1")
+                connu = app.amis.film_connu(cle) if re.fullmatch(r"m:\d+", cle) else {}
+                deja = {a.get("u") for a in lu.get("amis") or []}
+                lu = dict(lu, amis=list(lu.get("amis") or []) + [a for a in connu.get("amis") or [] if a.get("u") not in deja])
+                return self._envoyer(200, app.avec_refract({**base, **lu}, cle))
             if r == "etat":
                 return self._envoyer(200, app.etat())
             if r == "version":
@@ -2904,7 +3114,7 @@ def fabriquer_handler(app):
             if r == "base":
                 return self._envoyer(200, app.base_json(q.get("si")))
             if r == "recherche":
-                return self._envoyer(200, {"r": app.tmdb.recherche(q.get("q", ""), int(q.get("page", 1)))})
+                return self._envoyer(200, {"r": app.recherche_tolerante(q.get("q", ""), int(q.get("page", 1)))})
             m = re.fullmatch(r"titre/([mt]:\d+)", r)
             if m:
                 d = app.titre(m.group(1))
@@ -2945,6 +3155,18 @@ def fabriquer_handler(app):
                 return self._envoyer(200, app.realisateurs_a_decouvrir())
             if r == "weather":
                 return self._envoyer(200, dict(app.weather.etat, **{k: v for k, v in app.weather.reglages.items() if k != "canal"}))
+            if r == "pred-commune":
+                cles = [c for c in (q.get("cles") or "").split(",") if re.fullmatch(r"[mt]:\d+", c)]
+                qui = [p for p in (q.get("qui") or "moi").split(",") if p][:8]
+                return self._envoyer(200, {"r": app.pred_commune(cles, qui)})
+            if r == "invitation":
+                try:
+                    return self._envoyer(200, cercle.invitation(app))
+                except ValueError as e:
+                    return self._envoyer(200, {"erreur": str(e)})
+            if r == "twinpicks":                       # le palmarès Twin Picks d'un compte (écrit par le jeu)
+                pid = re.sub(r"[^a-z0-9_-]", "", q.get("pid") or app.stock.pid)
+                return self._envoyer(200, {"p": lire_json(os.path.join(config.CACHE, "twinpicks", pid + ".json")) if pid else None})
             if r == "weather/suivi":
                 app.weather.releve()
                 return self._envoyer(200, app.weather.suivi())
@@ -3111,6 +3333,32 @@ def fabriquer_handler(app):
         def _api_post(self, r, q):
             if r == "weather/publier":
                 return self._envoyer(200, app.weather.publier(forcer=True))
+            if r in ("invitation/lire", "invitation/rejoindre", "amis/demande", "amis/retirer", "compte/secours",
+                     "compte/code_secours", "avec/ignorer"):
+                c = self._json()
+                try:
+                    if r == "invitation/lire":
+                        return self._envoyer(200, cercle.lire(app, c.get("code")))
+                    if r == "invitation/rejoindre":
+                        return self._envoyer(200, cercle.rejoindre(app, c))
+                    if r == "amis/demande":
+                        cercle.demander(app, c.get("pid"))
+                    elif r == "amis/retirer":
+                        cercle.retirer(app, c.get("pid"))
+                    elif r == "compte/secours":
+                        res = cercle.secours(app, c)
+                        app._apres_compte()
+                        return self._envoyer(200, res)
+                    elif r == "compte/code_secours":
+                        return self._envoyer(200, {"ok": True, "secours": cercle.poser_secours(app, c.get("mot_de_passe") or "")})
+                    elif r == "avec/ignorer":
+                        l = app.stock.appareil.setdefault("avec_ignores", [])
+                        l.append(str(c.get("id"))[:80])
+                        app.stock.appareil["avec_ignores"] = l[-300:]
+                        app.stock.sauver_appareil()
+                    return self._envoyer(200, {"ok": True})
+                except ValueError as e:
+                    return self._envoyer(200, {"ok": False, "erreur": str(e)})
             if r == "weather/recommander":
                 c = self._json()
                 try:

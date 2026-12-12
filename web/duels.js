@@ -79,14 +79,39 @@ S.pages.duels = (vue, args) => {
   };
   const retour = auto ? `#/listes/auto/${auto[0]}` : `#/liste/${id}`;
   vue.innerHTML = `<a class="fil" href="${retour}">${esc(l.nom)}</a><div class="entete"><h1>Classer par duels</h1></div>
-    <p class="petit muet" style="margin-top:-6px">Lequel tu préfères ? Touche l'affiche. Arrête quand tu veux : ta progression est gardée.</p>
+    <p class="petit muet" style="margin-top:-6px">Lequel tu préfères ?</p>
     <div class="duel-prog"><i data-barre></i></div><p class="mini discret" data-prog></p>
     <div class="duel" data-duel></div>
     <div class="flex duel-actions"><button class="bouton" data-egal>Égalité</button><button class="bouton" data-passer>Passer</button><button class="bouton" data-annuler>Annuler le dernier</button></div>
     <div class="flex" style="margin-top:18px;flex-wrap:wrap"><button class="bouton principal" data-appliquer>Appliquer ce classement à la liste</button><button class="bouton" data-voir>Voir le classement</button><button class="lien" data-effacer>Recommencer à zéro</button></div>
     <div data-classement></div>`;
   const objectif = S.duels.objectif(items.length);
+  // v44 : une liste déjà classée par duels où l'on a ajouté des films → on ne place que les nouveaux,
+  // par dichotomie dans l'ordre actuel de la liste (environ log2(n) duels par film), sans refaire les autres
+  const dejaVus = new Set(comps.flatMap(x => [x[0], x[1]]));
+  const base = items.filter(c => dejaVus.has(c)), nouveaux = items.filter(c => !dejaVus.has(c));
+  let insertion = !auto && l.classee && base.length >= 2 && nouveaux.length > 0 && nouveaux.length <= Math.max(3, items.length / 3)
+    ? { ordre: [...base], file: [...nouveaux], lo: 0, hi: base.length } : null;
+  const finirInsertion = async () => {
+    const reste = items.filter(c => !insertion.ordre.includes(c));
+    await enregistrer(true);
+    await S.agir("liste", { liste: { id, items: [...insertion.ordre, ...reste], classee: true } }, { toast: nouveaux.length > 1 ? "Nouveaux films classés" : "Nouveau film classé" });
+    location.hash = `#/liste/${id}`;
+  };
+  const peindreInsertion = () => {
+    const I = insertion, x = I.file[0];
+    if (!x) { finirInsertion(); return; }
+    if (I.lo >= I.hi) { I.ordre.splice(I.lo, 0, x); I.file.shift(); I.lo = 0; I.hi = I.ordre.length; peindreInsertion(); return; }
+    const mid = Math.floor((I.lo + I.hi) / 2);
+    paire = [x, I.ordre[mid]];
+    const reste = Math.ceil(Math.log2(I.hi - I.lo + 1)) + (I.file.length - 1) * Math.ceil(Math.log2(I.ordre.length + 2));
+    $("[data-barre]", vue).style.width = Math.max(4, 100 - reste * 8) + "%";
+    $("[data-prog]", vue).textContent = `${I.file.length} à placer · environ ${reste} duel${reste > 1 ? "s" : ""}`;
+    $("[data-duel]", vue).innerHTML = paire.map((c, k) => { const m = S.info(c) || {}; return `<button class="duel-film" data-choix="${k}">${S.affiche(m, { taille: "w342" })}<b>${esc(S.nomTitre(m))}</b><span>${m.a || ""}</span></button>`; }).join(`<span class="duel-ou">ou</span>`);
+    $$("[data-choix]", vue).forEach(b => b.onclick = () => jouer(+b.dataset.choix));
+  };
   const peindre = () => {
+    if (insertion) return peindreInsertion();
     const pct = Math.min(100, Math.round(100 * comps.length / objectif));
     $("[data-barre]", vue).style.width = pct + "%";
     $("[data-prog]", vue).textContent = `${comps.length} duel${comps.length > 1 ? "s" : ""} sur environ ${objectif} pour un classement fiable${pct >= 100 ? " : c'est bon, tu peux appliquer (ou continuer pour affiner)" : ""}.`;
@@ -99,11 +124,19 @@ S.pages.duels = (vue, args) => {
     if (!paire) return;
     const [a, b] = k === 1 ? [paire[1], paire[0]] : paire;
     comps.push(egal ? [a, b, 1] : [a, b]); dernier = paire; nonEnvoyes++;
+    if (insertion) {
+      const I = insertion, mid = Math.floor((I.lo + I.hi) / 2);
+      if (egal) { I.lo = I.hi = mid + 1; } else if (a === I.file[0]) I.hi = mid; else I.lo = mid + 1;
+    }
     if (nonEnvoyes >= 5) enregistrer();
     peindre();
   };
   $("[data-egal]", vue).onclick = () => jouer(0, true);
-  $("[data-passer]", vue).onclick = () => { dernier = paire; peindre(); };
+  $("[data-passer]", vue).onclick = () => { if (insertion) return; dernier = paire; peindre(); };
+  if (insertion) {
+    $("[data-passer]", vue).hidden = true; $("[data-annuler]", vue).hidden = true; $("[data-appliquer]", vue).hidden = true; $("[data-voir]", vue).hidden = true;
+    $("[data-effacer]", vue).textContent = "Tout reclasser";
+  }
   $("[data-annuler]", vue).onclick = () => { if (comps.length) { comps.pop(); nonEnvoyes++; peindre(); } };
   $("[data-voir]", vue).onclick = () => {
     const ordre = S.duels.classement(items, comps);
@@ -119,6 +152,11 @@ S.pages.duels = (vue, args) => {
     location.hash = `#/liste/${id}`;
   };
   $("[data-effacer]", vue).onclick = async () => {
+    if (insertion) {        // « Tout reclasser » : retour au classement complet, les duels déjà faits restent
+      insertion = null;
+      $$(".duel-actions [hidden], [data-appliquer], [data-voir]", vue).forEach(e => e.hidden = false);
+      $("[data-effacer]", vue).textContent = "Recommencer à zéro"; peindre(); return;
+    }
     if (!(await S.demander("Recommencer à zéro ?", "Tous les duels de cette liste sont oubliés.", "Recommencer", "Annuler"))) return;
     comps = []; dernier = null; await S.agir("duels", { liste: id, suppr: true }, { toast: false, sansRendu: true, sansAnnuler: true }); peindre();
   };

@@ -1140,6 +1140,62 @@ with sync_playwright() as p:
     pp.wait_for_function("location.hash.startsWith('#/liste/') && !location.hash.includes('" + lid + "')", timeout=6000)
     nl = [l for l in api("/api/etat")["profil"]["listes"].values() if l.get("nom") == "Sélection v39"]
     assert nl and len(nl[0]["items"]) == 2, ("nouvelle liste créée avec la sélection", nl)
+    # ---- v45 : amis Silencio (invitation, QR, demandes), note commune, code de secours
+    inv = api("/api/invitation")
+    assert inv.get("qr", "").startswith("silencio://invitation?") and "invitation.html#" in inv.get("lien", ""), inv
+    li = api("/api/invitation/lire", {"code": inv["qr"]})
+    assert li.get("pid") == api("/api/etat")["appareil"]["profil"] and li.get("meme_depot"), li
+    ce = {x["pid"]: x["statut"] for x in api("/api/etat")["cercle"]}
+    assert ce.get("lily") == "ami", ("Lily (ancien profil) reste amie", ce)
+    api("/api/amis/demande", {"pid": "lily"})
+    assert api("/api/etat")["profil"]["profil"]["amis"] == ["lily"] and "lily" in api("/api/etat")["amis"], "liste d'amis explicite"
+    pc = api("/api/pred-commune?cles=m:1018,m:550&qui=moi,lily")["r"]
+    assert "m:1018" in pc and "moi" in pc["m:1018"]["notes"], pc
+    pp.goto(URL + "/#/amis"); pp.reload()
+    pp.wait_for_selector("[data-inviter]", timeout=6000)
+    pp.locator("[data-inviter]").click()
+    pp.wait_for_selector(".qr-boite svg", timeout=6000)
+    capture(pp, "73_pc_inviter")
+    pp.keyboard.press("Escape")
+    pp.goto(URL + "/#/invitation?d=" + inv["code"])
+    pp.wait_for_selector("[data-ok]", timeout=6000)
+    errs = []; pp.on("pageerror", lambda e: errs.append(str(e)))
+    pp.goto(URL + "/#/titre/m:1018"); pp.reload()
+    try:
+        pp.wait_for_selector("[data-pred-commune] [data-qui]", timeout=10000)
+    except Exception:
+        print("ERREURS JS :", errs, pp.evaluate("[!!document.querySelector('[data-pred-commune]'), Object.keys(Silencio.amis||{}), typeof Silencio.predCommune]")); capture(pp, "74_debug"); raise
+    pp.locator("[data-pred-commune] [data-qui]").first.click()
+    pp.wait_for_selector("[data-pred-commune] .pc-notes", timeout=10000)
+    capture(pp, "74_pc_avec_qui")
+    pc = api("/api/pred-commune?cles=m:1018&qui=moi,lily")["r"]["m:1018"]
+    assert "lily" in pc["notes"] and pc["commune"] is not None, ("note prédite de Lily (peu de notes)", pc)
+    tp = json.dumps({"nom": "Lily", "parties": 7, "victoires": 3, "record": 8450, "jeu": "Le grand écart",
+                     "succes": [{"id": "cafe", "nom": "Damn fine coffee", "desc": "Gagner sa première partie"}],
+                     "derniere_partie": {"rang": 1, "joueurs": 3}}).encode()
+    faux_services.DEPOT["fichiers"][("profils", "profils/lily.twinpicks.json")] = ("tp1", tp)
+    assert api("/api/synchroniser", {})["ok"]
+    for _ in range(20):
+        if (api("/api/twinpicks?pid=lily").get("p") or {}).get("parties") == 7:
+            break
+        time.sleep(0.5)
+    assert api("/api/twinpicks?pid=lily")["p"]["victoires"] == 3, "palmarès Twin Picks lu dans le cercle"
+    pp.goto(URL + "/#/profil/lily?o=cote")
+    pp.wait_for_selector(".cote-table", timeout=8000)
+    pp.wait_for_selector(".tp-bloc", timeout=8000)
+    capture(pp, "75_pc_cote_a_cote")
+    pp.goto(URL + "/#/decouvrir/soir")
+    pp.wait_for_selector("[data-soir-tri]", timeout=8000)
+    pp.wait_for_timeout(1500)
+    capture(pp, "76_pc_ce_soir_commune")
+    cs = api("/api/compte/code_secours", {"mot_de_passe": "silencio-test-1"})
+    assert cs.get("ok") and len(cs["secours"]) == 19, cs
+    moi = api("/api/etat")["appareil"]["profil"]
+    assert api("/api/synchroniser", {})["ok"]
+    rs = api("/api/compte/secours", {"identifiant": moi, "code": cs["secours"].lower(), "nouveau": "nouveau-mdp-2026"})
+    assert rs.get("ok") and rs.get("secours") != cs["secours"], rs
+    assert api("/api/etat")["compte"]["connecte"] and api("/api/etat")["appareil"]["profil"] == moi == "etienne", "reconnecté avec le nouveau mot de passe"
+    assert "lily" in api("/api/etat")["amis"], "les amis survivent au code de secours"
     print("Bilan :", {k: v for k, v in api("/api/prediction-bilan").items() if k in ("mae", "mae_base", "ia", "par_mois", "duree")})
     nav.close()
 

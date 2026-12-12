@@ -4,6 +4,8 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
 
     <application
         android:label="Silencio"
@@ -36,6 +38,19 @@
                 <data android:host="letterboxd.com" />
                 <data android:host="boxd.it" />
                 <data android:host="www.themoviedb.org" />
+            </intent-filter>
+            <!-- invitation d'un ami Silencio : QR code (silencio://…) ou lien d'invitation -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="silencio" android:host="invitation" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" android:host="laloyl-gif.github.io" android:pathPrefix="/Silencio/invitation" />
             </intent-filter>
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />

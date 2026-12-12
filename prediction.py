@@ -23,7 +23,7 @@ import random
 import time
 
 MINI = 10
-VERSION_IA = 9
+VERSION_IA = 10
 
 PERSONNES = {"real", "scen", "acteur", "musique", "image", "montage", "pers"}
 ROLES = ("scen", "musique", "image", "montage")
@@ -36,7 +36,8 @@ LAMBDA = {"real": 1.0, "scen": 1.0, "acteur": 1.0, "musique": 1.0, "image": 1.0,
 MAX_TRAITS = {"real": 3, "scen": 3, "acteur": 6, "musique": 2, "image": 2, "montage": 2}
 FAM_KNN = {"real": 3.0, "scen": 2.0, "acteur": 1.4, "musique": 1.2, "image": 1.2, "montage": 1.0, "motcle": 1.0, "saga": 3.0,
            "genre": .4, "decennie": .3}
-DEMI_VIE = 4.0
+DEMI_VIE = 3.0
+RECENT = 2.0                        # années pendant lesquelles une note garde tout son poids
 GROUPES = {"real": {"real"}, "themes": {"prix", "nom", "saga", "conseil"}, "aff": {"aff"}}
 GROUPE_DE = {f: g for g, fs in GROUPES.items() for f in fs}
 # types de film : (importance, nombre de films pour une confiance de 50 %)
@@ -382,14 +383,20 @@ class Modele:
             return
         # poids des notes : les récentes comptent plus
         auj = time.time()
-        self.poids = []
+        self.poids, anciens = [], []
         for c in self.cles:
             d = (dates or {}).get(c) or ""
             try:
                 age = max(0.0, (auj - time.mktime(time.strptime(d[:10], "%Y-%m-%d"))) / (365.25 * 86400)) if len(d) >= 10 else 3.0
             except ValueError:
                 age = 3.0
-            self.poids.append(max(0.25, 0.5 ** (age / DEMI_VIE)))
+            # v44 : tes goûts récents comptent plus : pleine valeur sur 2 ans, puis moitié tous les 3 ans (au moins 1/5)
+            self.poids.append(1.0 if age <= RECENT else max(0.2, 0.5 ** ((age - RECENT) / DEMI_VIE)))
+            anciens.append(max(0.25, 0.5 ** (age / 4.0)))
+        # même poids moyen qu'avant (la régularisation reste calibrée) : seule la répartition dans le temps change
+        if self.poids and sum(self.poids):
+            r = sum(anciens) / sum(self.poids)
+            self.poids = [p * r for p in self.poids]
         yy = list(self.y)
         for k, c in enumerate(self.cles):
             if duels and c in duels:

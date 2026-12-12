@@ -13,6 +13,7 @@ S.ficheEnrichie = (vue, cle, d, m, equipe, o) => {
   if (!o.tv) { repartition($("[data-repartition]", vue), cle, o.t); ficheTechnique($("[data-tech]", vue), cle); }
   classementFilm(vue, cle, m, o.t);
   predictionFiche(vue, cle, o.t);
+  if (S.predCommune) S.predCommune($("[data-pred-commune]", vue), cle);     // « avec qui ? » : notes prédites des amis
   recosFilm($("[data-recos-film]", vue), cle);
   // les thèmes (mots-clés TMDB, en anglais) traduits en français ; chacun ouvre les films qui le partagent
   const mcs = $$(".ff-tags .mc", vue);

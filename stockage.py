@@ -28,7 +28,7 @@ PRIVEES = ("miroirs", "abonnements", "duels")          # sections jamais montré
 CHAMPS_TITRE = {"note", "coeur", "vu", "etiquettes", "citations", "detail", "collection", "prive", "affiche", "fond"}
 CHAMPS_JOURNAL = {"cle", "date", "note", "revision", "critique", "critique_privee", "ou", "prix", "avec", "version",
                   "prive", "coeur", "approx", "imax"}
-CHAMPS_PROFIL = {"nom", "bio", "banniere", "reglages", "accueil", "couleur", "photo", "lb", "photos_lb"}
+CHAMPS_PROFIL = {"nom", "bio", "banniere", "reglages", "accueil", "couleur", "photo", "lb", "photos_lb", "amis", "photo_perso", "palmares"}
 
 
 def maintenant():

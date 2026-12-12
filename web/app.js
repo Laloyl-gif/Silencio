@@ -42,6 +42,7 @@ S.initiales = nom => (nom || "?").split(/\s+/).map(m => m[0]).join("").slice(0, 
 // et celles des comptes Letterboxd suivis (par pseudo)
 S.photoDe = (id, u) => {
   const p = id && (id === S.etat?.appareil?.profil ? S.moi?.profil : S.amis?.[id]?.profil);
+  if (p?.photo_perso) return p.photo_perso;
   if (p?.photo) return p.photo;
   if (u) { const k = String(u); if (S.moi?.profil?.photos_lb?.[k]) return S.moi.profil.photos_lb[k];
     for (const a of Object.values(S.amis || {})) { if (a.profil?.lb && a.profil.lb.toLowerCase() === k.toLowerCase() && a.profil.photo) return a.profil.photo; if (a.profil?.photos_lb?.[k]) return a.profil.photos_lb[k]; } }
@@ -200,6 +201,39 @@ S.journalDe = (cle, doc = S.moi) => Object.entries(doc?.journal || {}).filter(([
 // la note proposée d'après la moyenne détaillée : demi-point le plus proche, mais plus généreux aux extrêmes
 // (≥ 9,3 → 10 · 9 à 9,3 → 9,5 · 8,6 à 9 → 9 ; en bas, plus doux : < 1 → 0,5 · 1 à 1,3 → 1)
 S.noteCoherente = md => md == null ? null : md >= 9.3 ? 10 : md >= 9 ? 9.5 : md >= 8.6 ? 9 : md < 1 ? 0.5 : md < 1.3 ? 1 : Math.round(md * 2) / 2;
+// mots-clés proposés à l'ajout d'un film : ceux choisis dans Réglages › Affichage, sinon tes 10 étiquettes les plus utilisées
+S.motsClesAjout = (dejaLa = []) => {
+  let l = S.reglage("mots_cles", null);
+  if (!l) {
+    const n = {};
+    Object.values(S.vivants(S.moi?.titres)).forEach(t => (t.etiquettes || []).forEach(k => { n[k] = (n[k] || 0) + 1; }));
+    l = Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, 10).map(x => x[0]);
+  }
+  return [...new Set([...l, ...(dejaLa || [])])];
+};
+// une couleur tirée de l'affiche (teinte dominante, éclaircie) pour les boutons et barres de la fiche
+S.couleurAffiche = chemin => {
+  document.body.style.removeProperty("--accent-affiche");
+  if (!chemin) return;
+  const img = new Image(); img.crossOrigin = "anonymous";
+  img.onload = () => {
+    try {
+      const c = document.createElement("canvas"); c.width = c.height = 24;
+      const x = c.getContext("2d"); x.drawImage(img, 0, 0, 24, 24);
+      const d = x.getImageData(0, 0, 24, 24).data;
+      let best = null, bs = -1;
+      for (let i = 0; i < d.length; i += 4) {       // le pixel le plus coloré (saturé et pas trop sombre)
+        const r = d[i], g = d[i + 1], b = d[i + 2], mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+        const sc = (mx - mn) * (mx / 255);
+        if (sc > bs) { bs = sc; best = [r, g, b]; }
+      }
+      if (!best || bs < 25) return;
+      const k = 200 / Math.max(...best);           // éclaircie : lisible sur fond sombre
+      document.body.style.setProperty("--accent-affiche", `rgb(${best.map(v => Math.min(255, Math.round(v * k))).join(",")})`);
+    } catch { /* image d'un autre site sans autorisation : on garde le blanc */ }
+  };
+  img.src = S.img(chemin, "w92");
+};
 S.reglage = (k, def) => (S.moi?.profil?.reglages || {})[k] ?? def;
 S.info = cle => S.base?.titres?.[cle] || S.infos[cle] || null;
 S.nomTitre = m => !m ? "…" : (S.reglage("titres", "fr") === "vo" ? (m.o || m.t) : (m.t || m.o)) || "…";
@@ -655,7 +689,9 @@ async function rendre(garderPosition) {
   const vue = $("#vue");
   const n = ++rendus;
   const y = window.scrollY;
-  vue.className = page.plein ? "plein" : "";
+  // fondu court seulement quand on change de page (pas quand la même page se redessine)
+  const nouvelle = rendre.derniere !== r.cle; rendre.derniere = r.cle;
+  vue.className = (page.plein ? "plein" : "") + (nouvelle && !garderPosition ? " entree" : "");
   document.body.classList.remove("avec-barre-film");
   S.theme && S.theme(r.nom);
   try {
@@ -698,6 +734,7 @@ window.addEventListener("hashchange", () => {
 S.aller = (h, essais = 0) => { if (ignorerPop && essais < 10) { setTimeout(() => S.aller(h, essais + 1), 50); return; } location.hash = h; };
 
 function majNav(nom) {
+  nom = { labo: "stats", objectifs: "decouvrir" }[nom] || nom;          // pages rangées sous une autre entrée du menu
   $$("[data-nav]").forEach(a => a.classList.toggle("actif", a.dataset.nav === nom || (nom === "recherche" && a.dataset.nav === "accueil" && a.closest("#barre-bas")) || (nom === "wrapped" && a.dataset.nav === "profil")));
 }
 function majChrome() {
@@ -754,6 +791,19 @@ function activerGlisse(racine) {
 S.activerGlisse = activerGlisse;
 
 // ------------------------------------------------------------------ recherche (partagée : page, ajout rapide, listes)
+// ressemblance de deux textes (0 à 1), d'après la distance d'édition (fautes de frappe, lettres oubliées)
+S.ressemblance = (a, b) => {
+  if (!a || !b) return 0;
+  b = b.slice(0, a.length + 3);
+  const m = a.length, n = b.length; let prec = Array.from({ length: n + 1 }, (_, j) => j);
+  for (let i = 1; i <= m; i++) {
+    const cour = [i];
+    for (let j = 1; j <= n; j++) cour[j] = Math.min(prec[j] + 1, cour[j - 1] + 1, prec[j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    prec = cour;
+  }
+  const d = Math.min(...prec.slice(Math.min(n, Math.max(0, m - 3))));
+  return 1 - d / Math.max(m, 1);
+};
 S.rechercheLocale = (q, max = 8) => {
   const n = s => (s || "").normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
   const qq = n(q); if (!qq) return [];
@@ -761,6 +811,16 @@ S.rechercheLocale = (q, max = 8) => {
   for (const [cle, m] of Object.entries({ ...S.infos, ...(S.base?.titres || {}) })) {
     if (vus.has(cle)) continue;
     if (n(m.t).includes(qq) || n(m.o).includes(qq)) { vus.add(cle); res.push(cle); }
+  }
+  // tolérance aux fautes : si presque rien, on garde les titres qui ressemblent (lettres communes dans l'ordre)
+  if (res.length < 2 && qq.length >= 4) {
+    const proches = [];
+    for (const [cle, m] of Object.entries({ ...S.infos, ...(S.base?.titres || {}) })) {
+      if (vus.has(cle)) continue;
+      const sim = Math.max(S.ressemblance(qq, n(m.t)), S.ressemblance(qq, n(m.o)));
+      if (sim >= 0.72) { vus.add(cle); proches.push([cle, sim]); }
+    }
+    res.push(...proches.sort((a, b) => b[1] - a[1]).slice(0, max).map(x => x[0]));
   }
   const score = c => (S.monTitre(c).vu ? 2 : 0) + (S.dansWatchlist(c) ? 1 : 0) + (n(S.info(c)?.t).startsWith(qq) ? 2 : 0);
   return res.sort((a, b) => score(b) - score(a)).slice(0, max);

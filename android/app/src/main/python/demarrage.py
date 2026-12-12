@@ -46,44 +46,101 @@ def _derniere_version(depot):
         return None
 
 
-def mettre_a_jour(base, depot):
-    code = os.path.join(base, "code")
-    fichier = os.path.join(base, "version.json")
-    try:
-        with open(fichier, encoding="utf-8") as f:
-            actuelle = json.load(f).get("version")
-    except (OSError, ValueError):
-        actuelle = None
-    present = os.path.isfile(os.path.join(code, "main.py"))
-    if not depot:
-        if present:
-            return code
-        raise RuntimeError("Application construite sans adresse de dépôt : reconstruis-la avec GitHub Actions.")
-    _dire("Recherche de la dernière version…")
-    version = _derniere_version(depot)
-    if version is None:
-        if present:
-            _dire("Hors ligne : dernière version téléchargée")
-            return code
-        raise RuntimeError("Pas d'Internet : la première ouverture a besoin d'Internet pour télécharger Silencio.")
-    if present and version == actuelle:
-        return code
-    _dire("Téléchargement de la dernière version…")
+def _telecharger(depot, version, dest):
     ref = version if not version.startswith("v:") else "refs/heads/main"
     data = _lire(f"https://codeload.github.com/{depot}/zip/{ref}", 90)
-    _dire("Installation…")
-    tmp = code + ".nouveau"
+    tmp = dest + ".tmp"
     shutil.rmtree(tmp, ignore_errors=True)
     with zipfile.ZipFile(io.BytesIO(data)) as z:
         z.extractall(tmp)
     dossiers = [d for d in os.listdir(tmp) if os.path.isdir(os.path.join(tmp, d))]
     racine = os.path.join(tmp, dossiers[0]) if len(dossiers) == 1 else tmp
-    shutil.rmtree(code, ignore_errors=True)
-    shutil.move(racine, code)
+    shutil.rmtree(dest, ignore_errors=True)
+    shutil.move(racine, dest)
     shutil.rmtree(tmp, ignore_errors=True)
-    with open(fichier, "w", encoding="utf-8") as f:
+
+
+def _version_installee(base):
+    try:
+        with open(os.path.join(base, "version.json"), encoding="utf-8") as f:
+            return json.load(f).get("version")
+    except (OSError, ValueError):
+        return None
+
+
+_PREPARATION = None
+
+
+def preparer(base, depot):
+    """En arrière-plan : si une nouvelle version est en ligne, elle est téléchargée à côté (code.pret), prête à
+    remplacer l'ancienne au prochain démarrage, sans attendre le réseau."""
+    global _PREPARATION
+    import threading
+    if not depot or (_PREPARATION and _PREPARATION.is_alive()):
+        return
+
+    def faire():
+        try:
+            version = _derniere_version(depot)
+            pret = os.path.join(base, "code.pret")
+            try:
+                with open(os.path.join(base, "pret.json"), encoding="utf-8") as f:
+                    deja = json.load(f).get("version")
+            except (OSError, ValueError):
+                deja = None
+            if not version or version == _version_installee(base) or (deja == version and os.path.isdir(pret)):
+                return
+            _telecharger(depot, version, pret)
+            with open(os.path.join(base, "pret.json"), "w", encoding="utf-8") as f:
+                json.dump({"version": version}, f)
+        except Exception:  # noqa: BLE001  (hors ligne : on réessaiera)
+            pass
+    _PREPARATION = threading.Thread(target=faire, daemon=True)
+    _PREPARATION.start()
+
+
+def mettre_a_jour(base, depot):
+    """Démarrage rapide : on lance tout de suite la version déjà installée (en prenant d'abord la nouvelle si elle a
+    été préparée en arrière-plan) ; la recherche de mise à jour se fait ensuite, sans faire attendre."""
+    code = os.path.join(base, "code")
+    present = os.path.isfile(os.path.join(code, "main.py"))
+    pret, fpret = os.path.join(base, "code.pret"), os.path.join(base, "pret.json")
+    if os.path.isfile(os.path.join(pret, "main.py")) and os.path.isfile(fpret):
+        _dire("Installation de la nouvelle version…")
+        try:
+            with open(fpret, encoding="utf-8") as f:
+                version = json.load(f).get("version")
+            shutil.rmtree(code, ignore_errors=True)
+            shutil.move(pret, code)
+            with open(os.path.join(base, "version.json"), "w", encoding="utf-8") as f:
+                json.dump({"version": version}, f)
+            os.remove(fpret)
+            present = True
+        except (OSError, ValueError):
+            pass
+    if present:
+        preparer(base, depot)
+        return code
+    if not depot:
+        raise RuntimeError("Application construite sans adresse de dépôt : reconstruis-la avec GitHub Actions.")
+    # première ouverture : il faut télécharger Silencio maintenant
+    _dire("Téléchargement de Silencio…")
+    version = _derniere_version(depot)
+    if version is None:
+        raise RuntimeError("Pas d'Internet : la première ouverture a besoin d'Internet pour télécharger Silencio.")
+    _telecharger(depot, version, code)
+    with open(os.path.join(base, "version.json"), "w", encoding="utf-8") as f:
         json.dump({"version": version}, f)
     return code
+
+
+def a_mettre_a_jour(base, depot):
+    """« 1 » si une nouvelle version est prête (téléchargée en arrière-plan) : l'appli redémarre alors toute seule,
+    en un instant. Sinon on relance la préparation (elle ne fait rien si tout est à jour)."""
+    if os.path.isfile(os.path.join(base, "code.pret", "main.py")) and os.path.isfile(os.path.join(base, "pret.json")):
+        return "1"
+    preparer(base, depot)
+    return "0"
 
 
 def nouvelle_appli(depot, numero):
@@ -134,6 +191,10 @@ def lien_partage(texte):
     """Un lien IMDb, Letterboxd ou TMDB partagé (ou ouvert) vers Silencio : la page à ouvrir, ou « »."""
     import re
     texte = texte or ""
+    # invitation d'un ami Silencio (QR code ou lien) : silencio://invitation?… ou …/invitation.html#…
+    m = re.search(r"(?:silencio://invitation\?|/invitation(?:\.html)?[#?])(\S+)", texte)
+    if m:
+        return "#/invitation?d=" + urllib.parse.quote(m.group(1), safe="")
     m = re.search(r"https?://\S+", texte)
     if m and re.search(r"imdb\.com|letterboxd\.com|boxd\.it|themoviedb\.org", m.group(0)):
         return "#/ouvrir?url=" + urllib.parse.quote(m.group(0), safe="")

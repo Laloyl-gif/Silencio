@@ -2,6 +2,7 @@ package fr.silencio.app;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.AlarmManager;
 import android.app.AlertDialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
@@ -20,6 +21,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.webkit.PermissionRequest;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -62,6 +64,8 @@ public class MainActivity extends Activity {
     private String base = "";
     private String lienEnAttente = "";
     private ValueCallback<Uri[]> rappelFichier;
+    private PermissionRequest demandeCamera;
+    private long derniereVerif = 0;
     private double notifsDepuis = System.currentTimeMillis() / 1000.0;
     private int numeroNotif = 1;
 
@@ -87,6 +91,18 @@ public class MainActivity extends Activity {
         s.setUserAgentString(s.getUserAgentString() + " SilencioApp/" + BuildConfig.VERSION_CODE);
         web.setBackgroundColor(FOND);
         web.setWebChromeClient(new WebChromeClient() {
+            @Override   // appareil photo pour scanner le QR code d'un ami (demandé seulement à ce moment-là)
+            public void onPermissionRequest(PermissionRequest r) {
+                ui.post(() -> {
+                    if (Build.VERSION.SDK_INT < 23 || checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED) {
+                        r.grant(r.getResources());
+                    } else {
+                        demandeCamera = r;
+                        requestPermissions(new String[]{Manifest.permission.CAMERA}, 2);
+                    }
+                });
+            }
+
             @Override   // <input type="file"> : imports Letterboxd / IMDb
             public boolean onShowFileChooser(WebView v, ValueCallback<Uri[]> rappel, FileChooserParams p) {
                 if (rappelFichier != null) rappelFichier.onReceiveValue(null);
@@ -326,6 +342,41 @@ public class MainActivity extends Activity {
             return;
         }
         super.onActivityResult(code, resultat, donnees);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] perms, int[] res) {
+        if (code == 2 && demandeCamera != null) {
+            if (res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED) demandeCamera.grant(demandeCamera.getResources());
+            else demandeCamera.deny();
+            demandeCamera = null;
+        }
+    }
+
+    /** En revenant dans l'appli : si une nouvelle version de Silencio a été publiée, l'appli redémarre toute seule
+     *  (plus besoin de forcer l'arrêt). Vérifié au plus toutes les 2 minutes. */
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (!pret || module == null || System.currentTimeMillis() - derniereVerif < 120000) return;
+        derniereVerif = System.currentTimeMillis();
+        new Thread(() -> {
+            try {
+                String r = module.callAttr("a_mettre_a_jour", getFilesDir().getAbsolutePath(), BuildConfig.DEPOT).toString();
+                if ("1".equals(r)) ui.post(this::redemarrer);
+            } catch (Throwable ignore) {
+            }
+        }).start();
+    }
+
+    private void redemarrer() {
+        message.setText("Mise à jour de Silencio…");
+        accueil.setVisibility(View.VISIBLE);
+        web.setVisibility(View.INVISIBLE);
+        Intent i = new Intent(this, MainActivity.class);
+        PendingIntent pi = PendingIntent.getActivity(this, 999, i, PendingIntent.FLAG_CANCEL_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        ((AlarmManager) getSystemService(Context.ALARM_SERVICE)).set(AlarmManager.RTC, System.currentTimeMillis() + 400, pi);
+        ui.postDelayed(() -> { finishAffinity(); System.exit(0); }, 150);
     }
 
     @Override

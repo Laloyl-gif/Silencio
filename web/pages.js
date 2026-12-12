@@ -239,6 +239,7 @@ P.accueil = async (vue) => {
     <div data-blocs>
     ${journal.length ? `<div class="section" data-tableau></div>` : ""}
     <div class="section" data-alertes-pred hidden></div>
+    <div class="section" data-avec-toi hidden></div>
     <div class="section" data-fil-amis hidden></div>
     <div class="section" data-anniv hidden></div>
     <div class="section" data-au-cine hidden></div>
@@ -249,6 +250,7 @@ P.accueil = async (vue) => {
   const t = $("[data-tirage]", vue); if (t) t.onclick = () => tirage();
   const tb = $("[data-tableau]", vue); if (tb) tableauDeBord(tb);
   filAmis($("[data-fil-amis]", vue));
+  if (S.vusAvecToi) S.vusAvecToi($("[data-avec-toi]", vue));
   auCinema($("[data-au-cine]", vue));
   // à surveiller : les films très bien prédits de tes suivis et de tes sagas, annoncés ou qui sortent bientôt
   S.api("/api/alertes-pred").then(d => {
@@ -497,6 +499,7 @@ function rendreTitre(vue, cle, data) {
         ${suivant && vus ? `<p class="mini" style="margin:6px 0 10px">Suivant : <a href="#/titre/m:${suivant.id}"><b>${esc(suivant.title)}</b></a> (${suivant.release_date.slice(0, 4)})</p>` : ""}
         <div class="prog-rangee">${data.collection.parts.sort((a, b) => (a.release_date || "9").localeCompare(b.release_date || "9")).map(p => S.vignette(S.retenir(p, "movie"), { vu: S.monTitre("m:" + p.id).vu })).join("")}</div></section>`; })() : ""}
     <section class="ff-section" data-prediction hidden></section>
+    <section class="ff-section" data-pred-commune hidden></section>
     <section class="ff-section" data-bo hidden></section>
     ${!tv ? `<section class="ff-section" data-repartition hidden></section>` : ""}
     ${!tv ? `<section class="ff-section" data-amis-lb hidden></section>` : ""}
@@ -519,6 +522,7 @@ function rendreTitre(vue, cle, data) {
     <button class="texte-action ${wl ? "actif" : ""}" data-wl>${wl ? "Dans ta watchlist" : "Watchlist"}</button>
     <button class="texte-action" data-plus-film>Plus</button>
   </nav>`;
+  S.couleurAffiche(d.poster_path);
   document.body.classList.add("avec-barre-film");
   if (d.poster_path) S.couleursAffiche(S.img(d.poster_path, "w92")).then(c => {
     if (!c || !location.hash.includes(cle)) return;
@@ -601,7 +605,7 @@ function monJournal(z, cle, t, journal) {
   const ou = j => j.ou?.type === "cinema" ? `au ${esc(j.ou.cinema || "cinéma")}${j.ou.salle ? `, salle ${esc(j.ou.salle)}` : ""}` : j.ou?.nom ? `sur ${esc(j.ou.nom)}` : "";
   z.innerHTML = `${journal.length ? journal.map(j => `<button class="toi-vis" data-j="${j.id}"><span class="toi-date">${esc(S.fmtDateP(j.date))}</span><span class="toi-det">${[(n => n === 1 ? "1er visionnage" : n ? `${n}e visionnage` : "")(S.numVis().j[j.id]), ou(j), j.version, (j.avec || []).length ? "avec " + esc(j.avec.map(a => S.amis[a]?.profil?.nom || a).join(", ")) : ""].filter(Boolean).join(", ")}${!j.ou || (j.approx && j.date) ? `<em class="toi-completer">${j.approx && j.date ? "date approximative, " : ""}ajouter le lieu, la version…</em>` : ""}</span>${j.note != null ? `<span class="toi-note">${S.fmtNote(j.note)}</span>` : ""}<span class="toi-modifier">Modifier</span>${j.critique ? `<span class="toi-critique">${esc(j.critique)}</span>` : ""}</button>`).join("")
       : t.vu ? `<button class="toi-vis" data-sans-date><span class="toi-date">Vu</span><span class="toi-det">sans date dans ton journal<em class="toi-completer">ajouter la date, le cinéma, la version…</em></span><span class="toi-modifier">Compléter</span></button>` : `<p class="toi-vide">Pas encore dans ton journal.</p>`}
-    ${det.length ? `<dl class="prog-equipe" style="margin-top:10px">${det.map(([k, v]) => `<dt>${esc(LIB[k] || k)}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}
+    ${det.length && !document.querySelector(".ff-crit-c") ? `<dl class="prog-equipe" style="margin-top:10px">${det.map(([k, v]) => `<dt>${esc(LIB[k] || k)}</dt><dd>${v}</dd>`).join("")}</dl>` : ""}
     ${et.length ? `<p class="toi-etiquettes">${et.map(e => `<span><a href="#/etiquette/${encodeURIComponent(e)}">${esc(e)}</a> <button data-et-suppr="${esc(e)}" aria-label="Retirer">×</button></span>`).join(", ")}</p>` : ""}
     <div class="toi-actions"><button data-et>+ Étiquette</button><button data-prive>${t.prive ? "Montrer aux amis" : "Cacher aux amis"}</button>${t.vu || journal.length || t.note != null ? `<button data-suppr-titre>Retirer</button>` : ""}</div>`;
   $$("[data-j]", z).forEach(l => l.onclick = () => S.ouvrirAjout(cle, journal.find(j => j.id === l.dataset.j)));

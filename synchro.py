@@ -157,7 +157,17 @@ class Synchro:
         g = self.reglages
         fichiers = self._lister()
         shas_amis = memo.setdefault("amis", {})
+        shas_tp = memo.setdefault("twinpicks", {})
         for nom, sha in fichiers.items():
+            if nom.endswith(".twinpicks.json") and shas_tp.get(nom) != sha:   # le palmarès Twin Picks d'un compte
+                try:
+                    tp = json.loads(self._lire(nom).decode("utf-8"))
+                    os.makedirs(os.path.join(config.CACHE, "twinpicks"), exist_ok=True)
+                    ecrire_json(os.path.join(config.CACHE, "twinpicks", nom[:-15] + ".json"), tp)
+                    shas_tp[nom] = sha
+                except (ValueError, OSError, ErreurHTTP):
+                    pass
+                continue
             if not nom.endswith(".json.gz"):
                 continue
             ident = nom[:-8]
