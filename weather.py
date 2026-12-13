@@ -152,7 +152,7 @@ class Weather:
         n_imdb = imdb.note(m.get("im") or (d.get("external_ids") or {}).get("imdb_id"))
         n_lb = self.app.note_letterboxd(cle) if film else None
         date = d.get("release_date") or d.get("first_air_date") or ""
-        mots = [k.get("name") for k in ((d.get("keywords") or {}).get("keywords") or (d.get("keywords") or {}).get("results") or [])][:12]
+        mots = [k.get("name") for k in ((d.get("keywords") or {}).get("keywords") or (d.get("keywords") or {}).get("results") or [])][:30]
         out = {
             "cle": cle, "t": d.get("title") or d.get("name") or m.get("t") or cle,
             "to": d.get("original_title") or d.get("original_name") or "",
