@@ -23,6 +23,7 @@ from reseau import ErreurHTTP, requete
 from stockage import ecrire_json, lire_json
 
 DEPOT_DEFAUT = "Laloyl-gif/Weather-Advice"
+LOURDS = ("s", "cmt", "ba", "b", "im")      # v49 : ce qui ne sert qu'à la fiche ouverte (data/details.json)
 DELAI_MIN = 90               # v46 : au plus une publication automatique toutes les 90 secondes (le site lit GitHub en direct)
 
 
@@ -206,6 +207,22 @@ class Weather:
         return {"nom": "Weather Advice", "auteur": nom, "liste": liste.get("nom"), "canal": self.canal(),
                 "maj": time.strftime("%d/%m/%Y"), "films": films}, catalogue
 
+    def avis_publics(self):
+        """v49 : les notes et petits avis des visiteurs qui ont accepté de les montrer aux autres (case dans Mes films
+        du site) : {clé: [{q: prénom, n: note sur 10, a: avis}]}."""
+        d = (lire_json(self._f_suivi(), {}) or {}).get("personnes", {})
+        noms = {k: (v or {}).get("nom") or k for k, v in self.personnes().items()}
+        r = {}
+        for slug, pe in d.items():
+            if not pe.get("public") or slug not in noms:
+                continue
+            prenom = str(noms[slug]).split(" ")[0][:20]
+            for c, n in (pe.get("vus") or {}).items():
+                a = (pe.get("avis") or {}).get(c, "")
+                if n or a:
+                    r.setdefault(c, []).append({"q": prenom, "s": slug, **({"n": n} if n else {}), **({"a": a} if a else {})})
+        return r
+
     def signature(self):
         doc = self.app.stock.doc or {}
         lid = self.reglages["liste"]
@@ -216,7 +233,8 @@ class Weather:
         nb = sum(1 for t in titres.values() if t.get("note"))
         # v46 : un film ajouté pour une personne dans le mode éditeur du site part aussi tout de suite
         pour = sorted({c for p in self.personnes().values() for c in p.get("films") or [] if isinstance(c, str)})
-        return hashlib.sha1(json.dumps([lid, self.reglages["depot"], items, notes, nb, pour, time.strftime("%Y-%W")]).encode()).hexdigest()
+        avis = hashlib.sha1(json.dumps(self.avis_publics(), sort_keys=True).encode()).hexdigest()[:10]
+        return hashlib.sha1(json.dumps([lid, self.reglages["depot"], items, notes, nb, pour, avis, time.strftime("%Y-%W")]).encode()).hexdigest()
 
     def _message(self, e):
         """Une erreur GitHub dite en clair, avec quoi faire."""
@@ -347,6 +365,7 @@ class Weather:
                                 except ValueError:
                                     pass
                     if int(x.get("i") or 0) == 0:
+                        pe["public"] = bool(x.get("pub"))          # v49 : montre ses notes et avis aux autres visiteurs
                         pe["vus"] = {}
                         pe["envies"] = [c for c in str(x.get("env") or "").split(",") if re.fullmatch(r"[mt]:\d+", c)]
                     pe["vus"].update(vus)
@@ -428,14 +447,14 @@ class Weather:
         return {"personnes": sortie, "canal": bool(self.reglages["canal"])}
 
     # ---- publication
-    def publier(self, forcer=False):
+    def publier(self, forcer=False, vite=False):
         if not self.reglages["liste"] or not self.app.synchro.active:
             return {"ok": False, "raison": "inactif"}
         if not self.verrou.acquire(blocking=False):
             return {"ok": False, "raison": "en cours"}
         try:
             sig = self.signature()
-            if not forcer and (sig == self.etat["sig"] or time.time() - self.etat["derniere"] < DELAI_MIN):
+            if not forcer and (sig == self.etat["sig"] or (not vite and time.time() - self.etat["derniere"] < DELAI_MIN)):
                 return {"ok": True, "inchange": True}
             _, brut = self._lire("data/edits.json")
             try:
@@ -444,6 +463,16 @@ class Weather:
                 edits = {}
             donnees, catalogue = self.contenu(edits)
             enc = lambda x: json.dumps(_propre(x), ensure_ascii=False, separators=(",", ":"), allow_nan=False).encode("utf-8")  # noqa: E731
+            # v49 : site allégé. La liste garde ce qui sert aux affiches, aux filtres et aux notes prédites ; le synopsis,
+            # ton avis, la bande-annonce, l'image de fond et le lien IMDb partent dans details.json, lu à la première fiche
+            details = {}
+            for f in donnees["films"]:
+                d = {k: f.pop(k) for k in LOURDS if k in f}
+                if d:
+                    details[f["cle"]] = d
+            donnees["details"] = 1
+            donnees["avis"] = self.avis_publics()
+            self._ecrire("data/details.json", enc(details), "Silencio : fiches détaillées")
             a = self._ecrire("data/silencio.json", enc(donnees), "Silencio : liste de conseils")
             b = self._ecrire("data/catalogue.json", enc(catalogue), "Silencio : catalogue")
             if not brut:

@@ -64,6 +64,12 @@ for cle, note in [("m:1018", 8), ("m:496243", 9.5), ("m:843", 9), ("m:290", 6), 
     lily.action("journal", {"entree": {"cle": cle, "date": f"2026-{random.randint(1, 11):02d}-{random.randint(1, 28):02d}", "note": note, "critique": "Superbe." if note > 8.5 else ""}})
 for c in ("m:329865", "m:11423", "m:30018", "m:46738"):
     lily.action("watchlist", {"cle": c, "val": True})
+import base64 as _b64  # noqa: E402
+from PIL import Image as _Img  # noqa: E402
+import io as _io  # noqa: E402
+_buf = _io.BytesIO(); _Img.new("RGB", (96, 96), (190, 60, 90)).save(_buf, "JPEG")
+PHOTO_LILY = "data:image/jpeg;base64," + _b64.b64encode(_buf.getvalue()).decode()
+lily.action("profil", {"champs": {"photo_perso": PHOTO_LILY}})          # v49 : photo de profil d'une amie
 Synchro(lily).cycle()
 
 erreurs = []
@@ -115,6 +121,7 @@ with sync_playwright() as p:
     pg = tel.new_page()
     pg.on("console", lambda m: erreurs.append(("tel", m.text)) if m.type == "error" else None)
     pg.on("pageerror", lambda e: erreurs.append(("tel", str(e))))
+    pg.on("response", lambda r: print("HTTP", r.status, r.url) if r.status >= 500 else None)
     pg.goto(URL)
     pg.wait_for_selector(".accueil-profil")
     # écran de connexion, puis création du compte (avec un fichier de compte pour les comptes reliés)
@@ -616,6 +623,49 @@ with sync_playwright() as p:
     pp.wait_for_timeout(500)
     assert any(g.get("phrase") for g in api("/api/etat")["profil"]["graphiques"].values()), "graphique en phrase épinglé"
     capture(pp, "46_pc_stats_phrase")
+    # v49 : fautes de frappe et personnes croisées (« moyenne des films de Spielberg avec Tom Hanks »)
+    r = pp.evaluate("""() => { const r = Silencio.statsPhrase("moyenn des film de lynhc avec naomi wats"); return r && { compris: r.compris, corr: r.corrections, n: r.series.length }; }""")
+    assert r and any("lynch" in (c or "").lower() for c in r["compris"]) and any("watts" in (c or "").lower() for c in r["compris"]), ("personnes croisées comprises malgré les fautes", r)
+    assert r["corr"], ("corrections signalées", r)
+    pp.fill("[data-sp-q]", "moyenn des film de lynhc avec naomi wats")
+    pp.wait_for_selector("[data-sp-res] .sp-corr", timeout=8000)
+    pp.wait_for_selector("[data-sp-res] .sp-films .ligne, [data-sp-res] .sp-films a", timeout=8000)
+    capture(pp, "46b_pc_stats_phrase_fautes")
+    pp.fill("[data-sp-q]", "moy")
+    pp.wait_for_timeout(400)
+    assert pp.locator("[data-sp-sugg]").count() > 0, "suggestions pendant la frappe"
+    # v49 : frise des années de sortie
+    pp.goto(URL + "/#/stats?o=annees")
+    pp.wait_for_selector(".frise-an:not(.vide)", timeout=8000)
+    an = pp.locator(".frise-an:not(.vide)").first
+    num = an.get_attribute("data-an")
+    an.click()
+    pp.wait_for_selector(".frise-detail h3", timeout=5000)
+    assert pp.locator(".frise-detail h3").inner_text().strip() == num, "clic sur une année : ses films"
+    assert pp.locator(".frise-detail a, .frise-detail .ligne").count() > 0, "films de l'année listés"
+    capture(pp, "48_pc_stats_annees")
+    # v49 : « + Liste » dans la fenêtre de notation
+    lid0 = next(iter(k for k, v in api("/api/etat")["profil"]["listes"].items() if not v.get("x") and not v.get("auto") and not v.get("regles")), None)
+    pp.evaluate("Silencio.ouvrirAjout('m:1018')")
+    pp.wait_for_selector(".modale [data-aj-plus-liste]", timeout=6000)
+    pp.click(".modale [data-aj-plus-liste]")
+    try:
+        pp.wait_for_selector(".modale [data-aj-listes-choix]:not([hidden])", timeout=4000)
+    except Exception:
+        print("DEBUG erreurs", erreurs, pp.locator(".modale").count(), pp.evaluate("document.querySelector('.modale [data-aj-listes]')?.outerHTML?.slice(0,400)"))
+        raise
+    pp.fill(".modale [data-aj-nl]", "Test v49")
+    pp.click(".modale [data-aj-creer]")
+    pp.wait_for_timeout(1200)
+    assert any(v.get("nom") == "Test v49" and "m:1018" in v.get("items", []) for v in api("/api/etat")["profil"]["listes"].values()), "liste créée depuis la notation"
+    if lid0:
+        pp.click(".modale [data-aj-plus-liste]")
+        pp.check(f".modale [data-aj-lc='{lid0}']")
+        pp.wait_for_timeout(1200)
+        assert "m:1018" in api("/api/etat")["profil"]["listes"][lid0]["items"], "film ajouté à une liste existante"
+    capture(pp, "49_pc_ajout_listes")
+    pp.keyboard.press("Escape")
+    pp.wait_for_timeout(400)
     pp.goto(URL + "/#/")
     pp.wait_for_selector("[data-recherche]")
     pp.fill("[data-recherche]", "mes 5 meilleurs films de Lynch")
@@ -694,7 +744,10 @@ with sync_playwright() as p:
     pp.reload()
     voir_bloc(pp, "crit_moy")
     pp.wait_for_selector("[data-bloc=crit_moy] .barre-h")
-    pp.wait_for_timeout(500)
+    try:                                  # v49 : la page s'ouvre d'abord avec la copie gardée, puis se met à jour
+        pp.wait_for_function("document.querySelectorAll('[data-bloc=crit_moy] .barre-h').length >= 4", timeout=8000)
+    except Exception:
+        voir_bloc(pp, "crit_moy"); pp.wait_for_timeout(1500)
     assert pp.locator("[data-bloc=crit_moy] .barre-h").count() >= 4, "moyennes par critère"
     capture(pp, "34_pc_stats_criteres", plein=True)
     api("/api/action", {"type": "abonnement", "abonnement": {"nom": "Pathé", "prix": 21.9, "debut": "2026-09", "fin": "", "sauf": ["2026-10"]}})
@@ -1151,6 +1204,17 @@ with sync_playwright() as p:
     assert api("/api/etat")["profil"]["profil"]["amis"] == ["lily"] and "lily" in api("/api/etat")["amis"], "liste d'amis explicite"
     pc = api("/api/pred-commune?cles=m:1018,m:550&qui=moi,lily")["r"]
     assert "m:1018" in pc and "moi" in pc["m:1018"]["notes"], pc
+    # v49 : état allégé (amis renvoyés seulement s'ils ont changé, photos servies à part, réponses compressées)
+    e1 = api("/api/etat")
+    assert e1.get("amis_sig") and "lily" in e1["amis"], "signature des amis"
+    ph = e1["amis"]["lily"]["profil"].get("photo_perso", "")
+    assert ph.startswith("/api/photo/lily"), ("photo d'ami servie par URL, pas en data:", ph[:40])
+    e2 = api("/api/etat?amis_sig=" + e1["amis_sig"])
+    assert e2.get("amis_inchanges") and "amis" not in e2, "amis inchangés : pas renvoyés"
+    with urllib.request.urlopen(URL + ph, timeout=10) as r:
+        assert r.headers.get("Content-Type", "").startswith("image/") and len(r.read()) > 100, "photo d'ami lisible"
+    with urllib.request.urlopen(urllib.request.Request(URL + "/app.js", headers={"Accept-Encoding": "gzip"}), timeout=30) as r:
+        assert r.headers.get("Content-Encoding") == "gzip", "grosse réponse compressée"
     pp.goto(URL + "/#/amis"); pp.reload()
     pp.wait_for_selector("[data-inviter]", timeout=6000)
     pp.locator("[data-inviter]").click()
@@ -1255,6 +1319,20 @@ with sync_playwright() as p:
         pt.wait_for_timeout(900)
         capture(pt, f"61_tel_wrapped_{k}")
     assert pt.evaluate("location.hash").startswith("#/wrapped"), "toucher le bord droit fait défiler le Wrapped"
+    # v49 : pages principales au téléphone, photos des amis comprises
+    for nom, h in [("accueil", "#/"), ("amis", "#/amis"), ("profil_lily", "#/profil/lily"), ("fiche", "#/titre/m:1018"),
+                   ("stats_annees", "#/stats?o=annees"), ("predites", "#/decouvrir/predites"), ("listes", "#/listes"), ("journal", "#/journal")]:
+        pt.goto(URL + "/" + h)
+        pt.wait_for_timeout(2500)
+        capture(pt, "62_tel_" + nom, plein=True)
+        c = pt.evaluate(CHEV)
+        d = pt.evaluate(DEBORDE)
+        if c or d:
+            chevauchements[nom] = (c, d)
+        cassees = pt.evaluate("[...document.images].filter(i => i.complete && i.src.includes('/api/photo/') && !i.naturalWidth).map(i => i.src)")
+        assert not cassees, ("photo d'ami cassée", nom, cassees)
+    pt.goto(URL + "/#/amis"); pt.wait_for_timeout(2000)
+    assert pt.evaluate("[...document.images].some(i => i.src.includes('/api/photo/lily') && i.naturalWidth > 0)"), "photo de Lily affichée (page Amis, téléphone)"
     print("Chevauchements (téléphone) :", json.dumps(chevauchements, ensure_ascii=False, indent=1) if chevauchements else "aucun")
     nav2.close()
 

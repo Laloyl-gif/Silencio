@@ -595,13 +595,32 @@ function predites(z, params = {}) {
       <div class="filtres" style="margin-bottom:12px"><div class="segments" data-type><button data-v="m" class="${type === "m" ? "actif" : ""}">Films</button><button data-v="t" class="${type === "t" ? "actif" : ""}">Séries</button></div>
       ${liste !== "filmos" ? `<label class="pf-toggle"><input type="checkbox" data-pf ${S.filtresMemo.predites_pf ? "checked" : ""}> Sur mes plateformes</label>` : ""}
       ${type === "m" && liste !== "filmos" ? `<div class="segments" data-fmt><button data-v="long" class="${fmt === "long" ? "actif" : ""}">Longs métrages</button><button data-v="long_docu" class="${fmt === "long_docu" ? "actif" : ""}">+ documentaires</button><button data-v="tout" class="${fmt === "tout" ? "actif" : ""}">Tout</button></div>` : ""}</div>
+      ${liste !== "filmos" && Object.keys(S.amis || {}).length ? `<div class="filtres pred-amis" style="margin-bottom:12px"><span class="mini discret">Avec</span>${Object.entries(S.amis).map(([id, a]) => `<button class="puce${(S.filtresMemo.predites_amis || []).includes(id) ? " actif" : ""}" data-pred-ami="${esc(id)}">${S.avatar(id, a.profil?.nom || id, 20)}${esc((a.profil?.nom || id).split(" ")[0])}</button>`).join("")}</div>` : ""}
       ${liste === "filmos" ? `<div class="section" data-filmos-aimer></div>` : `<p class="mini discret" data-intro style="margin:0 0 12px">${INTRO_PRED[liste]}</p><div class="grille" data-grille></div><div class="sentinelle" data-sentinelle></div>`}`;
+    $$("[data-pred-ami]", z).forEach(b => b.onclick = () => { const l = S.filtresMemo.predites_amis || [], id = b.dataset.predAmi;
+      S.filtresMemo.predites_amis = l.includes(id) ? l.filter(x => x !== id) : [...l, id]; peindre(); });
     $$("[data-liste] button", z).forEach(b => b.onclick = () => { liste = S.filtresMemo.predites_liste = b.dataset.v; peindre(); });
     $$("[data-type] button", z).forEach(b => b.onclick = () => { type = S.filtresMemo.predites_type = b.dataset.v; if (type === "t" && liste === "filmos") liste = "top"; peindre(); });
     $$("[data-fmt] button", z).forEach(b => b.onclick = () => { fmt = S.filtresMemo.predites_fmt = b.dataset.v; peindre(); });
     const cpf = $("[data-pf]", z); if (cpf) cpf.onchange = () => { S.filtresMemo.predites_pf = cpf.checked; peindre(); };
     if (liste === "filmos") { filmosAimer($("[data-filmos-aimer]", z)); return; }
     const grille = $("[data-grille]", z), sent = $("[data-sentinelle]", z), intro = $("[data-intro]", z);
+    // v49 : avec des amis choisis, les mêmes titres classés par votre note commune (celle d'un « à voir ensemble »)
+    const avec = S.filtresMemo.predites_amis || [];
+    if (avec.length) {
+      grille.innerHTML = S.chargement(); sent.remove();
+      chargerPredites(type, fmt, liste, 0, 150).then(async d => {
+        const l = d.r || [];
+        if (!l.length) { grille.outerHTML = S.vide("Rien pour l'instant"); return; }
+        const r = await S.api(`/api/pred-commune?cles=${l.map(x => x.cle).join(",")}&qui=${["moi", ...avec].join(",")}`).catch(() => null);
+        if (!grille.isConnected) return;
+        const c = r?.r || {};
+        const tri = l.filter(x => c[x.cle]?.commune != null).sort((a, b) => c[b.cle].commune - c[a.cle].commune);
+        intro.textContent = `Les ${tri.length} meilleurs titres pour toi et ${avec.map(id => S.amis[id]?.profil?.nom?.split(" ")[0] || id).join(", ")}, classés par votre note commune (elle baisse quand l'un de vous risque de ne pas aimer).`;
+        grille.innerHTML = tri.map(x => S.vignette(x.cle, { badge: `ensemble ${S.fmtNote(c[x.cle].commune)}`, info: Object.entries(c[x.cle].notes || {}).map(([q, n]) => `${q === "moi" ? "toi" : (S.amis[q]?.profil?.nom || q).split(" ")[0]} ${S.fmtNote(n)}`).join(", ") })).join("") || S.vide("Pas de note commune pour l'instant");
+      });
+      return;
+    }
     const e = S.memo[cle()] = S.memo[cle()] || { r: [], suite: true, attente: 0 };
     const info = x => liste === "surprises" ? `+${S.fmtNote(x.ecart)} sur le public (${S.fmtNote(x.pub)})` : liste === "avenir" ? (x.ds ? S.fmtDateP(x.ds) : "date inconnue") : (x.pour || []).slice(0, 2).join(", ");
     const ajouter = l => grille.insertAdjacentHTML("beforeend", l.map(x => S.vignette(x.cle, { info: info(x) })).join(""));

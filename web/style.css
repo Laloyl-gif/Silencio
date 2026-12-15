@@ -2266,3 +2266,43 @@ body[data-theme=film] .ff-jauge i, body[data-theme=film] .ff-crit-l u, body[data
   .ff-tete { align-items: start; }
   .ff-tete .ff-titres h1 { overflow-wrap: anywhere; }
 }
+
+/* v49 : les affiches hors de l'écran ne sont ni dessinées ni mises en page (grandes grilles beaucoup plus fluides) */
+.grille > .vignette, .lignes > .ligne { content-visibility: auto; contain-intrinsic-size: auto 260px; }
+.lignes > .ligne { contain-intrinsic-size: auto 64px; }
+
+/* v49 : frise des années de sortie (Stats › Années) */
+.frise-decennies { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.frise { display: flex; align-items: flex-end; gap: 3px; height: 190px; overflow-x: auto; overflow-y: hidden; padding: 6px 2px 0; scroll-snap-type: x proximity; -webkit-overflow-scrolling: touch; }
+.frise-an { flex: 0 0 26px; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; gap: 4px; padding: 0; background: none; border: 0; cursor: pointer; scroll-snap-align: center; color: inherit; }
+.frise-an .frise-barre { width: 100%; border-radius: 2px 2px 0 0; transition: filter .15s, outline-color .15s; outline: 2px solid transparent; outline-offset: 1px; }
+.frise-an:hover .frise-barre { filter: brightness(1.25); }
+.frise-an.actif .frise-barre { outline-color: #fff; }
+.frise-an.vide { cursor: default; }
+.frise-an .frise-lib { height: 16px; font-size: 11px; color: var(--texte-2); white-space: nowrap; font-variant-numeric: tabular-nums; }
+.frise-an.actif .frise-lib { color: #fff; font-weight: 700; }
+.frise-legende { margin-top: 6px; }
+.frise-detail { margin-top: 16px; }
+.frise-detail h3 { font: 600 28px/1.1 var(--police-titre, inherit); margin: 0 0 6px; }
+@media (max-width: 699px) { .frise-an { flex-basis: 30px; } .frise { height: 170px; } }
+
+.sp-sugg { margin: 8px 0 4px; }
+.sp-sugg:empty { display: none; }
+.sp-corr { margin: 0 0 6px; }
+.sp-films { margin-top: 12px; }
+.sp-nuage { margin: 8px 0 6px; }
+
+.rr-sugg .rr-ico, .rr-sugg .rr-portrait { width: 34px; height: 34px; flex: none; border-radius: 2px; background: rgba(255,255,255,.08); display: grid; place-items: center; object-fit: cover; }
+.rr-sugg .rr-portrait { border-radius: 50%; }
+.rr-sugg .rr-ico svg { width: 18px; height: 18px; }
+
+.pred-amis { align-items: center; gap: 6px; }
+.pred-amis .puce { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; }
+.pred-amis .avatar { flex: none; }
+
+.aj-listes-choix { display: grid; gap: 6px; max-height: 220px; overflow-y: auto; margin: -4px 0 10px; padding: 10px 12px; border: 1px solid rgba(255,255,255,.12); border-radius: 2px; }
+.aj-plus-liste { width: auto !important; padding: 0 12px !important; font-size: 13px !important; }
+/* v49 : puces d'amis avec leur photo (Avec qui ?, notes prédites en commun) */
+.puce:has(> .avatar) { display: inline-flex; align-items: center; gap: 6px; padding-left: 4px; }
+.puce > .avatar { flex: none; }
+.puce > img.avatar { margin-left: 0; }

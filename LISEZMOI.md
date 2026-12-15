@@ -105,8 +105,14 @@ L'application se met à jour toute seule ; quand l'application elle-même change
 ### 3. Sur le PC (Windows)
 
 Clone le dépôt (`git clone https://github.com/TON_COMPTE/silencio.git`), puis double-clique **installer.bat** : un
-raccourci « Silencio » arrive sur le bureau (il met Silencio à jour à chaque lancement). Mac / Linux : `installer.sh`,
-ou simplement `python3 main.py`. Seul Python 3.9 ou plus est nécessaire, sans aucun module à installer.
+raccourci « Silencio » arrive sur le bureau (il met Silencio à jour à chaque lancement). Seul Python 3.9 ou plus est
+nécessaire, sans aucun module à installer.
+
+**Linux (Mint, Ubuntu, Debian…)** : dans un terminal,
+`git clone https://github.com/Laloyl-gif/Silencio.git ~/Silencio && sh ~/Silencio/installer.sh`. Le script installe
+git et Python s'ils manquent, met « Silencio » dans le menu des applications et sur le bureau, et propose de lancer
+Silencio au démarrage (en fond : l'icône ouvre alors la fenêtre tout de suite). Avec Chromium ou Google Chrome,
+Silencio s'ouvre dans sa propre fenêtre, comme une application. Mac : `sh installer.sh` (raccourci sur le bureau).
 
 ### 4. Publier une nouvelle version
 

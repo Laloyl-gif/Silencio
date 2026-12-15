@@ -33,4 +33,4 @@ def mettre_a_jour():
 if __name__ == "__main__":
     if "--sans-maj" not in sys.argv:
         mettre_a_jour()
-    os.execv(sys.executable, [sys.executable, os.path.join(ICI, "main.py")])
+    os.execv(sys.executable, [sys.executable, os.path.join(ICI, "main.py"), *[a for a in sys.argv[1:] if a != "--sans-maj"]])

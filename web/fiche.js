@@ -534,10 +534,14 @@ S.etoilesLb = n => n ? "★".repeat(Math.floor(n)) + (n % 1 ? "½" : "") : "";
 function amisLb(z, cle, t) {
   if (!z) return;
   let essais = 0;
+  // v49 : tes amis Silencio aussi, avec leur photo (la note sur 10 devient des étoiles sur 5, comme Letterboxd)
+  const sil = Object.entries(S.amis || {}).map(([id, a]) => { const x = (a.titres || {})[cle];
+    if (!x || x.x || (!x.vu && x.note == null)) return null;
+    return { source: "silencio", u: id, nom: a.profil?.nom || id, avatar: S.photoDe(id), note: x.note != null ? Math.round(x.note) / 2 : null, coeur: !!x.coeur }; }).filter(Boolean);
   const avatar = a => a.avatar ? `<img src="${esc(a.avatar)}" alt="" loading="lazy">` : `<span class="lb-ini">${esc((a.nom || "?")[0])}</span>`;
   // comme sur Letterboxd : les visages en grille, la note en étoiles dessous ; puis leurs critiques
   const peindre = r => {
-    const amis = r.amis || [], crit = r.critiques || [];
+    const amis = [...sil, ...(r.amis || []).filter(a => !sil.some(s2 => s2.nom === a.nom))], crit = r.critiques || [];
     if (!amis.length && !crit.length) {
       if (r.attente) { z.hidden = false; z.innerHTML = `<h2>Tes amis Letterboxd</h2><p class="mini discret">Lecture de Letterboxd par l'extension…</p>`; return; }
       z.hidden = true; return;
@@ -546,16 +550,17 @@ function amisLb(z, cle, t) {
     const moy = notes.length ? notes.reduce((a, b) => a + b, 0) / notes.length : null;
     const tri = [...amis].sort((a, b) => (b.note || 0) - (a.note || 0));
     z.hidden = false;
-    z.innerHTML = `<div class="lb-tete"><h2>${amis.some(a => a.source === "refract") ? "Tes amis" : "Tes amis Letterboxd"}</h2>${moy != null ? `<span class="lb-moy"><span class="lb-note">${S.etoilesLb(Math.round(moy * 2) / 2)}</span> ${S.fmtNote(Math.round(moy * 20) / 10)}</span>` : ""}</div>
-      <div class="lb-grille">${tri.map(a => `<a class="lb-g" href="${a.source === "refract" ? "https://getrefract.app/" : `https://letterboxd.com/${esc(a.u)}/`}" target="_blank" rel="noopener" title="${esc(a.nom)}"><span class="lb-av">${avatar(a)}</span><span class="lb-note">${a.note ? S.etoilesLb(a.note) : `<em>vu</em>`}</span><span class="lb-icones">${a.coeur ? `<span class="lb-coeur">♥</span>` : ""}${a.critique ? `<span title="A écrit une critique">≡</span>` : ""}${a.revu ? `<span title="Revu">↻</span>` : ""}</span><small>${esc(a.nom)}</small></a>`).join("")}</div>
+    z.innerHTML = `<div class="lb-tete"><h2>${amis.some(a => a.source !== "lb" && a.source) ? "Tes amis" : "Tes amis Letterboxd"}</h2>${moy != null ? `<span class="lb-moy"><span class="lb-note">${S.etoilesLb(Math.round(moy * 2) / 2)}</span> ${S.fmtNote(Math.round(moy * 20) / 10)}</span>` : ""}</div>
+      <div class="lb-grille">${tri.map(a => `<a class="lb-g${a.source === "silencio" ? " lb-sil" : ""}" href="${a.source === "silencio" ? `#/profil/${esc(a.u)}` : a.source === "refract" ? "https://getrefract.app/" : `https://letterboxd.com/${esc(a.u)}/`}"${a.source === "silencio" ? "" : ` target="_blank" rel="noopener"`} title="${esc(a.nom)}"><span class="lb-av">${avatar(a)}</span><span class="lb-note">${a.note ? S.etoilesLb(a.note) : `<em>vu</em>`}</span><span class="lb-icones">${a.coeur ? `<span class="lb-coeur">♥</span>` : ""}${a.critique ? `<span title="A écrit une critique">≡</span>` : ""}${a.revu ? `<span title="Revu">↻</span>` : ""}</span><small>${esc(a.nom)}</small></a>`).join("")}</div>
       ${crit.length ? `<h3 class="lb-h3">Leurs critiques</h3><div class="lb-critiques">${crit.map((c, i) => `<article class="lb-critique"><header><span class="lb-av petit">${avatar(c)}</span><div><span class="lb-qui">Critique de <b>${esc(c.nom)}</b></span><span class="lb-note">${S.etoilesLb(c.note)}</span>${amis.find(a => a.u === c.u)?.coeur ? ` <span class="lb-coeur">♥</span>` : ""}</div>${c.date ? `<time>${S.fmtDateP(c.date)}</time>` : ""}</header>
         ${c.spoiler ? `<button type="button" class="lien" data-spoiler="${i}">Contient des révélations : afficher</button><p class="cache" data-texte="${i}">${esc(c.texte).replace(/\n/g, "<br>")}</p>` : `<p data-texte="${i}" class="${c.texte.length > 420 ? "lb-court" : ""}">${esc(c.texte).replace(/\n/g, "<br>")}</p>${c.texte.length > 420 ? `<button type="button" class="lien" data-tout="${i}">Lire la suite</button>` : ""}`}
         ${c.lien ? `<a class="lb-lire" href="${esc(c.lien)}" target="_blank" rel="noopener">Sur Letterboxd</a>` : ""}</article>`).join("")}</div>` : ""}`;
     $$("[data-spoiler]", z).forEach(b => b.onclick = () => { $(`[data-texte="${b.dataset.spoiler}"]`, z).classList.remove("cache"); b.remove(); });
     $$("[data-tout]", z).forEach(b => b.onclick = () => { $(`[data-texte="${b.dataset.tout}"]`, z).classList.remove("lb-court"); b.remove(); });
   };
+  if (sil.length) peindre({});
   const demander = () => S.api("/api/amis-lb/" + cle).then(r => {
-    if (r.indispo || !z.isConnected) { if (r.indispo) z.hidden = true; return; }
+    if (r.indispo || !z.isConnected) { if (r.indispo && !sil.length) z.hidden = true; return; }
     if (r.histo && S.histoLb) S.histoLb(cle, r.histo);
     peindre(r);
     if (r.attente && essais++ < 30) {

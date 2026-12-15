@@ -1,5 +1,6 @@
 """Le serveur de Silencio : l'interface web (web/), l'API JSON, et l'entretien en arrière-plan
 (file TMDB, fiches des films, affiches hors ligne, notes IMDb, notifications, synchro GitHub)."""
+import base64
 import datetime
 import hashlib
 import json
@@ -617,10 +618,14 @@ class App:
                     return autre
             raise
         os.makedirs(os.path.dirname(f), exist_ok=True)
-        tmp = f + ".tmp"
+        tmp = f"{f}.{threading.get_ident()}.tmp"          # v49 : deux demandes de la même affiche en même temps
         with open(tmp, "wb") as g:
             g.write(octets)
-        os.replace(tmp, f)
+        try:
+            os.replace(tmp, f)
+        except OSError:
+            if not os.path.exists(f):
+                raise
         return f
 
     # ---- la base pour les stats
@@ -719,14 +724,40 @@ class App:
         except Exception:  # noqa: BLE001
             pass
 
-    def etat(self):
+    # v49 : les photos de profil ne voyagent plus dans l'état (elles pesaient des dizaines de Ko chacune, renvoyées à
+    # chaque changement) : une adresse /api/photo/<id>?v=…, gardée en cache par le navigateur
+    @staticmethod
+    def _sans_photo(pid, doc):
+        p = (doc or {}).get("profil") or {}
+        ph = p.get("photo_perso")
+        if not (isinstance(ph, str) and ph.startswith("data:")):
+            return doc
+        v = hashlib.sha1(ph.encode()).hexdigest()[:10]
+        return dict(doc, profil=dict(p, photo_perso=f"/api/photo/{pid}?v={v}"))
+
+    def photo(self, pid):
+        doc = self.stock.doc if pid == self.stock.pid else self.stock.amis.get(pid)
+        ph = (((doc or {}).get("profil") or {}).get("photo_perso") or "")
+        m = re.match(r"data:(image/[\w.+-]+);base64,(.+)$", ph, re.S)
+        return (m.group(1), base64.b64decode(m.group(2))) if m else None
+
+    def _sig_amis(self, amis):
+        return hashlib.sha1("|".join(f"{p}:{id(d)}:{len(d.get('titres') or {})}:{len(d.get('journal') or {})}:{(d.get('profil') or {}).get('maj', '')}"
+                                     for p, d in sorted(amis.items())).encode()).hexdigest()[:12]
+
+    def etat(self, amis_sig=None):
         app = self.stock.appareil
         g = self.synchro.reglages
+        amis = cercle.mes_amis(self)
+        sig = self._sig_amis(amis)
         return {
             "version": self.stock.version, "app": config.VERSION, "relancer": config.version_disque() != config.VERSION,
-            "profil": {k: v for k, v in self.stock.doc.items() if k != "miroirs"} if self.stock.doc else None,
-            "amis": cercle.mes_amis(self),
-            "cercle": cercle.cercle(self),
+            "profil": self._sans_photo(self.stock.pid, {k: v for k, v in self.stock.doc.items() if k != "miroirs"}) if self.stock.doc else None,
+            # les amis seulement s'ils ont changé depuis la dernière fois (sinon le client garde les siens)
+            **({"amis_inchanges": True} if amis_sig and amis_sig == sig else {"amis": {p: self._sans_photo(p, d) for p, d in amis.items()}}),
+            "amis_sig": sig,
+            "cercle": [dict(x, photo=f"/api/photo/{x['pid']}?v={hashlib.sha1(x['photo'].encode()).hexdigest()[:10]}")
+                       if str(x.get("photo", "")).startswith("data:") else x for x in cercle.cercle(self)],
             "avec_toi": self.avec_toi(),
             "appareil": {"profil": self.stock.pid, "tmdb": {"connecte": bool(self.tmdb.session),
                                                            "nom": (app.get("tmdb") or {}).get("nom", "")},
@@ -830,6 +861,12 @@ class App:
         if nouvelles:
             self.tmdb.assurer_metas([c for c in nouvelles if c])
         self.synchro.demander(4)                       # un ajout part vite vers GitHub…
+        # v49 : un film ajouté (ou retiré, ou renoté) dans ta liste Weather Advice part sur le site dans les secondes qui suivent
+        lid = self.weather.reglages.get("liste")
+        if lid and not self.est_android() and any(m[0] == "listes" and m[1] == lid for m in res.get("modifs", [])):
+            t = threading.Timer(6, lambda: self.weather.publier(vite=True))
+            t.daemon = True
+            t.start()
         threading.Timer(3, self.reveil_rf.set).start()  # …et vers Refract
         self.stock.appareil["derniere_modif"] = time.time()
         threading.Thread(target=self.tmdb.vider_file, daemon=True).start()
@@ -3027,6 +3064,23 @@ class App:
 
 
 # ------------------------------------------------------------------------------------------------ HTTP
+_GZ = {}
+
+
+def _gzip_memo(corps):
+    """gzip rapide, mémorisé pour les grosses réponses qui reviennent à l'identique (la base, les fichiers web)."""
+    import gzip as _gz
+    k = hashlib.sha1(corps).digest() if len(corps) > 200000 else None
+    if k and k in _GZ:
+        return _GZ[k]
+    z = _gz.compress(corps, compresslevel=4)
+    if k:
+        if len(_GZ) > 6:
+            _GZ.clear()
+        _GZ[k] = z
+    return z
+
+
 def fabriquer_handler(app):
     class H(BaseHTTPRequestHandler):
         protocol_version = "HTTP/1.1"
@@ -3040,8 +3094,16 @@ def fabriquer_handler(app):
                 corps = json.dumps(corps, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
             elif isinstance(corps, str):
                 corps = corps.encode("utf-8")
+            # v49 : les grosses réponses (état, base, pages) partent compressées : 5 à 10 fois moins à transférer
+            gz = len(corps) > 24000 and "gzip" in (self.headers.get("Accept-Encoding") or "") and \
+                (type_.startswith(("application/json", "text/", "application/javascript")))
+            if gz:
+                corps = _gzip_memo(corps)
             self.send_response(code)
             self.send_header("Content-Type", type_)
+            if gz:
+                self.send_header("Content-Encoding", "gzip")
+                self.send_header("Vary", "Accept-Encoding")
             self.send_header("Content-Length", str(len(corps)))
             for k, v in (entetes or {}).items():
                 self.send_header(k, v)
@@ -3185,7 +3247,13 @@ def fabriquer_handler(app):
                 lu = dict(lu, amis=list(lu.get("amis") or []) + [a for a in connu.get("amis") or [] if a.get("u") not in deja])
                 return self._envoyer(200, app.avec_refract({**base, **lu}, cle))
             if r == "etat":
-                return self._envoyer(200, app.etat())
+                return self._envoyer(200, app.etat(q.get("amis_sig")))
+            m = re.fullmatch(r"photo/([\w.-]+)", r)
+            if m:
+                ph = app.photo(m.group(1))
+                if not ph:
+                    return self._envoyer(404, {"erreur": "pas de photo"})
+                return self._envoyer(200, ph[1], ph[0], {"Cache-Control": "public, max-age=31536000, immutable"})
             if r == "version":
                 app.synchro.client_vu = time.time()
                 return self._envoyer(200, {"v": app.stock.version, "sync": app.synchro.etat,

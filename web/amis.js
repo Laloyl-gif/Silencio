@@ -211,7 +211,7 @@ S.predCommune = async (z, cle) => {
   const peindre = async () => {
     S.filtresMemo.predCommune = [...choisis];
     z.hidden = false;
-    z.innerHTML = `<div class="section-titre"><h2>Avec qui ?</h2></div><div class="puces">${amis.map(([pid, a]) => `<button class="puce ${choisis.has(pid) ? "actif" : ""}" data-qui="${esc(pid)}">${esc((a.profil?.nom || pid).split(" ")[0])}</button>`).join("")}</div><div data-pc></div>`;
+    z.innerHTML = `<div class="section-titre"><h2>Avec qui ?</h2></div><div class="puces">${amis.map(([pid, a]) => `<button class="puce ${choisis.has(pid) ? "actif" : ""}" data-qui="${esc(pid)}">${S.avatar(pid, a.profil?.nom || pid, 20)}${esc((a.profil?.nom || pid).split(" ")[0])}</button>`).join("")}</div><div data-pc></div>`;
     $$("[data-qui]", z).forEach(b => b.onclick = () => { choisis.has(b.dataset.qui) ? choisis.delete(b.dataset.qui) : choisis.add(b.dataset.qui); peindre(); });
     if (!choisis.size) return;
     const qui = ["moi", ...choisis];

@@ -247,9 +247,20 @@ S.retenir = (r, type) => {  // garde les infos d'un résultat TMDB (recherche, r
   return cle;
 };
 
+// v49 : un petit cache sur l'appareil (IndexedDB) : à l'ouverture, la dernière page s'affiche tout de suite avec les
+// données d'avant, puis se met à jour sans bruit quand le serveur a répondu
+S.cache = (() => {
+  let db = null;
+  const ouvrir = () => db || (db = new Promise((ok, ko) => { try { const r = indexedDB.open("silencio", 1); r.onupgradeneeded = () => r.result.createObjectStore("kv"); r.onsuccess = () => ok(r.result); r.onerror = () => ko(r.error); } catch (e) { ko(e); } }));
+  const tx = async (mode, fn) => { const d = await ouvrir(); return new Promise((ok, ko) => { const t = d.transaction("kv", mode), st = t.objectStore("kv"), r = fn(st); t.oncomplete = () => ok(r?.result); t.onerror = () => ko(t.error); }); };
+  return { lire: k => tx("readonly", st => st.get(k)).catch(() => null), ecrire: (k, v) => tx("readwrite", st => st.put(v, k)).catch(() => null) };
+})();
+let cacheEtatT = 0;
 async function chargerEtat() {
-  const e = await api("/api/etat");
+  const e = await api("/api/etat" + (S.etat?.amis_sig && S.amis ? "?amis_sig=" + S.etat.amis_sig : ""));
+  if (e.amis_inchanges) e.amis = S.amis;              // tes amis n'ont pas bougé : on garde ceux qu'on a
   S.etat = e; S.moi = e.profil; S.amis = e.amis || {}; S.version = e.version;
+  if (Date.now() - cacheEtatT > 20000) { cacheEtatT = Date.now(); (window.requestIdleCallback || setTimeout)(() => S.cache.ecrire("etat", e)); }
   majChrome();
   // le code a été mis à jour pendant que Silencio tournait : la page est neuve mais le serveur est l'ancien
   if (e.relancer && !document.querySelector(".bandeau-relancer")) document.body.insertAdjacentHTML("afterbegin",
@@ -261,7 +272,8 @@ let baseEnCours = null;
 S.chargerBase = (forcer) => {
   if (S.base && !forcer) return Promise.resolve(S.base);
   // le serveur répond « inchangée » si rien n'a bougé depuis la dernière fois : pas de gros téléchargement ni de recalcul
-  if (!baseEnCours) baseEnCours = api("/api/base" + (S.base?.sig && forcer ? "?si=" + S.base.sig : "")).then(b => { baseEnCours = null; if (b.inchange) return S.base; S.base = b; S.statsCache = null; if (S.majListesAuto) S.majListesAuto(3000); setTimeout(() => S.majChrome && S.majChrome(), 0); return b; }).catch(e => { baseEnCours = null; throw e; });
+  if (!baseEnCours) baseEnCours = api("/api/base" + (S.base?.sig && forcer ? "?si=" + S.base.sig : "")).then(b => { baseEnCours = null; if (b.inchange) return S.base; S.base = b; S.statsCache = null; if (S.majListesAuto) S.majListesAuto(3000); setTimeout(() => S.majChrome && S.majChrome(), 0);
+    (window.requestIdleCallback || setTimeout)(() => { S.cache.ecrire("base", b); S.precalculer(); }, { timeout: 4000 }); return b; }).catch(e => { baseEnCours = null; throw e; });
   return baseEnCours;
 };
 
@@ -356,16 +368,26 @@ document.addEventListener("load", e => {
   document.body.appendChild(z);
   const champ = $("input", z), sugg = $(".rr-sugg", z);
   // propositions sous le champ : tes titres d'abord, puis TMDB (fautes de frappe tolérées)
-  const proposer = cles => {
-    sugg.hidden = !cles.length;
-    sugg.innerHTML = cles.map(c => { const m = S.info(c) || {}; const t = S.monTitre(c);
-      return `<a class="ligne" href="#/titre/${c}" data-cle="${c}">${S.affiche(m, { taille: "w92" })}<div class="corps"><b>${esc(S.nomTitre(m))}</b><span>${m.a || ""}${c[0] === "t" ? ", série" : ""}</span></div><span class="droite">${t.note != null ? `<span class="note-txt">${S.fmtNote(t.note)}</span>` : t.vu ? `<span class="etat-txt">vu</span>` : ""}</span></a>`; }).join("");
+  // v49 : la recherche trouve tout : une question de stats, tes listes, tes titres, les personnes et les titres de TMDB
+  const proposer = (cles, extra = {}) => {
+    const q = champ.value.trim();
+    const sp = q.length > 6 && S.base && S.statsPhrase ? S.statsPhrase(q) : null;
+    const nq = q.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+    const listes = q.length >= 2 ? Object.entries(S.vivants(S.moi?.listes || {})).filter(([, v]) => (v.nom || "").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").includes(nq)).slice(0, 3) : [];
+    const pers = (extra.pers || []).slice(0, 3);
+    const n = cles.length + listes.length + pers.length + (sp ? 1 : 0);
+    sugg.hidden = !n;
+    sugg.innerHTML = (sp ? `<a class="ligne" href="#/stats?q=${encodeURIComponent(q)}"><span class="rr-ico">${S.ico ? S.ico("stats") : ""}</span><div class="corps"><b>${esc(q)}</b><span>Statistique${sp.compris?.length ? " : " + esc(sp.compris.join(", ")) : ""}</span></div></a>` : "")
+      + listes.map(([id, v]) => `<a class="ligne" href="#/liste/${id}"><span class="rr-ico rr-liste"></span><div class="corps"><b>${esc(v.nom)}</b><span>Liste, ${S.pluriel((v.items || []).length, "titre")}</span></div></a>`).join("")
+      + cles.map(c => { const m = S.info(c) || {}; const t = S.monTitre(c);
+      return `<a class="ligne" href="#/titre/${c}" data-cle="${c}">${S.affiche(m, { taille: "w92" })}<div class="corps"><b>${esc(S.nomTitre(m))}</b><span>${m.a || ""}${c[0] === "t" ? ", série" : ""}</span></div><span class="droite">${t.note != null ? `<span class="note-txt">${S.fmtNote(t.note)}</span>` : t.vu ? `<span class="etat-txt">vu</span>` : ""}</span></a>`; }).join("")
+      + pers.map(p => `<a class="ligne" href="#/personne/${p.id}">${p.profile_path ? `<img class="rr-portrait" src="${S.img(p.profile_path, "w92")}" alt="" loading="lazy">` : `<span class="rr-ico"></span>`}<div class="corps"><b>${esc(p.name)}</b><span>${esc(p.known_for_department === "Directing" ? "Réalisation" : p.known_for_department === "Acting" ? "Acteur, actrice" : "Personne")}</span></div></a>`).join("");
   };
   sugg.onclick = e => { if (e.target.closest("a")) { fermer(); champ.value = ""; proposer([]); } };
   champ.oninput = S.debounce(async () => {
     const q = champ.value.trim(); if (q.length < 2) return proposer([]);
     const loc = S.rechercheLocale(q, 4); proposer(loc);
-    try { const r = await S.rechercheTMDB(q); if (champ.value.trim() === q) proposer([...new Set([...loc, ...r.map(x => S.retenir(x)).filter(Boolean)])].slice(0, 7)); } catch { /* hors ligne */ }
+    try { const r = await S.rechercheTMDB(q); if (champ.value.trim() === q) proposer([...new Set([...loc, ...r.map(x => S.retenir(x)).filter(Boolean)])].slice(0, 6), { pers: r.filter(x => x.media_type === "person") }); } catch { /* hors ligne */ }
   }, 180);
   let ouverte = false;
   const ouvrir = () => { if (ouverte || pile.length) return; ouverte = true; z.classList.add("ouverte"); z.removeAttribute("aria-hidden"); setTimeout(() => champ.focus(), 60); };
@@ -427,7 +449,7 @@ S.affiche = (m, o = {}) => {
   const perso = m && m.k && S.moi?.titres?.[m.k]?.affiche;           // l'affiche que tu as choisie pour ce film
   const src = perso || (m && m.af) ? S.img(perso || m.af, o.taille || "w342") : "";
   const marques = [];
-  return `<div class="affiche"${o.vt ? ` style="view-transition-name:${o.vt}"` : ""}>${src ? `<img loading="lazy" src="${src}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : ""}<div class="sans"${src ? ' style="z-index:-1"' : ""}>${esc(t)}</div>${o.vu ? `<span class="vu-coin">Vu</span>` : ""}${marques.length ? `<div class="marques">${marques.join("")}</div>` : ""}</div>`;
+  return `<div class="affiche"${o.vt ? ` style="view-transition-name:${o.vt}"` : ""}>${src ? `<img loading="lazy" decoding="async" src="${src}" alt="" onload="this.classList.add('ok')" onerror="this.remove()">` : ""}<div class="sans"${src ? ' style="z-index:-1"' : ""}>${esc(t)}</div>${o.vu ? `<span class="vu-coin">Vu</span>` : ""}${marques.length ? `<div class="marques">${marques.join("")}</div>` : ""}</div>`;
 };
 // petites icônes dessinées (traits fins, sans police d'icônes)
 S.ICONES = {
@@ -914,14 +936,45 @@ $$("[data-ajout]").forEach(b => b.onclick = () => S.ouvrirAjout());
 { const f = $("[data-lat-recherche]"); if (f) f.onsubmit = ev => { ev.preventDefault(); const q = $("input", f).value.trim(); if (q) S.aller("#/recherche?q=" + encodeURIComponent(q)); }; }
 
 // ------------------------------------------------------------------ démarrage et mises à jour
+// v49 : calculs en avance, quand l'appareil n'a rien d'autre à faire (stats de toi et de tes amis)
+S.precalculer = () => {
+  if (!S.stats?.donnees || !S.base) return;
+  const ids = ["", ...Object.keys(S.amis || {})];
+  const un = () => { const id = ids.shift(); if (id === undefined) return; try { S.stats.donnees(id || undefined); } catch { /* plus tard */ } (window.requestIdleCallback || setTimeout)(un, { timeout: 2000 }); };
+  un();
+};
 S.demarrer = async () => {
-  $("#vue").innerHTML = S.chargement();
-  try { await chargerEtat(); } catch (e) { $("#vue").innerHTML = S.vide("Silencio ne répond pas", "Relance l'application."); return; }
+  // ouverture instantanée : la dernière version connue d'abord (si c'est bien le même profil)
+  let depuisCache = false, cacheMoi = "", cacheAmis = "", cacheBase = null;
+  try {
+    const [ce, cb] = await Promise.all([S.cache.lire("etat"), S.cache.lire("base")]);
+    if (ce?.profil && cb?.titres) {
+      S.etat = ce; S.moi = ce.profil; S.amis = ce.amis || {}; S.version = -1; S.base = cb; depuisCache = true;
+      cacheMoi = JSON.stringify(ce.profil); cacheAmis = Object.keys(S.amis).sort().join(); cacheBase = cb;
+      majChrome(); rendre(false);
+    }
+  } catch { /* pas de cache */ }
+  if (!depuisCache) $("#vue").innerHTML = S.chargement();
+  try { await chargerEtat(); } catch (e) { if (!depuisCache) $("#vue").innerHTML = S.vide("Silencio ne répond pas", "Relance l'application."); return; }
   S.observerAffiches();
   S.routeActuelle = location.hash;
   S._amisConnus = Object.keys(S.amis).sort().join();
+  if (depuisCache) {
+    // les vraies données : base vérifiée (« inchangée » le plus souvent), puis la page se redessine sans bruit
+    // la page n'est redessinée que si quelque chose a vraiment changé depuis la copie gardée (sinon : rien ne bouge)
+    const etatChange = JSON.stringify(S.moi) !== cacheMoi || Object.keys(S.amis).sort().join() !== cacheAmis;
+    S.statsCache = null;
+    S.chargerBase(true).then(b => {
+      if (!etatChange && b === cacheBase) return;
+      if (!pile.length && !document.activeElement?.matches("input, textarea, select")) S.rafraichir(true); else S.rafraichirDoux();
+    }).catch(() => {});
+    return demarrerSuite();
+  }
   if (S.moi) S.chargerBase().then(() => S.rafraichir(true)).catch(() => {});
   rendre(false);
+  return demarrerSuite();
+};
+function demarrerSuite() {
   setInterval(async () => {
     try {
       const v = await api("/api/version");
@@ -935,5 +988,5 @@ S.demarrer = async () => {
   }, 7000);
   // fiches encore manquantes : on recharge la base, sans redessiner la page pendant que tu tapes
   setInterval(() => { if (S.base?.manquants) { const avant = S.base; S.chargerBase(true).then(b => { if (b !== avant && !pile.length && !document.activeElement?.matches("input, textarea, select")) S.rafraichirDoux(); }).catch(() => {}); } }, 15000);
-};
+}
 })();

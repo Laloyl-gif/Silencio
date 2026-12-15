@@ -53,6 +53,13 @@ def _empreinte(donnees):
     return hashlib.sha1(json.dumps(donnees, sort_keys=True, ensure_ascii=False).encode("utf-8")).hexdigest()
 
 
+def _essayer(fn):
+    try:
+        return fn()
+    except Exception:  # noqa: BLE001
+        return None
+
+
 class Synchro:
     def __init__(self, stock):
         self.stock = stock
@@ -223,6 +230,7 @@ class Synchro:
         try:
             if _empreinte(pub) != memo.get("emp_pub") or not sha_pub:
                 memo["sha_pub"] = self._ecrire(f_pub, _gz(pub), sha_pub, f"{nom_aff} : mise à jour")
+                self.signaler()
                 memo["emp_pub"] = _empreinte(pub)
                 self.etat["envoye"] = time.time()
             if phrase and (_empreinte(priv) != memo.get("emp_priv") or not sha_priv):
@@ -309,6 +317,58 @@ class Synchro:
     # ---- boucle de fond
     def demarrer(self):
         threading.Thread(target=self._boucle, daemon=True).start()
+        threading.Thread(target=self._ecoute, daemon=True).start()
+
+    # ---- v49 : synchro instantanée. Un appareil qui vient d'écrire prévient les autres par ntfy (canal secret, dérivé
+    # du dépôt et de sa clé) ; ils relisent GitHub aussitôt au lieu d'attendre leur tour. Le message ne contient rien.
+    def _canal(self):
+        g = self.reglages
+        if not g.get("jeton") or not g.get("depot"):
+            return ""
+        return "silencio-" + hashlib.sha256(f"{g['depot']}|{g.get('branche')}|{g['jeton']}".encode()).hexdigest()[:24]
+
+    def _id_appareil(self):
+        app = self.stock.appareil
+        if not app.get("id_appareil"):
+            app["id_appareil"] = hashlib.sha1(os.urandom(16)).hexdigest()[:10]
+        return app["id_appareil"]
+
+    def signaler(self):
+        canal = self._canal()
+        if not canal or os.environ.get("SILENCIO_SANS_NTFY"):
+            return
+        corps = json.dumps({"a": self._id_appareil()}).encode()
+        threading.Thread(target=lambda: _essayer(lambda: requete(f"{config.NTFY}/{canal}", "POST", corps=corps, delai=10, brut=True)),
+                         daemon=True).start()
+
+    def _ecoute(self):
+        depuis = "30s"
+        while True:
+            actif = time.time() - self.client_vu < 120
+            time.sleep(5 if actif else 45)
+            canal = self._canal()
+            if not canal or not self.active or os.environ.get("SILENCIO_SANS_NTFY"):
+                continue
+            try:
+                brut = requete(f"{config.NTFY}/{canal}/json?poll=1&since={depuis}", brut=True, delai=15)
+            except Exception:  # noqa: BLE001
+                continue
+            autre = False
+            for ligne in (brut or b"").decode("utf-8", "replace").splitlines():
+                try:
+                    x = json.loads(ligne)
+                except ValueError:
+                    continue
+                if x.get("event") != "message":
+                    continue
+                depuis = x.get("id") or depuis
+                try:
+                    if json.loads(x.get("message") or "{}").get("a") != self._id_appareil():
+                        autre = True
+                except ValueError:
+                    pass
+            if autre:
+                self.reveil.set()               # un autre appareil (ou un ami) vient d'écrire : on relit tout de suite
 
     def _boucle(self):
         time.sleep(1.5)
@@ -318,7 +378,7 @@ class Synchro:
             self.reveil.wait(30 if time.time() - self.client_vu < 120 else 300)
             self.reveil.clear()
 
-    def demander(self, delai=12):
+    def demander(self, delai=4):
         """Une synchro dans « delai » secondes (les modifications rapprochées partent ensemble)."""
         if self._minuteur:
             self._minuteur.cancel()

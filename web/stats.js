@@ -265,7 +265,7 @@ S.pages.stats = async (vue, args, params) => {
   if (params.pays) f.pays = params.pays; else delete f.pays;
   const annees = [...new Set(St.donnees().V.map(v => v.date?.slice(0, 4)).filter(Boolean))].sort().reverse();
   const onglet = S.filtresMemo.stats_o = params.o || S.filtresMemo.stats_o || "chiffres";
-  const ONGLETS = [["chiffres", "Chiffres"], ["personnes", "Personnes"], ["gouts", "Goûts"], ["criteres", "Critères"], ["cinemas", "Cinémas"], ["temps", "Temps"], ["amis", "Amis"]];
+  const ONGLETS = [["chiffres", "Chiffres"], ["annees", "Années"], ["personnes", "Personnes"], ["gouts", "Goûts"], ["criteres", "Critères"], ["cinemas", "Cinémas"], ["temps", "Temps"], ["amis", "Amis"]];
   vue.innerHTML = `
     <div class="entete"><h1>Stats</h1><nav class="liens-tete"><a href="#/labo">Labo</a></nav></div>
     <div class="onglets onglets-stats">${ONGLETS.map(([k, l]) => `<a href="#/stats?o=${k}"><button class="${k === onglet ? "actif" : ""}">${l}</button></a>`).join("")}</div>
@@ -275,7 +275,7 @@ S.pages.stats = async (vue, args, params) => {
       <div class="segments" data-f="type"><button data-v="">Tout</button><button data-v="m">Films</button><button data-v="t">Séries</button></div>
       ${f.pays ? `<span class="puce actif">${esc(S.pays(f.pays))} <a class="x" href="#/stats">×</a></span>` : ""}
     </div>
-    <div class="sp-champ"><input class="champ" data-sp-q placeholder="Pose ta question : « moyenne des films d'horreur entre 2000 et 2020 en courbe »" enterkeyhint="search" autocomplete="off"><div data-sp-res></div></div>
+    <div class="sp-champ"><input class="champ" data-sp-q placeholder="Pose ta question : « moyenne des films de Spielberg avec Tom Hanks »" enterkeyhint="search" autocomplete="off"><div class="puces sp-sugg" data-sp-sugg></div><div data-sp-res></div></div>
     <div data-epingles class="stats-grille" style="margin-top:14px"></div>
     <div class="stats-grille" style="margin-top:14px" data-grille></div>`;
   // une question en phrase : la réponse s'affiche sous le champ
@@ -283,7 +283,12 @@ S.pages.stats = async (vue, args, params) => {
   if (spq) {
     const repondre = () => { const q = spq.value.trim(); S.filtresMemo.sp_q = q; if (!q) { spr.innerHTML = ""; return; }
       const r = S.statsPhrase(q); if (r) S.afficherStatsPhrase(spr, r); else spr.innerHTML = `<p class="mini discret">Je n'ai pas compris. Essaie « moyenne des comédies par décennie », « mes 10 meilleurs films de Lynch » ou « horreur contre comédie depuis 2010 ».</p>`; };
-    spq.value = S.filtresMemo.sp_q || ""; spq.oninput = S.debounce(repondre, 350); if (spq.value) repondre();
+    const sugg = $("[data-sp-sugg]", vue);
+    const proposer = () => { const l = S.suggestionsStats ? S.suggestionsStats(spq.value) : [];
+      sugg.innerHTML = l.map(x => `<button class="puce" data-sq="${esc(x.q)}">${esc(x.lib)}${x.sous ? ` <small class="discret">${esc(x.sous)}</small>` : ""}</button>`).join(""); };
+    sugg.onclick = e => { const b = e.target.closest("[data-sq]"); if (!b) return; spq.value = b.dataset.sq; spq.focus(); proposer(); repondre(); };
+    if (params.q) S.filtresMemo.sp_q = params.q;
+    spq.value = S.filtresMemo.sp_q || ""; spq.oninput = S.debounce(() => { proposer(); repondre(); }, 250); proposer(); if (spq.value) repondre();
   }
   $$("[data-f]", vue).forEach(c => {
     const k = c.dataset.f;
@@ -307,6 +312,7 @@ S.pages.stats = async (vue, args, params) => {
   </div></section>`;
   const PAR_ONGLET = {
     chiffres: chiffres + carte("distribution", "Tes notes") + carte("severite", "Ta sévérité face à IMDb") + carte("contre_public", "Ta note contre le public", "", true) + carte("records", "Tes records", "", true) + carte("prediction", "Tes notes prédites : fiabilité", "", true) + carte("abonnement", "Ton abonnement cinéma", "", true) + carte("pays", "Ton tour du monde", "", true) + carte("top250", "Les Top 250", "", true) + carte("rythme", "Ton rythme", "", true) + carte("revisionnages", "Revisionnages"),
+    annees: carte("annees", "Par année de sortie", "", true),
     personnes: carte("personnes", "Personnes", "", true) + carte("decouvertes", "Découvertes") + carte("completion", "Complétion", "", true),
     gouts: carte("genres", "Genres") + carte("radar", "Radar de tes goûts") + carte("decennies", "Décennies") + carte("durees", "Durées") + carte("pays", "Pays", "", true) + carte("budget", "Budget et recettes", "", true),
     temps: `<section class="large"><div class="raccourcis-decouvrir"><a href="#/wrapped/${(annees[0] || S.aujourdhui().slice(0, 4))}"><b>Ton année</b><span>Le récap de ${annees[0] || S.aujourdhui().slice(0, 4)}</span></a><a href="#/wrapped/${S.moisPrecedent()}"><b>Ton mois</b><span>Le récap du mois dernier</span></a></div></section>` + carte("courbe_moy", "La courbe de ta moyenne", "", true) + carte("comparer", "Comparer deux périodes", "", true) + carte("cinema", "Au cinéma") + carte("avec", "Avec qui"),
@@ -580,6 +586,42 @@ BLOC.radar = (b, d, pid, f) => {
   segments(b, [["moy_note", "Ta moyenne"], ["nb", "Part des films"]], mes, v => { mes = S.filtresMemo.radar_mes = v; dessiner(); });
   selectAmis(b, ami, v => { ami = S.filtresMemo.radar_ami = v; dessiner(); });
   dessiner();
+};
+// v49 : la frise des années de sortie. Une barre par année (hauteur = nombre de titres, teinte = ta moyenne), large
+// et facile à toucher ; une année choisie montre ses titres, du mieux noté au moins bien. Les décennies servent de raccourcis.
+BLOC.annees = (b, d) => {
+  const z = zoneDe(b);
+  const par = new Map();
+  for (const t of d.T) { const a = t.m?.a; if (a) (par.get(a) || par.set(a, []).get(a)).push(t); }
+  if (!par.size) { z.innerHTML = S.vide("Pas encore de titres datés"); return; }
+  const ans = [...par.keys()], min = Math.min(...ans), max = Math.max(...ans);
+  const tous = []; for (let a = min; a <= max; a++) tous.push(a);
+  const nMax = Math.max(...[...par.values()].map(l => l.length));
+  const moyDe = l => moyenne(l.map(t => t.note).filter(n => n != null));
+  const teinte = m => m == null ? "rgba(255,255,255,.18)" : `hsl(${Math.round(Math.max(0, Math.min(1, (m - 4) / 5)) * 130)}, 55%, ${42 + Math.max(0, Math.min(1, (m - 4) / 5)) * 10}%)`;
+  const memo = S.filtresMemo.stats_annee;
+  const choisie = par.has(memo) ? memo : [...par.entries()].sort((x, y) => y[1].length - x[1].length)[0][0];
+  const decs = [...new Set(tous.map(a => Math.floor(a / 10) * 10))];
+  z.innerHTML = `<div class="frise-decennies">${decs.map(dc => `<button class="puce" data-dec="${dc}">${String(dc).slice(2)}s</button>`).join("")}</div>
+    <div class="frise" data-frise>${tous.map(a => { const l = par.get(a) || [], m = moyDe(l);
+      return `<button class="frise-an${a === choisie ? " actif" : ""}${l.length ? "" : " vide"}" data-an="${a}" ${l.length ? "" : "disabled"} title="${a} : ${S.pluriel(l.length, "titre")}${m != null ? `, moyenne ${S.fmtNote(Math.round(m * 10) / 10)}` : ""}">
+        <span class="frise-barre" style="height:${l.length ? Math.max(6, Math.round(l.length / nMax * 100)) : 2}%;background:${teinte(m)}"></span><span class="frise-lib">${a % 5 === 0 || a === choisie ? a : ""}</span></button>`; }).join("")}</div>
+    <div class="frise-legende mini discret">Hauteur : nombre de titres. Couleur : ta moyenne (rouge, bas ; vert, haut).</div>
+    <div data-annee></div>`;
+  const montrer = a => {
+    S.filtresMemo.stats_annee = a;
+    $$(".frise-an", z).forEach(x => x.classList.toggle("actif", +x.dataset.an === a));
+    $$(".frise-an .frise-lib", z).forEach(x => { const an = +x.parentNode.dataset.an; x.textContent = an % 5 === 0 || an === a ? an : ""; });
+    const l = (par.get(a) || []).slice().sort((x, y) => (y.note ?? -1) - (x.note ?? -1) || (y.m?.ir || 0) - (x.m?.ir || 0));
+    const m = moyDe(l);
+    $("[data-annee]", z).innerHTML = `<div class="frise-detail"><h3>${a}</h3><div class="chiffres-ligne"><span><b>${S.fmtNombre(l.length)}</b> ${l.length > 1 ? "titres" : "titre"}</span>${m != null ? `<span><b>${S.fmtNote(Math.round(m * 10) / 10)}</b> moyenne</span>` : ""}<span><b>${S.fmtNombre(l.filter(t => t.coeur).length)}</b> coups de cœur</span></div>
+      <div class="lignes">${l.map(t => S.ligneTitre(t.cle, { glisse: false, droite: t.note != null ? `<span class="note-txt">${S.fmtNote(t.note)}</span>` : `<span class="etat-txt">vu</span>` })).join("")}</div></div>`;
+  };
+  const fr = $("[data-frise]", z);
+  fr.onclick = e => { const x = e.target.closest("[data-an]"); if (x && !x.disabled) montrer(+x.dataset.an); };
+  $$("[data-dec]", z).forEach(x => x.onclick = () => { const el2 = $(`[data-an="${x.dataset.dec}"]`, fr) || $(`[data-an]:not(.vide)`, fr); el2?.scrollIntoView({ inline: "start", block: "nearest", behavior: "smooth" }); });
+  montrer(choisie);
+  requestAnimationFrame(() => $(".frise-an.actif", fr)?.scrollIntoView({ inline: "center", block: "nearest" }));
 };
 BLOC.decennies = (b, d, pid, f) => St.dessiner(zoneDe(b), { mode: "agrege", vue: "barres", dim: "decennie", mes: "nb", profils: [pid || ""], filtres: f });
 BLOC.durees = (b, d, pid, f) => St.dessiner(zoneDe(b), { mode: "agrege", vue: "barres", dim: "duree", mes: "nb", profils: [pid || ""], filtres: Object.assign({}, f, { type: "m" }) });

@@ -60,25 +60,127 @@ function filtres(t) {
   for (const [id, a] of Object.entries(S.amis || {})) noms.set(norm((a.profil?.nom || id).split(" ")[0]).trim(), [id, a.profil?.nom || id]);
   for (const j of Object.values(S.vivants(S.moi.journal))) for (const a of j.avec || []) if (!S.amis?.[a]) noms.set(norm(a).trim(), [a, a]);
   for (const [n, [id, lib]] of noms) if (n && t.includes(` avec ${n} `)) { t = t.replace(` avec ${n} `, " "); vis(`avec ${lib}`, r => (r.avec || []).includes(id), "avec"); }
-  // une personne : « de Lynch », « avec Naomi Watts », « réalisés par Villeneuve »
-  const pers = S.base?.pers || {};
-  prendre(/\b(?:de|par|avec|realises? par)\s+([a-z][a-z-]+(?:\s+[a-z][a-z-]+)?)\b/, m => {
-    const mots = m[1].split(/\s+/).filter(w => w.length > 2 && !["les", "des", "une", "plus", "moins", "mes", "films", "courbe", "moyenne"].includes(w));
-    if (!mots.length) return;
-    const ids = Object.entries(pers).filter(([, p]) => { const np = norm(p.n); return mots.every(w => np.includes(` ${w} `) || np.includes(` ${w}`)); }).map(([id]) => +id);
-    if (!ids.length) return;
-    const set = new Set(ids);
-    tit(`avec ${pers[ids[0]].n}`, r => [...(r.m?.re || []), ...(r.m?.ca || []), ...Object.values(r.m?.eq || {}).flat()].some(i => set.has(i)), "personne");
-  });
+  // des personnes : « de Spielberg avec Tom Hanks », « de Lynch sans Kyle MacLachlan », « réalisés par Villeneuve »
+  // (plusieurs à la fois ; un nom peut tenir en 1 à 3 mots ; si plusieurs personnes portent ce nom, la plus présente
+  // dans tes films gagne)
+  const { index, compte } = indexPersonnes();
+  const CONNECTEURS = /^(de|d|par|avec|et|sans|realises?|realisees?|joues?|ecrits?|composes?)$/;
+  const mots = t.trim().split(/\s+/).filter(Boolean);
+  const garde = [];
+  for (let i = 0; i < mots.length; i++) {
+    const m0 = mots[i];
+    if (!CONNECTEURS.test(m0) || i + 1 >= mots.length) { garde.push(m0); continue; }
+    let j = i + 1;
+    if (mots[j] === "par") j++;                       // « réalisés par »
+    let trouve = null;
+    for (let n = 3; n >= 1 && !trouve; n--) {
+      const nom = mots.slice(j, j + n).join(" ");
+      if (n === 1 && (nom.length < 3 || MOTS_VIDES.has(nom))) continue;
+      const ids = index.get(nom);
+      if (ids?.length) trouve = { n, ids };
+    }
+    if (!trouve) { garde.push(m0); continue; }
+    const meilleur = trouve.ids.slice().sort((a, b) => (compte.get(b) || 0) - (compte.get(a) || 0))[0];
+    const pers = S.base?.pers || {}, nomP = pers[meilleur]?.n || String(meilleur);
+    const sans = m0 === "sans";
+    tit(`${sans ? "sans" : "avec"} ${nomP}`, r => { const a = [...(r.m?.re || []), ...(r.m?.ca || []), ...Object.values(r.m?.eq || {}).flat()].includes(meilleur); return sans ? !a : a; }, "personne_" + meilleur);
+    i = j + trouve.n - 1;
+  }
+  t = ` ${garde.join(" ")} `;
   return { f, reste: t };
 }
 
+// ---- v49 : les personnes de tes films, retrouvables par leur nom (entier, nom de famille, prénom + nom)
+const MOTS_VIDES = new Set(["les", "des", "une", "plus", "moins", "mes", "films", "film", "courbe", "moyenne", "series", "serie", "notes", "note", "tout", "tous", "ans", "annee", "annees", "mois", "cinema"]);
+let idxMemo = null;
+function indexPersonnes() {
+  const pers = S.base?.pers || {}, titres = S.base?.titres || {};
+  const cleM = Object.keys(pers).length + "|" + Object.keys(titres).length;
+  if (idxMemo?.cle === cleM) return idxMemo;
+  const index = new Map(), compte = new Map();
+  const vus = new Set(Object.entries(S.vivants(S.moi?.titres || {})).filter(([, t]) => t.vu || t.note != null).map(([c]) => c));
+  for (const [c, m] of Object.entries(titres)) {
+    if (!vus.has(c)) continue;
+    for (const i of [...(m.re || []), ...(m.ca || []).slice(0, 8), ...Object.values(m.eq || {}).flat()]) compte.set(i, (compte.get(i) || 0) + 1);
+  }
+  const ajout = (k, id) => { if (!k) return; const l = index.get(k) || []; if (!l.includes(id)) l.push(id); index.set(k, l); };
+  for (const [id, p] of Object.entries(pers)) {
+    const w = norm(p.n).trim().split(" ").filter(Boolean);
+    if (!w.length) continue;
+    ajout(w.join(" "), +id);                                   // « tom hanks »
+    ajout(w[w.length - 1], +id);                               // « hanks »
+    if (w.length > 2) ajout(w.slice(-2).join(" "), +id);       // « del toro »
+  }
+  idxMemo = { cle: cleM, index, compte, mots: new Set([...index.keys()].flatMap(k => k.split(" "))) };
+  return idxMemo;
+}
+// ---- v49 : fautes de frappe. « moyenn des film de spilberg » → « moyenne des film de spielberg » : chaque mot
+// inconnu est remplacé par le mot connu le plus proche (vocabulaire des stats, genres, noms de tes films)
+const VOCAB = ("moyenne moyennes combien nombre total heures temps courbe courbes evolution graphique graphe stats statistiques classement top " +
+  "meilleurs meilleures meilleur pires pire preferes contre versus compare comparaison repartition par annee annees decennie decennies genre genres " +
+  "realisateur realisateurs realisatrice realisatrices acteur acteurs actrice actrices pays mois cinema cinemas salle compagnon compagnons jour jours " +
+  "langue langues plateforme plateformes depenses note notes noter films film series serie avec sans entre depuis avant apres sortis sorti vus vues " +
+  "revus coups coeur streaming imax cette derniere dernier horreur comedie comedies drame drames thriller thrillers animation documentaire documentaires " +
+  "romance romances guerre western westerns action aventure aventures policier policiers fantastique historique musique musical mystere familial " +
+  "science fiction ecart imdb compositeur compositeurs scenariste scenaristes mieux moins bien que je mes les des de du la le une un mon ma").split(" ");
+function distance(a, b) {
+  if (Math.abs(a.length - b.length) > 2) return 9;
+  const d = Array.from({ length: a.length + 1 }, (_, i) => [i]);
+  for (let j = 1; j <= b.length; j++) d[0][j] = j;
+  for (let i = 1; i <= a.length; i++) for (let j = 1; j <= b.length; j++) {
+    d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + (a[i - 1] === b[j - 1] ? 0 : 1));
+    if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+  }
+  return d[a.length][b.length];
+}
+S.corrigerPhrase = q => {
+  const { mots } = indexPersonnes();
+  const connus = new Set([...VOCAB, ...mots]);
+  const corrections = [];
+  const t = norm(q).trim().split(" ").map(w => {
+    if (w.length < 4 || connus.has(w) || /^\d+$/.test(w)) return w;
+    let best = null, bd = 9;
+    const max = w.length <= 5 ? 1 : 2;
+    for (const c of connus) {
+      if (Math.abs(c.length - w.length) > max || (c[0] !== w[0] && c[1] !== w[1])) continue;
+      const dd = distance(w, c);
+      if (dd < bd || (dd === bd && VOCAB.includes(c))) { bd = dd; best = c; }
+      if (bd === 1 && VOCAB.includes(best)) break;
+    }
+    if (best && bd <= max) { corrections.push([w, best]); return best; }
+    return w;
+  }).join(" ");
+  return { texte: t, corrections };
+};
+
+// v49 : propositions pendant qu'on tape une question de stats : les noms de tes films qui commencent par le dernier
+// mot tapé (les plus présents d'abord), et des questions toutes prêtes quand le champ est vide
+S.suggestionsStats = q => {
+  const t = norm(q).trim();
+  if (!t) {
+    const { compte } = indexPersonnes(), pers = S.base?.pers || {};
+    const reals = Object.values(S.base?.titres || {}).flatMap(m => m.re || []);
+    const top = [...new Set(reals)].filter(i => pers[i]).sort((a, b) => (compte.get(b) || 0) - (compte.get(a) || 0))[0];
+    return [top ? `moyenne des films de ${pers[top].n}` : "", "mes 10 meilleurs films", "nombre de films par année", "moyenne par décennie",
+      "horreur contre comédie", "heures passées par mois cette année", "les réalisateurs que je note le mieux"].filter(Boolean).map(x => ({ q: x, lib: x }));
+  }
+  const mots = t.split(" "), dernier = mots[mots.length - 1];
+  if (dernier.length < 3) return [];
+  const { index, compte } = indexPersonnes(), pers = S.base?.pers || {};
+  const ids = new Set();
+  for (const [k, l] of index) if (k.split(" ").some(w => w.startsWith(dernier))) l.forEach(i => ids.add(i));
+  const avant = q.replace(/\S+\s*$/, "");
+  return [...ids].sort((a, b) => (compte.get(b) || 0) - (compte.get(a) || 0)).slice(0, 6).filter(i => compte.get(i))
+    .map(i => ({ q: avant + pers[i].n + " ", lib: pers[i].n, sous: S.pluriel(compte.get(i) || 0, "film") }));
+};
+
 // lit la phrase ; null si ce n'est pas une question de stats
 S.statsPhrase = q => {
-  const t0 = norm(q);
+  const corr = S.base ? S.corrigerPhrase(q) : { texte: q, corrections: [] };
+  const t0 = norm(corr.texte);
   if (!INTENTION.test(t0)) return null;
   let t = t0;
-  const r = { phrase: q.trim(), mesure: "moy_note", dim: null, classement: null, compris: [] };
+  const r = { phrase: q.trim(), mesure: "moy_note", dim: null, classement: null, compris: [], corrections: corr.corrections };
   // ce qu'on mesure
   if (/\b(combien|nombre)\b/.test(t)) r.mesure = "nb";
   else if (/\b(heures?|temps)\b/.test(t)) r.mesure = "heures";
@@ -141,7 +243,7 @@ S.afficherStatsPhrase = (zone, r, o = {}) => {
   const series = r.series.map((s, i) => ({ ...s, ...lignes(s.filtres), couleur: COUL()[i % COUL().length] }));
   const vision = r.dim && St.DIMS[r.dim]?.vis;
   const mesF = rows => MES[r.mesure].f(rows);
-  const tete = `<div class="sp-tete"><div class="sp-compris">${r.compris.map(c => `<span>${esc(c)}</span>`).join("") || "<span>tout ton journal</span>"}</div>${o.epingler !== false ? `<button class="lien" data-sp-epingler>Épingler dans tes Stats</button>` : ""}</div>`;
+  const tete = `${r.corrections?.length ? `<p class="mini discret sp-corr">Compris : ${r.corrections.map(([a, b]) => `${esc(a)} → <b>${esc(b)}</b>`).join(", ")}</p>` : ""}<div class="sp-tete"><div class="sp-compris">${r.compris.map(c => `<span>${esc(c)}</span>`).join("") || "<span>tout ton journal</span>"}</div>${o.epingler !== false ? `<button class="lien" data-sp-epingler>Épingler dans tes Stats</button>` : ""}</div>`;
   const chiffres = `<div class="sp-chiffres">${series.map(s => `<div class="sp-serie" style="--c:${s.couleur}">${series.length > 1 ? `<span class="sp-nom">${esc(s.nom)}</span>` : ""}
     <b>${fmtMes(r.mesure, mesF(r.mesure === "prix_tot" ? s.V : s.T))}</b><small>${LIB_MES[r.mesure] || MES[r.mesure].lib}</small>
     ${r.mesure !== "nb" ? `<em>${S.pluriel(s.T.length, "titre")}</em>` : `<em>${s.T.length ? `moyenne ${fmtMes("moy_note", MES.moy_note.f(s.T))}` : ""}</em>`}</div>`).join("")}</div>`;
@@ -177,9 +279,17 @@ S.afficherStatsPhrase = (zone, r, o = {}) => {
         G.barresH($$(".sp-bh > div", g)[i], gr, { format: v => fmtMes(r.mesure, v) }); });
     }
   } else {
-    // sans regroupement : tes trois meilleurs, pour donner un visage au chiffre
-    const top = series.map(s => s.T.filter(t => t.note != null).sort((a, b) => b.note - a.note).slice(0, 4));
-    g.innerHTML = top.some(l => l.length) ? `<div class="sp-mini">${top.map((l, i) => `<div>${series.length > 1 ? `<h4>${esc(series[i].nom)}</h4>` : ""}<div class="sp-mini-l">${l.map(t => S.vignette(t.cle, { legende: false })).join("")}</div></div>`).join("")}</div>` : "";
+    // v49 : sans regroupement, les titres concernés, du mieux noté au moins bien (avec ta note et celle d'IMDb)
+    const tout = series.map(s => s.T.slice().sort((a, b) => (b.note ?? -1) - (a.note ?? -1) || (b.m?.ir || 0) - (a.m?.ir || 0)));
+    const LIM = 60;
+    g.innerHTML = tout.some(l => l.length) ? `<div class="sp-films">${tout.map((l, i) => `<div>${series.length > 1 ? `<h4>${esc(series[i].nom)}</h4>` : ""}<div class="lignes">${l.slice(0, LIM).map(t => S.ligneTitre(t.cle, { glisse: false,
+      droite: `${t.m?.ir ? `<span class="mini discret">IMDb ${S.fmtNote(t.m.ir)}</span>` : ""}${t.note != null ? `<span class="note-txt">${S.fmtNote(t.note)}</span>` : `<span class="etat-txt">vu</span>`}` })).join("")}</div>${l.length > LIM ? `<p class="mini discret">Et ${l.length - LIM} autres.</p>` : ""}</div>`).join("")}</div>` : "";
+    // un petit graphique quand ça a du sens : ta note dans le temps (année de sortie)
+    if (series.length === 1 && tout[0].filter(t => t.note != null && t.m?.a).length >= 4) {
+      const pts = tout[0].filter(t => t.note != null && t.m?.a).map(t => ({ x: t.m.a, y: t.note, lib: `${S.nomTitre(t.m)} (${t.m.a}) : ${S.fmtNote(t.note)}` }));
+      const gz = document.createElement("div"); gz.className = "sp-nuage"; g.prepend(gz);
+      requestAnimationFrame(() => G.points(gz, { series: [{ nom: "Tes notes", couleur: COUL()[0], points: pts }], x: { type: "num", titre: "Année de sortie", format: d3.format("d") }, y: { titre: "Ta note", domaine: [0, 10] }, hauteur: 200 }));
+    }
   }
   const ep = $("[data-sp-epingler]", zone);
   if (ep) ep.onclick = async () => { await S.agir("graphique", { graphique: { titre: r.phrase, phrase: r.phrase, large: true } }, { toast: "Épinglé dans tes Stats", sansRendu: true }); ep.remove(); };

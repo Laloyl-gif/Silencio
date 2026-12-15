@@ -196,6 +196,8 @@ function formulaire(modale, corps, cle, ex, o = {}) {
       </div>
       <div class="aj-ligne aj-avec"><span>Avec</span><div class="aj-tags">${Object.entries(S.amis).map(([id, a]) => `<button class="${(e.avec || []).includes(id) ? "actif" : ""}" data-ami="${esc(id)}">${esc((a.profil?.nom || id).split(" ")[0])}</button>`).join("")}${persos.map(p => `<button class="${(e.avec || []).some(x => S.normNom(x) === S.normNom(p)) ? "actif" : ""}" data-perso="${esc(p)}">${esc(p)}</button>`).join("")}${S.mesCompagnons().map((g, i) => `<button class="groupe" data-groupe="${i}">${esc(g.nom)}</button>`).join("")}</div></div>
       <input class="aj-champ" data-avec-libre placeholder="Quelqu'un d'autre ? Son nom (virgules entre plusieurs)" value="${esc((e.avec || []).filter(x => !S.amis[x] && !persos.some(p => S.normNom(p) === S.normNom(x))).join(", "))}">
+      <div class="aj-ligne aj-avec"><span>Listes</span><div class="aj-tags" data-aj-listes>${Object.entries(S.vivants(S.moi.listes || {})).filter(([, v]) => !v.auto && !v.regles && (v.items || []).includes(cle)).map(([id, v]) => `<button type="button" class="actif" data-aj-l="${id}">${esc(v.nom)}</button>`).join("")}<button type="button" class="aj-plus-mot aj-plus-liste" data-aj-plus-liste>+ Liste</button></div></div>
+      <div class="aj-listes-choix" data-aj-listes-choix hidden></div>
       <div class="aj-ligne aj-avec"><span>Mots-clés</span><div class="aj-tags" data-mots>${S.motsClesAjout(t.etiquettes).map(k => `<button type="button" class="${(t.etiquettes || []).includes(k) ? "actif" : ""}" data-mot="${esc(k)}">${esc(k)}</button>`).join("")}<button type="button" class="aj-plus-mot" data-mot-plus aria-label="Autre mot-clé">+</button></div></div>
     </div>
     <div class="plus-details" data-plus>
@@ -297,6 +299,31 @@ function formulaire(modale, corps, cle, ex, o = {}) {
     champAvec.value = l.join(", "); majGroupes();
   });
   champAvec.oninput = majGroupes; majGroupes();
+  // v49 : « + Liste » : cocher une ou plusieurs listes sans quitter la fenêtre (l'ajout part tout de suite)
+  const zl = $("[data-aj-listes]", corps), zc = $("[data-aj-listes-choix]", corps);
+  zl.onclick = ev => {
+    const b = ev.target.closest("button"); if (!b) return; ev.preventDefault();
+    if (b.dataset.ajPlusListe != null) {
+      const ls = Object.entries(S.vivants(S.moi.listes || {})).filter(([, v]) => !v.auto && !v.regles).sort((x, y) => String(y[1].maj || "").localeCompare(String(x[1].maj || "")));
+      zc.innerHTML = `${ls.map(([id, v]) => `<label class="case"><input type="checkbox" data-aj-lc="${id}" ${(v.items || []).includes(cle) ? "checked" : ""}> ${esc(v.nom)} <small class="discret">${(v.items || []).length}</small></label>`).join("")}
+        <div class="flex" style="gap:8px;margin-top:8px"><input class="champ" data-aj-nl placeholder="Nouvelle liste" style="height:34px"><button type="button" class="bouton petit" data-aj-creer>Créer</button></div>`;
+      zc.hidden = !zc.hidden; return;
+    }
+    if (b.dataset.ajL) { S.agir("liste_item", { id: b.dataset.ajL, cle, val: false }, { toast: "Retiré de la liste", sansRendu: true }); b.remove(); }
+  };
+  zc.onchange = ev => {
+    const c = ev.target.closest("[data-aj-lc]"); if (!c) return;
+    S.agir("liste_item", { id: c.dataset.ajLc, cle, val: c.checked }, { toast: c.checked ? "Ajouté à la liste" : "Retiré de la liste", sansRendu: true });
+    const deja = $(`[data-aj-l="${c.dataset.ajLc}"]`, zl);
+    if (c.checked && !deja) zl.insertAdjacentHTML("afterbegin", `<button type="button" class="actif" data-aj-l="${c.dataset.ajLc}">${esc(S.moi.listes[c.dataset.ajLc]?.nom || "")}</button>`);
+    if (!c.checked && deja) deja.remove();
+  };
+  zc.onclick = async ev => {
+    if (!ev.target.closest("[data-aj-creer]")) return; ev.preventDefault();
+    const nom = $("[data-aj-nl]", zc).value.trim(); if (!nom) return;
+    await S.agir("liste", { liste: { nom, items: [cle] } }, { toast: `Liste « ${nom} » créée`, sansRendu: true });
+    zl.insertAdjacentHTML("afterbegin", `<button type="button" class="actif">${esc(nom)}</button>`); zc.hidden = true;
+  };
   // mots-clés (étiquettes) : ceux choisis dans Réglages › Affichage, et « + » pour un nouveau
   $("[data-mots]", corps).onclick = ev => {
     const b = ev.target.closest("button"); if (!b) return; ev.preventDefault();
