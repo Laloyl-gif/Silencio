@@ -377,6 +377,9 @@ class H(BaseHTTPRequestHandler):
                 b = [{"prixLabel": {"value": "Palme d'or"}, "annee": {"value": "1990"}, "oeuvreLabel": {"value": "Sailor et Lula"}},
                      {"prixLabel": {"value": "Prix de la mise en scène du Festival de Cannes"}, "annee": {"value": "2001"}, "oeuvreLabel": {"value": "Mulholland Drive"}, "tmdbFilm": {"value": "1018"}},
                      {"prixLabel": {"value": "Oscar d'honneur"}, "annee": {"value": "2019"}}]
+            elif '"Academy Award for Best Actor"' in qq:          # v50 : prix remis à une personne, relié au film
+                b = [{"tmdb": {"value": "6977"}, "annee": {"value": "2008"}, "filmLabel": {"value": "No Country for Old Men"}, "quiLabel": {"value": "Javier Bardem"}},
+                     {"tmdb": {"value": "1018"}, "annee": {"value": "2002"}, "filmLabel": {"value": "Mulholland Drive"}, "quiLabel": {"value": "Naomi Watts"}}]
             elif "Palme d'Or" in qq:
                 b = [{"tmdb": {"value": "496243"}, "annee": {"value": "2019"}, "filmLabel": {"value": "Parasite"}},
                      {"tmdb": {"value": "290"}, "annee": {"value": "1991"}, "filmLabel": {"value": "Barton Fink"}},

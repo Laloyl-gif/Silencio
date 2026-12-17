@@ -2028,10 +2028,22 @@ class App:
             l = w.get("conseils") or ([w["conseil"]] if w.get("conseil") else [])
             if l:
                 conseils[c] = l
-        return dict(notes=notes, metas=metas, details=details, amis=self._amis_notes(), prix=prix, noms=noms,
+        amis = self._amis_notes()
+        # v50 : les fiches (déjà en cache) des films notés par tes amis et tes suivis, pour mesurer leurs goûts par genre
+        metas_ext, n = {}, 0
+        for e in amis.values():
+            for c in e.get("notes") or {}:
+                if c in metas or c in metas_ext or n >= 6000:
+                    continue
+                n += 1
+                m = self._meta(c)
+                if m:
+                    metas_ext[c] = m
+        regl = (doc.get("profil") or {}).get("reglages") or {}
+        return dict(notes=notes, metas=metas, details=details, amis=amis, prix=prix, noms=noms,
                     dates=dates, duels=duels, recos=recos, coeurs=coeurs, etoiles=etoiles, themes_ok=themes_ok, conseils=conseils,
-                    contraste=((doc.get("profil") or {}).get("reglages") or {}).get("contraste_pred"),
-                    importance=((doc.get("profil") or {}).get("reglages") or {}).get("importance_pred") or {})
+                    contraste=regl.get("contraste_pred"), importance=regl.get("importance_pred") or {},
+                    metas_ext=metas_ext, priorites=regl.get("priorites_pred") or {}, envies=regl.get("envies") or [])
 
     def _construire_modele(self, lourd=False):
         e = self._entrees_modele()
@@ -2039,7 +2051,7 @@ class App:
         mo = prediction.Modele(e["notes"], e["metas"], details=e["details"], amis=e["amis"], prix=e["prix"], dates=e["dates"],
                                duels=e["duels"], recos=e["recos"], ia=ia, lourd=lourd, coeurs=e["coeurs"], noms=e["noms"],
                                etoiles=e["etoiles"], themes_ok=e["themes_ok"], conseils=e["conseils"], contraste=e["contraste"],
-                               importance=e["importance"])
+                               importance=e["importance"], metas_ext=e["metas_ext"], priorites=e["priorites"], envies=e["envies"])
         mo.version = f"{self._sig_modele()[:8]}-{int(time.time())}"
         if lourd:
             x = mo.exporter_ia()
@@ -2143,6 +2155,7 @@ class App:
         h.update(f"d{len(_vivants(doc.get('duels')))}j{len(_vivants(doc.get('journal')))}".encode())
         regl = (doc.get("profil") or {}).get("reglages") or {}
         h.update(f"c{regl.get('contraste_pred')}i{json.dumps(regl.get('importance_pred') or {}, sort_keys=True)}".encode())
+        h.update(f"p{json.dumps(regl.get('priorites_pred') or {}, sort_keys=True)}e{json.dumps(regl.get('envies') or [], sort_keys=True)}".encode())
         sig = h.hexdigest()[:16]
         self._sig_memo = ((self.stock.pid, self.stock.version), sig)
         return sig
@@ -2225,10 +2238,10 @@ class App:
         for x in d["pourquoi"]:
             if x["famille"] in ("semblables", "synopsis", "reco_vers", "reco_de", "coeurs"):
                 x["films"] = [{"cle": c, "t": (self._meta(c) or {}).get("t", ""), "note": mo.note_de.get(c)} for c in x["films"]]
-            elif x["famille"] == "type":
+            elif x["famille"] in ("type", "suivis"):
                 for y in x["types"]:
                     y["nom"] = self._nom_trait(y["famille"], y["id"])
-            elif x["famille"] not in ("ami", "affinite", "ia", "facon", "amplif", "repartition", "coeurs"):
+            elif x["famille"] not in ("ami", "affinite", "ia", "facon", "amplif", "repartition", "coeurs", "priorites"):
                 x["nom"] = self._nom_trait(x["famille"], x["id"])
         for y in d.get("sources") or []:
             y["nom"] = self._nom_trait(y["famille"], y["id"])
@@ -3350,8 +3363,10 @@ def fabriquer_handler(app):
                 return self._envoyer(200, {"r": app.departs_streaming()})
             if r == "dispo":
                 return self._envoyer(200, app.dispo())
+            if r == "palmares/ceremonies":
+                return self._envoyer(200, [{"code": c, "nom": n, "prix": [{"code": k, "nom": lib} for k, lib, _ in l]} for c, n, l in config.CEREMONIES])
             m = re.fullmatch(r"palmares/(\w+)", r)
-            if m and m.group(1) in config.PRIX:
+            if m and (m.group(1) in config.PRIX or m.group(1) in config.PRIX_TOUS):
                 return self._envoyer(200, wiki.palmares(m.group(1)))
             if r == "palmares":
                 return self._envoyer(200, {k: v[0] for k, v in config.PRIX.items()})

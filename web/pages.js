@@ -482,7 +482,7 @@ function rendreTitre(vue, cle, data) {
       ${(() => { const det = Object.entries(t.detail || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
         return det.length ? `<div class="ff-carte ff-crit-c"><span>Tes notes détaillées</span><div class="ff-crit-l">${det.slice(0, 8).map(([k, v]) => `<div><em>${esc(S.libCritere(k))}</em><i><u style="width:${v * 10}%"></u></i><b>${v}</b></div>`).join("")}</div></div>` : ""; })()}
     </section>
-    <div class="ff-boutons"><button data-synopsis>Synopsis</button></div>
+    <div class="ff-boutons"><button data-synopsis>Synopsis</button><button data-palmares-b hidden>Palmarès</button><button data-envie title="Les films qui ressemblent à celui-ci montent dans tes notes prédites">Je cherche des films dans ce genre</button></div>
     <section class="ff-section" data-envoi></section>
     ${!tv ? `<section class="ff-section" data-seances hidden></section>` : ""}
     ${tv ? `<section class="ff-section" data-saisons></section>` : ""}
@@ -559,6 +559,19 @@ function rendreTitre(vue, cle, data) {
       }, 350);
     });
   };
+  // v50 : « Je cherche des films dans ce genre » : une envie du moment, prise en compte par les notes prédites
+  const be = $("[data-envie]", vue);
+  const peindreEnvie = () => { const on = (S.reglage("envies", []) || []).some(e => e.cle === cle); be.classList.toggle("actif", on); be.textContent = on ? "Tu cherches des films dans ce genre" : "Je cherche des films dans ce genre"; };
+  peindreEnvie();
+  be.onclick = () => {
+    const l = S.reglage("envies", []) || [], on = l.some(e => e.cle === cle);
+    const mm = m || {};
+    const env = { cle, t: d.title || d.name || mm.t || "", a: mm.a || +(String(d.release_date || d.first_air_date || "").slice(0, 4)) || null,
+      g: (mm.g?.length ? mm.g : (d.genres || []).map(x => x.id)).slice(0, 4), mc: (mm.mc?.length ? mm.mc : ((d.keywords?.keywords || d.keywords?.results || []).map(k => k.id))).slice(0, 25),
+      date: new Date().toISOString().slice(0, 10) };
+    const nl = on ? l.filter(e => e.cle !== cle) : [env, ...l].slice(0, 12);
+    S.agir("profil", { champs: { reglages: { envies: nl } } }, { toast: on ? "Envie retirée" : "Noté : les films qui ressemblent à celui-ci vont monter dans tes notes prédites", sansAnnuler: true, sansRendu: true }).then(peindreEnvie);
+  };
   $("[data-synopsis]", vue).onclick = () => S.ouvrirModale({ titre: "Synopsis", corps: `${d.tagline ? `<p class="ff-accroche">${esc(d.tagline)}</p>` : ""}<p class="ff-synopsis">${esc(d.overview || d.overview_en || "Pas de synopsis.")}</p>` });
 
   const toi = $("[data-onglet-toi]", vue), am = $("[data-onglet-amis]", vue);
@@ -574,6 +587,8 @@ function rendreTitre(vue, cle, data) {
     // en résumé : « 2 Oscars », « Palme d'or »… ; tout le palmarès s'ouvre d'un clic
     pz.innerHTML = `${S.resumePrix(r.gagnes).map(t => `<span>${S.ICONE_STATUETTE("gagne", t)}${esc(t)}</span>`).join("")}${r.nominations.length ? `<span class="nomination">${S.ICONE_STATUETTE("nomme")}${S.pluriel(r.nominations.length, "nomination")}</span>` : ""}${r.gagnes.length || r.nominations.length ? `<button class="lien" data-palmares>Palmarès</button>` : ""}`;
     const b = $("[data-palmares]", pz); if (b) b.onclick = () => S.ouvrirModale({ titre: "Palmarès", corps: S.palmaresFilm(r) });
+    const bp = $("[data-palmares-b]", vue);                 // v50 : aussi à côté de « Synopsis »
+    if (bp && (r.gagnes.length || r.nominations.length)) { bp.hidden = false; bp.textContent = r.gagnes.length ? `Palmarès (${r.gagnes.length} prix)` : "Palmarès"; bp.onclick = () => S.ouvrirModale({ titre: "Palmarès", corps: S.palmaresFilm(r) }); }
     S.statuettes(vue, r.personnes || {});
   };
   if (S.memo["prix:" + cle]) peindrePrix(S.memo["prix:" + cle]);

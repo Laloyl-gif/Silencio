@@ -858,6 +858,30 @@ with sync_playwright() as p:
     assert "Pour ce film" in pp.inner_text(".modale"), "palmarès avec les personnes"
     capture(pp, "43_pc_palmares")
     pp.keyboard.press("Escape")
+    # v50 : « Palmarès » à côté de « Synopsis », et « Je cherche des films dans ce genre »
+    pp.wait_for_selector(".ff-boutons [data-palmares-b]:not([hidden])")
+    pp.click(".ff-boutons [data-palmares-b]")
+    pp.wait_for_selector(".modale .palm-c")
+    pp.keyboard.press("Escape")
+    pp.click(".ff-boutons [data-envie]")
+    pp.wait_for_timeout(900)
+    env = ((api("/api/etat")["profil"]["profil"].get("reglages") or {}).get("envies") or [])
+    assert env and env[0]["cle"] == "m:1018" and env[0]["g"], ("envie enregistrée avec ses genres", env)
+    assert "actif" in (pp.get_attribute(".ff-boutons [data-envie]", "class") or ""), "bouton d'envie allumé"
+    capture(pp, "43b_pc_fiche_boutons")
+    # v50 : Découvrir › Palmarès : la cérémonie, puis la catégorie (Oscars › Meilleur acteur)
+    pp.goto(URL + "/#/decouvrir/palmares")
+    pp.wait_for_selector("[data-cer-b='oscars']")
+    assert pp.locator(".palm-cats:visible").count() == 0, "catégories repliées au départ"
+    pp.click("[data-cer-b='oscars']")
+    pp.wait_for_selector("[data-pcode='oscar_acteur']:visible")
+    capture(pp, "43c_pc_palmares_ceremonies")
+    pp.click("[data-pcode='oscar_acteur']")
+    pp.wait_for_selector("[data-g] .vignette")
+    assert "Javier Bardem" in pp.inner_text("[data-g]"), "le lauréat sous le film"
+    capture(pp, "43d_pc_palmares_acteur")
+    pp.goto(URL + "/#/titre/m:1018")
+    pp.wait_for_selector(".ff-affiche")
     # choisir une autre affiche
     pp.click(".ff-affiche")
     pp.wait_for_selector(".modale .choix-images, .modale .vide")
@@ -1088,6 +1112,23 @@ with sync_playwright() as p:
     assert "r" in api("/api/realisateurs-a-decouvrir") and "r" in api("/api/alertes-pred") and "r" in api("/api/predictions?type=m&liste=cinema&formats=tout")
     pp.goto(URL + "/#/reglages/coherence")
     pp.wait_for_selector("[data-importance='image']", timeout=10000)
+    # v50 : priorités des notes prédites, et l'envie ajoutée depuis la fiche
+    pp.check("[data-prio='classiques']")
+    pp.wait_for_timeout(900)
+    pp.fill("[data-prio-q]", "scien")
+    pp.wait_for_selector("[data-prio-ajoute='g:878']")
+    pp.click("[data-prio-ajoute='g:878']")
+    pp.wait_for_timeout(900)
+    pr = (api("/api/etat")["profil"]["profil"].get("reglages") or {}).get("priorites_pred") or {}
+    assert pr.get("classiques") and "g:878" in pr.get("themes", []), ("priorités enregistrées", pr)
+    assert pp.locator("[data-envie-retire='m:1018']").count() == 1, "envie listée dans les réglages"
+    pp.locator("[data-priorites]").scroll_into_view_if_needed()
+    capture(pp, "55b_pc_priorites")
+    pp.click("[data-envie-retire='m:1018']")
+    pp.wait_for_timeout(900)
+    assert not ((api("/api/etat")["profil"]["profil"].get("reglages") or {}).get("envies") or []), "envie retirée"
+    d = api("/api/prediction/m:329865")
+    assert d.get("peu") is not None or any(x["famille"] == "priorites" for x in d.get("pourquoi", [])) or d.get("indispo"), ("priorités dans le détail", d.get("pourquoi"))
     assert pp.locator("#vue input[data-importance]").count() == 8, ("8 réglages d'importance", pp.locator("input[data-importance]").count())
     pp.locator("#vue [data-importance='image']").fill("8")
     pp.locator("#vue [data-importance='image']").dispatch_event("change")

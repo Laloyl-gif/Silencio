@@ -841,8 +841,26 @@ function sorties(z) {
   S.api("/api/sorties").then(d => { S.memo.sorties = d.r; peindre(d.r); }).catch(e => z.innerHTML = S.vide(e.horsLigne ? "Hors ligne" : "Erreur", esc(e.message)));
 }
 function palmaresListe(z) {
+  // v50 : d'abord la cérémonie (Oscars, Cannes…), puis la catégorie (meilleur film, meilleur acteur…)
   z.innerHTML = S.chargement();
-  S.api("/api/palmares").then(l => { z.innerHTML = `<div class="lignes">${Object.entries(l).map(([k, n]) => `<a class="ligne" href="#/palmares/${k}"><span class="palm-ic">${S.ICONE_STATUETTE("gagne", n)}</span><div class="corps"><b>${esc(n)}</b><span data-p="${k}">…</span></div></a>`).join("")}</div>`; const vus = new Set(St.donnees().T.map(t => t.cle)); for (const k of Object.keys(l)) S.api("/api/palmares/" + k).then(p => { const s = $(`[data-p="${k}"]`, z); if (s) s.textContent = `${p.films.filter(f => vus.has(f.cle)).length}/${p.films.length}`; }).catch(() => {}); }).catch(() => z.innerHTML = S.vide("Hors ligne"));
+  S.api("/api/palmares/ceremonies").then(cer => {
+    const ouverte = S.filtresMemo.palm_ceremonie;
+    z.innerHTML = `<p class="mini discret" style="margin:0 0 12px">Choisis une cérémonie, puis une catégorie : tous les films primés, ceux que tu as vus et le prochain à voir selon ta note prédite.</p>
+      <div class="palm-cer">${cer.map(c => `<div class="palm-ce${c.code === ouverte ? " ouverte" : ""}" data-cer="${c.code}">
+        <button class="palm-ce-t" data-cer-b="${c.code}" aria-expanded="${c.code === ouverte}"><span class="palm-ic">${S.ICONE_STATUETTE("gagne", c.nom)}</span><b>${esc(c.nom)}</b><small>${S.pluriel(c.prix.length, "catégorie")}</small><i class="palm-fl" aria-hidden="true"></i></button>
+        <div class="palm-cats">${c.prix.map(p => `<a class="puce" href="#/palmares/${p.code}" data-pcode="${p.code}">${esc(p.nom)}<span class="palm-n" data-p="${p.code}"></span></a>`).join("")}</div></div>`).join("")}</div>`;
+    const vus = new Set(St.donnees().T.map(t => t.cle));
+    const compter = code => { const c = cer.find(x => x.code === code); if (!c) return;
+      for (const p of c.prix) S.api("/api/palmares/" + p.code).then(r => { const e = $(`[data-p="${p.code}"]`, z); if (e) e.textContent = r.films.length ? ` ${r.films.filter(f => vus.has(f.cle)).length}/${r.films.length}` : " –"; }).catch(() => {}); };
+    $$("[data-cer-b]", z).forEach(b => b.onclick = () => {
+      const bloc = b.parentNode, on = !bloc.classList.contains("ouverte");
+      $$(".palm-ce", z).forEach(x => { x.classList.remove("ouverte"); $("[data-cer-b]", x).setAttribute("aria-expanded", "false"); });
+      bloc.classList.toggle("ouverte", on); b.setAttribute("aria-expanded", String(on));
+      S.filtresMemo.palm_ceremonie = on ? b.dataset.cerB : null;
+      if (on) compter(b.dataset.cerB);
+    });
+    if (ouverte) compter(ouverte);
+  }).catch(() => z.innerHTML = S.vide("Hors ligne"));
 }
 P.palmares = (vue, args) => {
   vue.innerHTML = S.chargement();
@@ -867,7 +885,7 @@ P.palmares = (vue, args) => {
       else if (st.tri === "note") l.sort((a, b) => S.comparerNotes(a.cle, b.cle));
       else if (st.tri === "imdb") l.sort((a, b) => (S.info(b.cle)?.ir || S.complements[b.cle]?.ir || 0) - (S.info(a.cle)?.ir || S.complements[a.cle]?.ir || 0));
       else if (st.tri === "pred") l.sort((a, b) => (vus.has(a.cle) - vus.has(b.cle)) || ((predDe(b.cle) ?? -1) - (predDe(a.cle) ?? -1)));
-      $("[data-g]", vue).innerHTML = l.map(f => S.vignette(f.cle, { vu: vus.has(f.cle), info: [f.annee, (f.real || []).join(", ")].filter(Boolean).join(" · ") })).join("") || S.vide("Rien ici");
+      $("[data-g]", vue).innerHTML = l.map(f => S.vignette(f.cle, { vu: vus.has(f.cle), info: [f.annee, ((f.laureats || []).length ? f.laureats : (f.real || [])).join(", ")].filter(Boolean).join(" · ") })).join("") || S.vide(p.films.length ? "Rien ici" : "Cette liste n'a pas pu être lue (Wikidata). Réessaie plus tard.");
       $$("[data-vu] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === st.vu));
       const prochain = p.films.filter(f => !vus.has(f.cle) && predDe(f.cle) != null).sort((a, b) => predDe(b.cle) - predDe(a.cle))[0];
       $("[data-prochain]", vue).innerHTML = prochain ? `Le prochain à voir selon ta note prédite : <a href="#/titre/${prochain.cle}"><b>${esc(S.nomTitre(S.info(prochain.cle) || { t: prochain.titre }))}</b></a> (≈ ${S.fmtNote(predDe(prochain.cle))})` : "";
@@ -1008,7 +1026,9 @@ function rubriqueDepartage(z) {
     <p class="pf-intro" style="margin-top:10px">Ce que tu veux mettre en avant, de 1 à 10. À 5, Silencio garde ce qu'il a appris sur tes notes ; à 10, ça compte deux fois plus ; à 1, presque plus.</p>
     <div class="imp-liste">${IMP_PRED.map(([k, l, sous]) => { const v = (S.reglage("importance_pred", {}) || {})[k] ?? 5; return `<div class="imp-l"><span>${l}<small>${sous}</small></span><input type="range" min="1" max="10" step="1" value="${v}" data-importance="${k}" aria-label="${l}"><b data-importance-v="${k}">${v}</b></div>`; }).join("")}</div>
     <div class="ligne-champ contraste-pred" style="margin-top:14px"><span class="libelle-champ" style="width:auto;flex:1">Contraste des notes prédites<small class="discret" style="display:block">Plus c'est haut, plus ce que tu vas aimer monte et ce que tu n'aimeras pas descend.</small></span>
-      <input type="range" min="1" max="1.8" step="0.05" value="${S.reglage("contraste_pred", 1.25) || 1.25}" data-contraste><b data-contraste-v>×${String(S.reglage("contraste_pred", 1.25) || 1.25).replace(".", ",")}</b></div>`;
+      <input type="range" min="1" max="1.8" step="0.05" value="${S.reglage("contraste_pred", 1.25) || 1.25}" data-contraste><b data-contraste-v>×${String(S.reglage("contraste_pred", 1.25) || 1.25).replace(".", ",")}</b></div>
+    <div data-priorites></div>`;
+  rubriquePriorites($("[data-priorites]", z));
   const bouger = (k, d) => { const o = [...ordre], i = o.indexOf(k); o.splice(i, 1); o.splice(i + d, 0, k); enregistrer(o); };
   $$("[data-haut]", z).forEach(b => b.onclick = () => bouger(b.dataset.haut, -1));
   $$("[data-bas]", z).forEach(b => b.onclick = () => bouger(b.dataset.bas, 1));
@@ -1025,6 +1045,60 @@ function rubriqueDepartage(z) {
   ct.oninput = () => { $("[data-contraste-v]", z).textContent = "×" + String(ct.value).replace(".", ","); };
   ct.onchange = () => S.agir("profil", { champs: { reglages: { contraste_pred: +ct.value } } }, { toast: `Contraste ×${String(ct.value).replace(".", ",")} : les notes prédites se recalculent`, sansAnnuler: true, sansRendu: true });
   $("[data-pred-aff]", z).onchange = ev => S.agir("profil", { champs: { reglages: { pred_affiches: ev.target.checked } } }, { toast: ev.target.checked ? "Notes prédites affichées" : "Notes prédites masquées", sansAnnuler: true, sansRendu: true });
+}
+
+// v50 : ce que tu veux privilégier dans les notes prédites, et tes envies du moment
+const PRIO_CASES = [["originalite", "Originalité", "films singuliers : thèmes que tu vois rarement, peu connus"], ["pepites", "Pépites peu connues", "peu de votes, mais bien notés"],
+  ["classiques", "Classiques", "sortis avant 1980"], ["recents", "Récents", "sortis ces deux dernières années"], ["courts", "Films courts", "1 h 40 au plus"]];
+function rubriquePriorites(z) {
+  if (!z) return;
+  const P = Object.assign({ force: 5, themes: [], decennies: [] }, S.reglage("priorites_pred", {}) || {});
+  const envies = S.reglage("envies", []) || [];
+  const nomTheme = id => id.startsWith("g:") ? (S.GENRES[id.slice(2)] || "genre") : (S.base?.mc?.[id.slice(2)] || "thème");
+  const decs = [1930, 1940, 1950, 1960, 1970, 1980, 1990, 2000, 2010, 2020];
+  const enreg = (champs, msg) => S.agir("profil", { champs: { reglages: champs } }, { toast: msg || "Priorités enregistrées : les notes prédites se recalculent", sansAnnuler: true, sansRendu: true }).then(() => rubriquePriorites(z));
+  const ecrire = (maj, msg) => enreg({ priorites_pred: Object.assign({}, P, maj) }, msg);
+  z.innerHTML = `<h3 style="margin-top:22px">Priorités</h3>
+    <p class="pf-intro">Ce que tu veux voir monter dans tes notes prédites. Ce n'est pas appris de tes notes : un coup de pouce que tu choisis, visible dans le détail de chaque note prédite.</p>
+    <div class="prio-cases">${PRIO_CASES.map(([k, l, sous]) => `<label class="prio-case"><input type="checkbox" data-prio="${k}" ${P[k] ? "checked" : ""}><span>${l}<small>${sous}</small></span></label>`).join("")}</div>
+    <div class="prio-bloc"><span class="libelle-champ">Thèmes et genres</span>
+      <div class="puces">${(P.themes || []).map(id => `<button class="puce actif" data-prio-retire="${esc(id)}" title="Retirer">${esc(nomTheme(id))} ×</button>`).join("")}</div>
+      <div class="prio-ajout"><input class="champ" data-prio-q placeholder="Ajouter un thème ou un genre (ex. : rêve, western, voyage dans le temps)" autocomplete="off"><div class="puces" data-prio-sugg></div></div></div>
+    <div class="prio-bloc"><span class="libelle-champ">Époques</span>
+      <div class="puces">${decs.map(d => `<button class="puce${(P.decennies || []).map(String).includes(String(d)) ? " actif" : ""}" data-prio-dec="${d}">${String(d).slice(2)}s</button>`).join("")}</div></div>
+    <div class="imp-l prio-force"><span>Force des priorités<small>à 5 : jusqu'à environ +1 point ; à 10, le double</small></span><input type="range" min="1" max="10" step="1" value="${P.force || 5}" data-prio-force aria-label="Force des priorités"><b data-prio-force-v>${P.force || 5}</b></div>
+    <h3 style="margin-top:22px">Envies du moment</h3>
+    ${envies.length ? `<p class="pf-intro">Les films qui ressemblent à ceux-ci montent (jusqu'à +0,7). Ajoute-en depuis une fiche : « Je cherche des films dans ce genre ».</p>
+      <div class="lignes">${envies.map(e => `<div class="ligne-envie"><a href="#/titre/${esc(e.cle)}">${esc(e.t || e.cle)}</a><span class="discret mini">${e.a || ""} · depuis le ${esc((e.date || "").slice(8, 10))}/${esc((e.date || "").slice(5, 7))}</span><button class="lien" data-envie-retire="${esc(e.cle)}">Retirer</button></div>`).join("")}</div>`
+      : `<p class="pf-intro">Aucune pour l'instant. Sur la fiche d'un film, touche « Je cherche des films dans ce genre » : ceux qui lui ressemblent monteront dans tes notes prédites.</p>`}`;
+  $$("[data-prio]", z).forEach(c => c.onchange = () => ecrire({ [c.dataset.prio]: c.checked }));
+  $$("[data-prio-dec]", z).forEach(b => b.onclick = () => { const l = (P.decennies || []).map(String), d = b.dataset.prioDec; ecrire({ decennies: l.includes(d) ? l.filter(x => x !== d) : [...l, d] }); });
+  $$("[data-prio-retire]", z).forEach(b => b.onclick = () => ecrire({ themes: (P.themes || []).filter(x => x !== b.dataset.prioRetire) }));
+  $$("[data-envie-retire]", z).forEach(b => b.onclick = () => enreg({ envies: envies.filter(e => e.cle !== b.dataset.envieRetire) }, "Envie retirée"));
+  const fo = $("[data-prio-force]", z);
+  fo.oninput = () => { $("[data-prio-force-v]", z).textContent = fo.value; };
+  fo.onchange = () => ecrire({ force: +fo.value });
+  // suggestions : genres et thèmes, les plus fréquents dans tes films d'abord
+  const q = $("[data-prio-q]", z), sg = $("[data-prio-sugg]", z);
+  let freq = null;
+  const frequences = () => {
+    if (freq) return freq;
+    freq = {};
+    for (const t of Object.values(S.base?.titres || {})) for (const k of t.mc || t.m?.mc || []) freq[k] = (freq[k] || 0) + 1;
+    return freq;
+  };
+  const norm = x => String(x || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  q.oninput = () => {
+    const v = norm(q.value.trim());
+    if (v.length < 2) { sg.innerHTML = ""; return; }
+    const deja = new Set(P.themes || []);
+    const gs = Object.entries(S.GENRES).filter(([, n]) => norm(n).includes(v)).map(([id, n]) => ["g:" + id, n, 1e9]);
+    const f = frequences();
+    const ks = Object.entries(S.base?.mc || {}).filter(([, n]) => norm(n).includes(v)).map(([id, n]) => ["k:" + id, n, f[id] || 0]).sort((a, b) => b[2] - a[2]);
+    const l = [...gs, ...ks].filter(x => !deja.has(x[0])).slice(0, 10);
+    sg.innerHTML = l.map(([id, n]) => `<button class="puce" data-prio-ajoute="${esc(id)}">${esc(n)}</button>`).join("") || `<span class="mini discret">Aucun thème trouvé.</span>`;
+    $$("[data-prio-ajoute]", sg).forEach(b => b.onclick = () => ecrire({ themes: [...(P.themes || []), b.dataset.prioAjoute] }, "Thème ajouté : les notes prédites se recalculent"));
+  };
 }
 
 function rubriqueCompleter(z) {

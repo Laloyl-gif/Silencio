@@ -25,6 +25,7 @@ os.environ.update(SILENCIO_DONNEES=DOSSIER, SILENCIO_TMDB=f"http://127.0.0.1:{PO
 import faux_services  # noqa: E402
 faux_services.lancer(PORT)
 
+import config  # noqa: E402
 import imdb  # noqa: E402
 import imports  # noqa: E402
 import stockage  # noqa: E402
@@ -238,6 +239,9 @@ verifier(imdb.note("tt0166924") == (7.9, 390000) and imdb.note("tt9999999") is N
 p = wiki.palmares("palme")
 verifier([f["cle"] for f in p["films"]] == ["m:1235", "m:290", "m:496243"], "palmarès Wikidata")
 verifier(wiki.prix_personne(5602)[1]["cle"] == "m:1018", "prix d'une personne")
+pa = wiki.palmares("oscar_acteur")
+verifier([f["cle"] for f in pa["films"]] == ["m:1018", "m:6977"] and pa["films"][1]["laureats"] == ["Javier Bardem"] and pa["nom"] == "Oscars : Meilleur acteur", ("palmarès d'un prix de personne", pa))
+verifier(all(k in config.PRIX_TOUS for k in config.PRIX), "les anciens palmarès restent dans les cérémonies")
 
 # ---------------------------------------------------------------- Silencio maître : miroirs Letterboxd, IMDb, Refract
 import miroir  # noqa: E402
@@ -650,6 +654,40 @@ _mo3 = prediction.Modele(_notes, _metas, amis=_amis)
 _p_lily = _mo3.predire({"k": "m:neuf2", "ir": 7, "re": [5], "g": [18], "a": 2000}, cle="m:neuf2")
 _p_sans = _mo3.predire({"k": "m:neuf3", "ir": 7, "re": [5], "g": [18], "a": 2000}, cle="m:neuf3")
 verifier(_p_lily > _p_sans, ("l'avis d'un ami qui te ressemble compte", _p_lily, _p_sans, _mo3.resume()))
+# ---- v50 : notes très basses isolées amorties, goûts des suivis par genre, priorités, envies
+_ma, _na = {}, {}
+for _i in range(40):
+    _sf80 = _i < 12
+    _ma[f"m:a{_i}"] = {"k": f"m:a{_i}", "ir": 7.0, "re": [_i % 7], "g": [878] if _sf80 else [35], "a": 1985 if _sf80 else 2010}
+    _na[f"m:a{_i}"] = 8.5 if _sf80 else 6.5
+_na["m:a0"] = 1.5                                             # une seule SF 80 détestée
+_moa = prediction.Modele(_na, _ma)
+_e = _moa.S.get(("genre*decennie", "878|1980"))
+verifier(_e and _e[9] == 1, ("la note très basse isolée de la SF des années 80 est amortie", _e))
+_na2 = dict(_na); _na2.update({"m:a1": 1.5, "m:a2": 2.0, "m:a3": 1.0, "m:a4": 2.0})   # beaucoup de déceptions : un vrai goût
+_mob = prediction.Modele(_na2, _ma)
+verifier(_mob.S[("genre*decennie", "878|1980")][9] == 0, "des notes basses nombreuses comptent en plein")
+_typ = lambda mo: next((x["c"] for x in mo.predire({"ir": 7.0, "re": [99], "g": [878], "a": 1986}, detail=True)["pourquoi"] if x["famille"] == "type"), 0)
+_pa = _typ(_moa)
+_amort, prediction.AMORTI_POIDS = prediction.AMORTI_POIDS, 1.0
+_pb = _typ(prediction.Modele(_na, _ma))
+prediction.AMORTI_POIDS = _amort
+verifier(_pa > _pb, ("sans amortir, la déception isolée tirait la SF 80 vers le bas", _pa, _pb))
+# un suivi Letterboxd qui pense comme toi et adore les westerns des années 60 qu'il a vus (et toi pas encore)
+_suiv = {"lb:paul": {"nom": "Paul", "notes": dict({c: n for c, n in _na.items()}, **{f"m:w{i}": 9.5 for i in range(8)})}}
+_mext = {f"m:w{i}": {"k": f"m:w{i}", "ir": 7.0, "g": [37], "a": 1965} for i in range(8)}
+_mos = prediction.Modele(_na, _ma, amis=_suiv, metas_ext=_mext)
+_w = _mos.predire({"k": "m:wx", "ir": 7.0, "re": [99], "g": [37], "a": 1966}, detail=True, cle="m:wx")
+_w0 = prediction.Modele(_na, _ma, amis=_suiv).predire({"k": "m:wx", "ir": 7.0, "re": [99], "g": [37], "a": 1966}, cle="m:wx")
+verifier(_w["pred"] > _w0 and any(x["famille"] == "suivis" for x in _w["pourquoi"]), ("les goûts des suivis pour un genre comptent", _w["pred"], _w0))
+_mop = prediction.Modele(_na, _ma, priorites={"classiques": True, "themes": ["g:27"], "force": 5})
+_c1 = _mop.predire({"ir": 7.0, "re": [99], "g": [27], "a": 1975}, detail=True)
+_c0 = _moa.predire({"ir": 7.0, "re": [99], "g": [27], "a": 1975})
+verifier(_c1["pred"] > _c0 + 0.6 and any(x["famille"] == "priorites" and len(x["parts"]) == 2 for x in _c1["pourquoi"]), ("priorités : classique et thème choisis", _c1["pred"], _c0))
+_moe = prediction.Modele(_na, _ma, envies=[{"cle": "m:z", "t": "Le Bon, la Brute", "g": [37], "mc": [], "a": 1966}])
+_v1 = _moe.predire({"ir": 7.0, "re": [99], "g": [37], "a": 1968})
+_v0 = _moa.predire({"ir": 7.0, "re": [99], "g": [37], "a": 1968})
+verifier(_v1 > _v0 + 0.3 and _moe.predire({"ir": 7.0, "re": [99], "g": [35], "a": 2010}) == _moa.predire({"ir": 7.0, "re": [99], "g": [35], "a": 2010}), ("une envie fait monter ce qui lui ressemble, seulement", _v1, _v0))
 n_hist = len(ms.historique)
 ms.action("liste", {"liste": {"id": "lint", "nom": "Intelligente", "regles": {"noteMin": 9, "tri": "note"}, "items": ["m:77"]}})
 ms.action("liste", {"liste": {"id": "lint", "items": ["m:77", "m:78"]}, "silencieux": True})

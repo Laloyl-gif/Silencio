@@ -52,12 +52,14 @@ def prix_personne(tmdb_id):
 
 
 def palmares(code):
-    """[{cle, annee, titre}] : les films qui ont reçu ce prix (config.PRIX), avec leur identifiant TMDB."""
-    libelle, nom_en = config.PRIX[code]
-    nom = nom_en.replace('"', '\\"')
-    q = f"""SELECT DISTINCT ?tmdb ?annee ?filmLabel ?realLabel WHERE {{
-  ?prix rdfs:label "{nom}"@en .
-  ?film p:P166 ?st . ?st ps:P166 ?prix .
+    """[{cle, annee, titre, real, laureats}] : les films qui ont reçu ce prix, avec leur identifiant TMDB. v50 : toutes les
+    catégories (config.PRIX_TOUS) ; un prix remis à une personne (meilleur acteur…) est relié au film par « pour l'œuvre »."""
+    libelle, noms, _cer = config.PRIX_TOUS.get(code) or (config.PRIX[code][0], [config.PRIX[code][1]], "")
+    valeurs = " ".join('"' + n.replace('"', '\\"') + '"@en' for n in noms)
+    q = f"""SELECT DISTINCT ?tmdb ?annee ?filmLabel ?realLabel ?quiLabel WHERE {{
+  VALUES ?nom {{ {valeurs} }}
+  ?prix rdfs:label|skos:altLabel ?nom .
+  {{ ?film p:P166 ?st . ?st ps:P166 ?prix . }} UNION {{ ?qui p:P166 ?st . ?st ps:P166 ?prix ; pq:P1686 ?film . }}
   ?film wdt:P4947 ?tmdb .
   OPTIONAL {{ ?st pq:P585 ?date . BIND(YEAR(?date) AS ?annee) }}
   OPTIONAL {{ ?film wdt:P57 ?real }}
@@ -68,10 +70,14 @@ def palmares(code):
         cle = "m:" + l["tmdb"]
         a = int(l["annee"]) if l.get("annee") else None
         if cle not in res or (a and (res[cle]["annee"] or 9999) > a):
-            res[cle] = {"cle": cle, "annee": a, "titre": l.get("filmLabel", ""), "real": (res.get(cle) or {}).get("real", [])}
+            ancien = res.get(cle) or {}
+            res[cle] = {"cle": cle, "annee": a, "titre": l.get("filmLabel", ""), "real": ancien.get("real", []), "laureats": ancien.get("laureats", [])}
         r = l.get("realLabel")
-        if r and not r.startswith("Q") and r not in res[cle]["real"]:      # le ou les réalisateurs (les lauréats)
+        if r and not r.startswith("Q") and r not in res[cle]["real"]:      # le ou les réalisateurs
             res[cle]["real"].append(r)
+        qui = l.get("quiLabel")
+        if qui and not qui.startswith("Q") and qui not in res[cle]["laureats"]:   # la personne primée (acteur, chef op…)
+            res[cle]["laureats"].append(qui)
     return {"code": code, "nom": libelle, "films": sorted(res.values(), key=lambda x: x["annee"] or 0)}
 
 

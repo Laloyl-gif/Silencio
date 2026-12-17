@@ -45,6 +45,7 @@ TYPES = {"genre": (1.0, 4), "motcle": (1.2, 12), "genre*decennie": (1.5, 6), "ge
          "notoriete": (0.8, 6), "decennie": (0.6, 6), "motcle*decennie": (1.5, 8), "cinephile": (1.2, 6)}
 MINI_TYPE = {"genre": 3, "motcle": 8, "motcle*decennie": 5, "genre*decennie": 5, "genre*genre": 5, "genre*niveau": 5, "notoriete": 5,
              "decennie": 5, "cinephile": 5}
+AMORTI_ECART, AMORTI_PART, AMORTI_POIDS = 3.0, 0.2, 0.3       # v50 : notes très basses et rares dans un type de film
 HAUT_ETIRE = (8.3, 1.5)           # au-dessus de 8,3, l'écart est étiré ×1,5 (plus de 9 pour ce qui se détache vraiment)
 CONTRASTE = 1.25                  # tes goûts tranchés : l'écart à ta moyenne est amplifié, vers le haut comme vers le bas
 MINI_COEF = {"real": 1.0, "image": 0.65}
@@ -199,6 +200,32 @@ def notoriete(m):
     return "blockbuster"
 
 
+SUIVIS_MINI, SUIVIS_K, SUIVIS_FORCE, SUIVIS_PLAFOND = 4, 3.0, 0.45, 0.45
+SUIVIS_POIDS = {"genre": 0.6, "genre*decennie": 1.4, "motcle": 0.8}
+PRIO_UNITE, PRIO_PLAFOND, ENVIE_MAX = 0.25, 1.1, 0.7
+
+
+def _types_gout(m, themes_ok=None):
+    """Les types sur lesquels on mesure les goûts de tes suivis : genres, genre × décennie, thèmes."""
+    g = [str(x) for x in (m.get("g") or [])[:3]]
+    t = [("genre", x) for x in g]
+    if m.get("a"):
+        t += [("genre*decennie", f"{x}|{m['a'] // 10 * 10}") for x in g]
+    t += [("motcle", str(k)) for k in (m.get("mc") or [])[:15] if themes_ok is None or str(k) in themes_ok]
+    return t
+
+
+def _ressemblance(m, e, themes_ok=None):
+    """0 à 1 : à quel point un film ressemble à une envie (genres, thèmes, époque)."""
+    g1, g2 = {str(x) for x in (m.get("g") or [])}, {str(x) for x in (e.get("g") or [])}
+    k1 = {str(x) for x in (m.get("mc") or [])[:40] if themes_ok is None or str(x) in themes_ok}
+    k2 = {str(x) for x in (e.get("mc") or []) if themes_ok is None or str(x) in themes_ok}
+    jg = len(g1 & g2) / len(g1 | g2) if g1 | g2 else 0.0
+    jk = min(1.0, 3.0 * len(k1 & k2) / max(1, len(k2))) if k2 else 0.0
+    dec = 1.0 if m.get("a") and e.get("a") and m["a"] // 10 == int(e["a"]) // 10 else 0.0
+    return 0.5 * jg + 0.35 * jk + 0.15 * dec
+
+
 def types_film(m, themes_ok=None):
     """[(famille, id)] : les « types » d'un film, sur lesquels on mesure ton écart au public."""
     g = [str(x) for x in (m.get("g") or [])[:4]]
@@ -350,8 +377,13 @@ def _boosting(Xb, y, tours=120, prof=3, pas=0.06, seed=7):
 
 class Modele:
     def __init__(self, notes, metas, details=None, amis=None, prix=None, dates=None, duels=None, recos=None, ia=None,
-                 lourd=False, coeurs=None, noms=None, etoiles=None, themes_ok=None, conseils=None, contraste=None, importance=None):
+                 lourd=False, coeurs=None, noms=None, etoiles=None, themes_ok=None, conseils=None, contraste=None, importance=None,
+                 metas_ext=None, priorites=None, envies=None):
         t0 = time.time()
+        self.metas_ext = metas_ext or {}
+        self.priorites = priorites if isinstance(priorites, dict) else {}
+        self.envies = [e for e in (envies or []) if isinstance(e, dict)]
+        self.gouts_suivis = {}
         self.metas, self.details, self.prix, self.noms = metas, details or {}, prix or {}, noms or {}
         self.amis, self.recos_ext, self.coeurs = amis or {}, recos or {}, coeurs or {}
         self.etoiles = {str(k): int(v) for k, v in (etoiles or {}).items()}
@@ -550,6 +582,7 @@ class Modele:
         self.part9 = sum(1 for c in self.cles if self.note_de[c] >= 9 or self.coeurs.get(c)) / self.n
         self.rbrut = dict(zip(self.cles, self.r0))          # accord avec un ami : mesuré sur ton écart au public, brut
         self.amis_k = self._amis_stats()
+        self.gouts_suivis = self._gouts_suivis()
         X2 = [self._signaux2(c, m, exclure=c) for c, _, m in self.films]
         self.w2, _ = _ridge_dense(X2, res1, 1.5 + 0.005 * self.n, self.poids)
         self.w2 = [max(0.0, w) for w in self.w2]
@@ -637,28 +670,32 @@ class Modele:
         return self._depart(m)[0]
 
     def _stats_types(self, idx, u):
-        """Par type : [Σ écart, Σ poids, nb de films, Σ tes notes, Σ public, confiance, écart (tiré vers 0 s'il y a peu de films)]."""
-        S = {}
+        """Par type : [Σ écart, Σ poids, nb de films, Σ tes notes, Σ public, confiance, écart (tiré vers 0 s'il y a peu de films),
+        Σ poids des 8,5+, part des 8,5+, notes très basses amorties]."""
+        S, L = {}, {}
         sw = sg = 0.0
         for i in idx:
             w = self.poids[i]
             sw += w
             sg += w * u[i]
             for t in self.ty[i]:
-                e = S.get(t)
-                if e is None:
-                    e = S[t] = [0.0, 0.0, 0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+                l = L.get(t)
+                if l is None:
+                    l = L[t] = []
+                l.append(i)
+        for t, l in L.items():
+            if len(l) < MINI_TYPE.get(t[0], 1) or t[0] not in TYPES:
+                continue
+            amort = self._amortis(l)
+            e = S[t] = [0.0, 0.0, len(l), 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, len(amort)]
+            for i in l:
+                w = self.poids[i] * amort.get(i, 1.0)
                 e[0] += w * u[i]
                 e[1] += w
-                e[2] += 1
                 e[3] += w * self.y[i]
                 e[4] += w * self.base[i]
                 if self.y[i] >= 8.5:
                     e[7] += w
-        for t, e in list(S.items()):
-            if e[2] < MINI_TYPE.get(t[0], 1) or t[0] not in TYPES:
-                del S[t]
-                continue
             K = TYPES[t[0]][1]
             e[5] = e[2] / (e[2] + K)
             e[6] = e[0] / (e[1] + K / 2)
@@ -666,6 +703,20 @@ class Modele:
             if e[6] < 0:                             # un malus s'efface quand tu as aussi de gros coups de cœur dans ce type
                 e[6] *= max(0.0, 1.0 - 2.5 * e[8])
         return S, (sg / sw if sw else 0.0)
+
+    def _amortis(self, l):
+        """v50 : dans un type de film (« SF des années 80 »), une note très basse isolée ne dit pas grand-chose du type :
+        une ou deux déceptions au milieu de films que tu aimes ne font plus chuter tout le type. Une note est amortie
+        (comptée à 30 %) quand elle est au moins 3 points sous ta note du milieu pour ce type ET que ces notes très
+        basses restent rares (au plus 1 film sur 5). Si elles sont nombreuses, c'est un vrai goût : elles comptent en plein."""
+        if len(l) < 5:
+            return {}
+        ys = sorted(self.y[i] for i in l)
+        med = ys[len(ys) // 2]
+        bas = [i for i in l if self.y[i] <= med - AMORTI_ECART]
+        if not bas or len(bas) > max(1, int(AMORTI_PART * len(l))):
+            return {}
+        return {i: AMORTI_POIDS for i in bas}
 
     def _decalage(self, types, S, g, detail=False):
         """Ton écart au public pour ce type de film : moyenne pondérée des écarts mesurés type par type."""
@@ -697,7 +748,7 @@ class Modele:
             wf = TYPES[fam][0] * cm / den
             for t, c, e in l:
                 parts.append({"famille": t[0], "id": t[1], "ecart": round(e[0] / e[1], 2), "retenu": round(e[6], 2), "n": e[2], "hautes": round(e[8], 2),
-                              "ta_moy": round(e[3] / e[1], 2), "pub_moy": round(e[4] / e[1], 2), "confiance": round(c, 2),
+                              "ta_moy": round(e[3] / e[1], 2), "pub_moy": round(e[4] / e[1], 2), "confiance": round(c, 2), "amortis": e[9],
                               "poids": round(wf * c / sc, 3), "c": round(wf * c / sc * e[6], 3)})
         parts.sort(key=lambda d: -abs(d["c"]))
         return v, parts, round(POIDS_GLOBAL / den, 3), round(g, 2)
@@ -1047,6 +1098,113 @@ class Modele:
             res[a] = {"moy": moy, "sgg": sgg, "sgr": sgr, "n": len(com), "nom": e.get("nom") or a, "notes": nts, "genres": par_g}
         return res
 
+    def _gouts_suivis(self):
+        """v50 : ce que tes amis et les gens que tu suis sur Letterboxd pensent d'un TYPE de film (genre, genre × décennie,
+        thème), même pour des films qu'ils n'ont pas notés là où tu regardes. Chacun compte selon son accord avec toi
+        (mesuré sur les films que vous avez vus tous les deux) : quelqu'un qui pense comme toi et adore la SF des années
+        80 fait monter la SF des années 80. Ceux qui ne te ressemblent pas ne comptent pas."""
+        acc = {}
+        for a, e in self.amis_k.items():
+            k = e["sgr"] / (e["sgg"] + 8.0)
+            if k <= 0.05:
+                continue
+            k = min(k, 1.0) * e["n"] / (e["n"] + 15.0)
+            moy = e["moy"]
+            for c, f in e["notes"].items():
+                m = self.metas.get(c) or self.metas_ext.get(c)
+                if not m:
+                    continue
+                dev = f - moy
+                for t in _types_gout(m, self.themes_ok):
+                    x = acc.get(t)
+                    if x is None:
+                        x = acc[t] = [0.0, 0.0, 0, set()]
+                    x[0] += k * dev
+                    x[1] += k
+                    x[2] += 1
+                    x[3].add(a)
+        res = {}
+        for t, (sd, sk, n, qui) in acc.items():
+            if n >= SUIVIS_MINI:
+                res[t] = (sd / (sk + SUIVIS_K), n, len(qui))
+        return res
+
+    def _suivis(self, m, detail=False):
+        """Le petit coup de pouce (ou de frein) des goûts de tes suivis pour ce type de film, plafonné."""
+        if not self.gouts_suivis:
+            return (0.0, []) if detail else 0.0
+        parts = [(t,) + self.gouts_suivis[t] for t in _types_gout(m, self.themes_ok) if t in self.gouts_suivis]
+        if not parts:
+            return (0.0, []) if detail else 0.0
+        poids = [SUIVIS_POIDS.get(t[0], 1.0) * n / (n + 10.0) for t, v, n, q in parts]
+        v = sum(w * p[1] for w, p in zip(poids, parts)) / (sum(poids) + 0.5)
+        v = max(-SUIVIS_PLAFOND, min(SUIVIS_PLAFOND, SUIVIS_FORCE * v)) * self.importance.get("amis", 1.0)
+        if not detail:
+            return v
+        parts.sort(key=lambda p: -abs(p[1]) * p[2])
+        return v, [{"famille": t[0], "id": t[1], "ecart": round(e, 2), "n": n, "qui": q} for t, e, n, q in parts[:8]]
+
+    def _priorites(self, m, cle=None, detail=False):
+        """v50 : ce que tu as choisi de privilégier (Réglages › Tes notes) et tes envies du moment (« Je cherche des films
+        dans ce genre » sur une fiche). Ce n'est pas appris : c'est un coup de pouce, plafonné, que tu règles toi-même."""
+        P, lignes = self.priorites, []
+        F = max(0.2, min(2.0, float(P.get("force") or 5) / 5.0)) * PRIO_UNITE
+        if P:
+            notor = notoriete(m)
+            pub = base_publique(m)
+            if P.get("originalite"):
+                mcs = [str(k) for k in (m.get("mc") or [])[:40] if self.themes_ok is None or str(k) in self.themes_ok]
+                rares = sum(1 for k in mcs if self._freq_mc().get(k, 0) <= 1) / len(mcs) if mcs else 0.3
+                o = 0.55 * rares + 0.45 * {"confidentiel": 1.0, "peu_connu": 0.7, "connu": 0.25}.get(notor, 0.0)
+                if o > 0.3:
+                    lignes.append(("originalite", "Originalité", 2.2 * F * (o - 0.3)))
+            if P.get("pepites") and notor in ("confidentiel", "peu_connu") and pub is not None and pub >= 7.0:
+                lignes.append(("pepites", "Pépite peu connue", F * (1.0 + min(1.0, pub - 7.0))))
+            an = m.get("a")
+            if P.get("classiques") and an and an < 1980:
+                lignes.append(("classiques", "Classique (avant 1980)", 2 * F))
+            if P.get("recents") and an and an >= time.localtime().tm_year - 2:
+                lignes.append(("recents", "Récent", 2 * F))
+            if P.get("courts") and m.get("ty", "m") == "m" and 0 < (m.get("r") or 0) <= 100:
+                lignes.append(("courts", "Moins de 1 h 40", 2 * F))
+            if an and str(an // 10 * 10) in {str(x) for x in P.get("decennies") or []}:
+                lignes.append(("decennies", f"Années {str(an // 10 * 10)[2:]}", 2 * F))
+            choix = {str(x) for x in P.get("themes") or []}
+            if choix:
+                eux = {"g:" + str(g) for g in (m.get("g") or [])} | {"k:" + str(k) for k in (m.get("mc") or [])}
+                n = len(choix & eux)
+                if n:
+                    lignes.append(("themes", "Thème choisi" if n == 1 else f"{n} thèmes choisis", 2 * F * min(1.5, 1 + 0.5 * (n - 1))))
+        tot = sum(v for _, _, v in lignes)
+        plafond = PRIO_PLAFOND * F / PRIO_UNITE
+        if tot > plafond:
+            lignes = [(k, l, v * plafond / tot) for k, l, v in lignes]
+            tot = plafond
+        # envies du moment : ressemblance avec les films marqués « je cherche des films dans ce genre »
+        meilleur, quoi = 0.0, None
+        for e in self.envies:
+            if cle and e.get("cle") == cle:
+                continue
+            sim = _ressemblance(m, e, self.themes_ok)
+            if sim > meilleur:
+                meilleur, quoi = sim, e
+        if meilleur >= 0.25:
+            v = ENVIE_MAX * min(1.0, (meilleur - 0.15) / 0.6)
+            lignes.append(("envie", f"Tu cherches des films comme « {quoi.get('t') or 'ce film'} »", v))
+            tot += v
+        if not detail:
+            return tot
+        return tot, [{"id": k, "lib": l, "c": round(v, 3)} for k, l, v in lignes if abs(v) >= 0.005]
+
+    def _freq_mc(self):
+        f = getattr(self, "_fmc", None)
+        if f is None:
+            f = self._fmc = {}
+            for _, _, m in self.films:
+                for k in (m.get("mc") or [])[:40]:
+                    f[str(k)] = f.get(str(k), 0) + 1
+        return f
+
     def _voisins(self, tr, exclure=None, k=20):
         sim = {}
         for fam, i, w in tr:
@@ -1170,8 +1328,8 @@ class Modele:
         cle = cle or m.get("k")
         base, src = self._depart(m)
         if not self.beta:
-            p = self._borne(base)
-            return {"pred": round(p, 1), "base": round(p, 1), "pourquoi": []} if detail else round(p, 1)
+            p = self._borne(base + self._priorites(m, cle))
+            return {"pred": round(p, 1), "base": round(base, 1), "pourquoi": []} if detail else round(p, 1)
         tr = traits(m, self.prix.get(cle, ()), self.noms.get(cle, ()))
         l = self._ligne(cle, m, tr=tr)
         extra = self._etoiles_extra(tr)
@@ -1187,10 +1345,27 @@ class Modele:
             z = self._entree_ia(m, base, (etir, dec, reel, reste), x2, src is not None)
             ia = self.pas * sum(_valeur(a, _ranger(z, self.seuils)) for a in self.arbres)
         somme = base + etir + dec + reel + reste + sum(s2) + ia
-        p = self._borne(self._mapper(somme))
+        p0 = self._borne(self._mapper(somme))
+        # v50 : les goûts de tes suivis pour ce type de film, puis tes priorités et tes envies (après coup : ils déplacent
+        # la note sans fausser ce qui a été appris)
+        suiv = self._suivis(m)
+        prio = self._priorites(m, cle)
+        p = self._borne(p0 + suiv + prio)
         if not detail:
             return round(p, 1)
-        return self._expliquer(m, cle, p, base, src, ty, etir, l, caps, extra, s2, vois, vsy, vers, de, am, ia, somme)
+        res = self._expliquer(m, cle, p0, base, src, ty, etir, l, caps, extra, s2, vois, vsy, vers, de, am, ia, somme)
+        if suiv or prio:
+            res = dict(res, pred=round(p, 1))
+            lig = list(res.get("pourquoi") or [])
+            if abs(suiv) >= 0.01:
+                v, parts = self._suivis(m, detail=True)
+                lig.append({"famille": "suivis", "id": "", "c": round(v, 3), "types": parts})
+            if abs(prio) >= 0.01:
+                v, parts = self._priorites(m, cle, detail=True)
+                lig.append({"famille": "priorites", "id": "", "c": round(v, 3), "parts": parts})
+            res["pourquoi"] = lig
+            res["total"] = round(res.get("total", p0) + suiv + prio, 2)
+        return res
 
     def _expliquer(self, m, cle, p, base, src, ty, etir, l, caps, extra, s2, vois, vsy, vers, de, am, ia, somme):
         inv = getattr(self, "_inv", None)

@@ -55,3 +55,74 @@ PRIX = {
     "bafta": ("BAFTA du meilleur film", "BAFTA Award for Best Film"),
     "oscar_inter": ("Oscar du film international", "Academy Award for Best International Feature Film"),
 }
+
+# v50 : Découvrir › Palmarès, cérémonie puis catégorie. (code, libellé court, noms Wikidata en anglais). Les prix d'une
+# personne (meilleur acteur…) sont rattachés au film par « pour l'œuvre » (P1686) : la liste donne le film et le lauréat.
+CEREMONIES = [
+    ("oscars", "Oscars", [
+        ("oscar", "Meilleur film", ["Academy Award for Best Picture"]),
+        ("oscar_real", "Meilleure réalisation", ["Academy Award for Best Director"]),
+        ("oscar_acteur", "Meilleur acteur", ["Academy Award for Best Actor"]),
+        ("oscar_actrice", "Meilleure actrice", ["Academy Award for Best Actress"]),
+        ("oscar_acteur2", "Meilleur second rôle masculin", ["Academy Award for Best Supporting Actor"]),
+        ("oscar_actrice2", "Meilleur second rôle féminin", ["Academy Award for Best Supporting Actress"]),
+        ("oscar_scen", "Meilleur scénario original", ["Academy Award for Best Original Screenplay", "Academy Award for Best Writing (Original Screenplay)"]),
+        ("oscar_adapt", "Meilleur scénario adapté", ["Academy Award for Best Adapted Screenplay", "Academy Award for Best Writing (Adapted Screenplay)"]),
+        ("oscar_image", "Meilleure photographie", ["Academy Award for Best Cinematography"]),
+        ("oscar_musique", "Meilleure musique", ["Academy Award for Best Original Score"]),
+        ("oscar_montage", "Meilleur montage", ["Academy Award for Best Film Editing"]),
+        ("oscar_inter", "Film international", ["Academy Award for Best International Feature Film"]),
+        ("oscar_anim", "Film d'animation", ["Academy Award for Best Animated Feature"]),
+        ("oscar_doc", "Documentaire", ["Academy Award for Best Documentary Feature Film", "Academy Award for Best Documentary Feature"]),
+    ]),
+    ("cannes", "Cannes", [
+        ("palme", "Palme d'or", ["Palme d'Or"]),
+        ("cannes_gp", "Grand prix", ["Grand Prix (Cannes Film Festival)"]),
+        ("cannes_real", "Prix de la mise en scène", ["Best Director Award (Cannes Film Festival)"]),
+        ("cannes_jury", "Prix du jury", ["Jury Prize (Cannes Film Festival)"]),
+        ("cannes_acteur", "Interprétation masculine", ["Best Actor Award (Cannes Film Festival)"]),
+        ("cannes_actrice", "Interprétation féminine", ["Best Actress Award (Cannes Film Festival)"]),
+        ("cannes_scen", "Prix du scénario", ["Best Screenplay Award (Cannes Film Festival)"]),
+        ("camera", "Caméra d'or", ["Caméra d'Or", "Camera d'Or"]),
+    ]),
+    ("cesar", "César", [
+        ("cesar", "Meilleur film", ["César Award for Best Film"]),
+        ("cesar_real", "Meilleure réalisation", ["César Award for Best Director"]),
+        ("cesar_acteur", "Meilleur acteur", ["César Award for Best Actor"]),
+        ("cesar_actrice", "Meilleure actrice", ["César Award for Best Actress"]),
+        ("cesar_scen", "Meilleur scénario original", ["César Award for Best Original Screenplay"]),
+        ("cesar_premier", "Meilleur premier film", ["César Award for Best First Feature Film"]),
+        ("cesar_etranger", "Meilleur film étranger", ["César Award for Best Foreign Film"]),
+    ]),
+    ("venise", "Venise", [
+        ("lion", "Lion d'or", ["Golden Lion"]),
+        ("venise_gp", "Grand prix du jury", ["Grand Jury Prize (Venice Film Festival)"]),
+        ("venise_real", "Lion d'argent (mise en scène)", ["Silver Lion", "Silver Lion for Best Director"]),
+        ("venise_acteur", "Coupe Volpi, acteur", ["Volpi Cup for Best Actor"]),
+        ("venise_actrice", "Coupe Volpi, actrice", ["Volpi Cup for Best Actress"]),
+    ]),
+    ("berlin", "Berlin", [
+        ("ours", "Ours d'or", ["Golden Bear"]),
+        ("berlin_gp", "Grand prix du jury", ["Silver Bear Grand Jury Prize"]),
+        ("berlin_real", "Ours d'argent (mise en scène)", ["Silver Bear for Best Director"]),
+    ]),
+    ("bafta", "BAFTA", [
+        ("bafta", "Meilleur film", ["BAFTA Award for Best Film"]),
+        ("bafta_real", "Meilleure réalisation", ["BAFTA Award for Best Direction"]),
+        ("bafta_acteur", "Meilleur acteur", ["BAFTA Award for Best Actor in a Leading Role"]),
+        ("bafta_actrice", "Meilleure actrice", ["BAFTA Award for Best Actress in a Leading Role"]),
+        ("bafta_etranger", "Film non anglophone", ["BAFTA Award for Best Film Not in the English Language"]),
+    ]),
+    ("globes", "Golden Globes", [
+        ("globe_drame", "Meilleur film dramatique", ["Golden Globe Award for Best Motion Picture – Drama", "Golden Globe Award for Best Motion Picture - Drama"]),
+        ("globe_comedie", "Meilleure comédie ou comédie musicale", ["Golden Globe Award for Best Motion Picture – Musical or Comedy", "Golden Globe Award for Best Motion Picture - Musical or Comedy"]),
+        ("globe_real", "Meilleure réalisation", ["Golden Globe Award for Best Director"]),
+        ("globe_acteur", "Meilleur acteur dramatique", ["Golden Globe Award for Best Actor – Motion Picture Drama", "Golden Globe Award for Best Actor - Motion Picture Drama"]),
+        ("globe_actrice", "Meilleure actrice dramatique", ["Golden Globe Award for Best Actress – Motion Picture Drama", "Golden Globe Award for Best Actress - Motion Picture Drama"]),
+    ]),
+]
+# toutes les catégories : code -> (libellé complet, [noms Wikidata], cérémonie)
+PRIX_TOUS = {}
+for _c, _n, _l in CEREMONIES:
+    for _k, _lib, _noms in _l:
+        PRIX_TOUS[_k] = (PRIX[_k][0] if _k in PRIX else _lib if _k == "camera" else f"{_n} : {_lib}", _noms, _c)
