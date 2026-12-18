@@ -22,6 +22,7 @@ import config
 FORMAT = 1
 SECTIONS = ("titres", "journal", "watchlist", "listes", "classements", "favoris", "series", "graphiques", "annees",
             "miroirs", "abonnements", "duels", "objectifs")
+DUELS_MAX = 50000                                     # comparaisons gardées par liste (environ 1 Mo avant compression)
 PRIVEES = ("miroirs", "abonnements", "duels")          # sections jamais montrées aux amis (pas même leurs clés)
 # miroirs : ce que Silencio sait avoir déjà envoyé sur Letterboxd, IMDb et Refract (« lb|note|m:603 » → valeur).
 # Toujours dans la partie privée : rien de tout ça n'est montré aux amis.
@@ -715,7 +716,8 @@ class Stock:
         if d.get("suppr"):
             self._supprimer(trace, "duels", lid)
             return "Duels effacés"
-        self._poser(trace, "duels", lid, {"c": [list(x)[:3] for x in (d.get("comparaisons") or [])][-3000:]})
+        # v51 : plus de limite à 3 000 (une grande liste en demande davantage : la progression repartait à 3 000)
+        self._poser(trace, "duels", lid, {"c": [list(x)[:3] for x in (d.get("comparaisons") or [])][-DUELS_MAX:]})
         return "Duels"
 
     def _a_graphique(self, trace, tmdb, d):

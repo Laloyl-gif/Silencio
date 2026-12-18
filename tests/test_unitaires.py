@@ -688,6 +688,9 @@ _moe = prediction.Modele(_na, _ma, envies=[{"cle": "m:z", "t": "Le Bon, la Brute
 _v1 = _moe.predire({"ir": 7.0, "re": [99], "g": [37], "a": 1968})
 _v0 = _moa.predire({"ir": 7.0, "re": [99], "g": [37], "a": 1968})
 verifier(_v1 > _v0 + 0.3 and _moe.predire({"ir": 7.0, "re": [99], "g": [35], "a": 2010}) == _moa.predire({"ir": 7.0, "re": [99], "g": [35], "a": 2010}), ("une envie fait monter ce qui lui ressemble, seulement", _v1, _v0))
+_cs = [[f"m:{i}", f"m:{i + 1}"] for i in range(3600)]
+ms.action("duels", {"liste": "lduels", "comparaisons": _cs})
+verifier(len(ms.doc["duels"]["lduels"]["c"]) == 3600, "plus de 3 000 duels gardés (la progression ne repart plus à 3 000)")
 n_hist = len(ms.historique)
 ms.action("liste", {"liste": {"id": "lint", "nom": "Intelligente", "regles": {"noteMin": 9, "tri": "note"}, "items": ["m:77"]}})
 ms.action("liste", {"liste": {"id": "lint", "items": ["m:77", "m:78"]}, "silencieux": True})

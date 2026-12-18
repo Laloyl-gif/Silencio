@@ -59,8 +59,9 @@ S.duels.suivant = (items, comps, eviter) => {
   if (neuf.length && Math.random() < .7) { const i = neuf[Math.floor(Math.random() * neuf.length)]; const j = ordre[Math.floor(n / 2)] === i ? ordre[0] : ordre[Math.floor(n / 2)]; meilleur = [items[i], items[j]]; }
   return Math.random() < .5 ? meilleur : [meilleur[1], meilleur[0]];
 };
-// progression : environ n·log2(n) duels donnent un classement fiable
-S.duels.objectif = n => Math.max(1, Math.round(n * Math.log2(Math.max(2, n)) * .9));
+// progression : environ n·log2(n) duels donnent un classement fiable (un peu moins pour une grande liste : les duels
+// sont choisis là où l'ordre est incertain, chacun en apprend davantage)
+S.duels.objectif = n => Math.max(1, Math.round(n * Math.log2(Math.max(2, n)) * (n > 150 ? .6 : .9)));
 
 // ---- la page
 S.pages.duels = (vue, args) => {
