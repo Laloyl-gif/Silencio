@@ -833,9 +833,15 @@ with sync_playwright() as p:
     pp.goto(URL + f"/#/duels/{lid}")
     pp.reload()
     pp.wait_for_selector(".duel-film")
-    for _ in range(6):
+    pp.locator(".duel-film").first.click()
+    pp.locator(".duel-film").first.click()            # double toucher : le duel suivant n'est pas joué
+    for _ in range(5):
+        pp.wait_for_timeout(350)
         pp.locator(".duel-film").first.click()
-        pp.wait_for_timeout(150)
+    pp.wait_for_timeout(350)
+    avant = pp.inner_text("[data-duel]")
+    pp.click("[data-passer]")
+    pp.wait_for_timeout(350)
     capture(pp, "40_pc_duels")
     pp.click("[data-voir]")
     pp.click("[data-appliquer]")
@@ -843,6 +849,18 @@ with sync_playwright() as p:
     duels = api("/api/etat")["profil"]["duels"][lid]["c"]
     assert len(duels) == 6, duels
     assert api("/api/etat")["profil"]["listes"][lid]["classee"], "liste classée par les duels"
+    # jeux : un film au hasard (tes films vus + les plus votés)
+    pp.goto(URL + "/#/jeu")
+    pp.wait_for_selector("[data-tirer]")
+    pp.wait_for_function("!document.querySelector('[data-tirer]').disabled")
+    pp.click("[data-tirer]")
+    pp.wait_for_selector(".jeu-film h3")
+    t1 = pp.inner_text(".jeu-film h3")
+    pp.click("[data-encore]")
+    pp.wait_for_timeout(200)
+    capture(pp, "41_pc_jeu")
+    pp.click("[data-s='moi']")
+    assert "possible" in pp.inner_text("[data-total]") or "Chargement" in pp.inner_text("[data-total]")
     # accueil : synchro réduite, sorties de la semaine
     pp.goto(URL + "/#/")
     pp.wait_for_selector(".tdb")

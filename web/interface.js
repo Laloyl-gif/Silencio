@@ -66,7 +66,7 @@ function ajoutRapide(cle) {
 }
 
 // ---- le menu (téléphone)
-const ENTREES = [["#/journal", "Journal"], ["#/watchlist", "Watchlist"], ["#/listes", "Listes"], ["#/objectifs", "Filmographies à finir"], ["#/avancee", "Recherche avancée"],
+const ENTREES = [["#/journal", "Journal"], ["#/watchlist", "Watchlist"], ["#/listes", "Listes"], ["#/jeu", "Jeux"], ["#/objectifs", "Filmographies à finir"], ["#/avancee", "Recherche avancée"],
   ["#/labo", "Labo"], ["#/amis", "Amis"], ["#/envois", "Historique des envois"], ["#/notifs", "Notifications"], ["#/reglages", "Réglages"]];
 document.addEventListener("click", ev => {
   const b = ev.target.closest("[data-menu]"); if (!b) return;

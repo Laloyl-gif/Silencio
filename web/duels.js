@@ -40,24 +40,41 @@ S.duels.classement = (items, comps) => {
   const { w } = S.duels.forces(items, comps);
   return items.map((c, i) => [c, w[i]]).sort((a, b) => b[1] - a[1]).map(x => x[0]);
 };
-// le prochain duel : deux films proches dans le classement, peu comparés entre eux et peu comparés au total
-S.duels.suivant = (items, comps, eviter) => {
+// le prochain duel (v52) : bien mélangé, sans jamais remettre sans cesse le même film. Le premier film est tiré parmi
+// les moins comparés qui ne sont pas apparus récemment ; son adversaire est un voisin dans le classement actuel
+// (fenêtre qui s'élargit au hasard), rarement déjà affronté. Ça marche à l'infini : plus tu joues, plus c'est fin.
+S.duels.suivant = (items, comps, recents = []) => {
   const n = items.length; if (n < 2) return null;
   const { w, vus, deja, cleP } = S.duels.forces(items, comps);
   const ordre = [...items.keys()].sort((a, b) => w[b] - w[a]);
+  const pos = new Int32Array(n); ordre.forEach((i, k) => { pos[i] = k; });
   const moyVus = vus.reduce((s, x) => s + x, 0) / n || 1;
-  let meilleur = null, score = Infinity;
-  for (let k = 0; k < n; k++) for (let d = 1; d <= 3 && k + d < n; d++) {
-    const i = ordre[k], j = ordre[k + d];
-    const fois = deja.get(cleP(i, j)) || 0;
-    const s = Math.abs(Math.log(w[i]) - Math.log(w[j])) + .35 * (vus[i] + vus[j]) / (2 * moyVus) + 1.5 * fois + (d - 1) * .15 + Math.random() * .25
-      + (eviter && (items[i] === eviter[0] || items[i] === eviter[1] || items[j] === eviter[0] || items[j] === eviter[1]) ? .6 : 0);
-    if (s < score) { score = s; meilleur = [items[i], items[j]]; }
+  // « récent » : apparu dans les derniers duels (au plus la moitié de la liste, pour qu'une petite liste tourne quand même)
+  const memoire = Math.min(recents.length, Math.max(1, Math.floor(n / 2) - 1));
+  const recent = new Map();
+  recents.slice(-memoire).forEach((c, k) => recent.set(c, memoire - k));      // 1 = le plus récent… memoire = le plus ancien
+  const penal = i => { const r = recent.get(items[i]); return r == null ? 0 : 3 / r + 1; };
+  // 1) le premier film : parmi 24 tirés au hasard, le moins comparé et le moins récent
+  let a = -1, sa = Infinity;
+  for (let t = 0; t < Math.min(24, n * 2); t++) {
+    const i = Math.floor(Math.random() * n);
+    const s = vus[i] / moyVus + penal(i) * 2 + Math.random() * .8;
+    if (s < sa) { sa = s; a = i; }
   }
-  // un film encore jamais comparé passe en priorité
-  const neuf = [...items.keys()].filter(i => !vus[i]);
-  if (neuf.length && Math.random() < .7) { const i = neuf[Math.floor(Math.random() * neuf.length)]; const j = ordre[Math.floor(n / 2)] === i ? ordre[0] : ordre[Math.floor(n / 2)]; meilleur = [items[i], items[j]]; }
-  return Math.random() < .5 ? meilleur : [meilleur[1], meilleur[0]];
+  // 2) l'adversaire : un voisin proche (le plus souvent), parfois un film plus loin pour mélanger
+  const largeur = vus[a] ? (Math.random() < .8 ? Math.max(3, Math.round(n * .04)) : Math.max(6, Math.round(n * .25))) : n;
+  let b = -1, sb = Infinity;
+  const lo = Math.max(0, pos[a] - largeur), hi = Math.min(n - 1, pos[a] + largeur);
+  const cands = [];
+  for (let k = lo; k <= hi; k++) if (ordre[k] !== a) cands.push(ordre[k]);
+  if (cands.length > 40) cands.sort(() => Math.random() - .5).length = 40;
+  for (const j of cands) {
+    const fois = deja.get(cleP(a, j)) || 0;
+    const s = Math.abs(Math.log(w[a]) - Math.log(w[j])) * (vus[a] ? 1 : .1) + 1.2 * fois + penal(j) * 2 + .25 * vus[j] / moyVus + Math.random() * .6;
+    if (s < sb) { sb = s; b = j; }
+  }
+  if (b < 0) b = ordre[(pos[a] + 1) % n];
+  return Math.random() < .5 ? [items[a], items[b]] : [items[b], items[a]];
 };
 // progression : environ n·log2(n) duels donnent un classement fiable (un peu moins pour une grande liste : les duels
 // sont choisis là où l'ordre est incertain, chacun en apprend davantage)
@@ -71,12 +88,22 @@ S.pages.duels = (vue, args) => {
   const l = auto ? { nom: auto[1], items: S.listeAuto(auto[0]) } : S.vivants(S.moi.listes)[id];
   if (!l) { vue.innerHTML = S.vide("Liste introuvable"); return; }
   const items = [...new Set(l.items || [])];
-  let comps = ((S.moi.duels || {})[id]?.c || []).filter(x => items.includes(x[0]) && items.includes(x[1]));
-  let nonEnvoyes = 0, dernier = null, paire = null;
+  // les duels pas encore envoyés vivent hors de la page : un nouvel affichage ne les perd jamais
+  const memo = S.duels.memo = S.duels.memo || {};
+  const enMemoire = memo[id];
+  const dansItems = new Set(items);
+  let comps = (enMemoire?.nonEnvoyes ? enMemoire.comps : ((S.moi.duels || {})[id]?.c || [])).filter(x => dansItems.has(x[0]) && dansItems.has(x[1]));
+  let nonEnvoyes = enMemoire?.nonEnvoyes || 0, paire = null, verrou = 0;
+  const recents = enMemoire?.recents || [];
+  const garderMemo = () => { memo[id] = { comps, nonEnvoyes, recents }; };
   const enregistrer = async (force) => {
     if (!nonEnvoyes && !force) return;
-    nonEnvoyes = 0;
-    await S.agir("duels", { liste: id, comparaisons: comps }, { toast: false, sansRendu: true, sansAnnuler: true }).catch(() => {});
+    const n0 = nonEnvoyes;
+    try {
+      await S.agir("duels", { liste: id, comparaisons: comps }, { toast: false, sansRendu: true, sansAnnuler: true });
+      nonEnvoyes = Math.max(0, nonEnvoyes - n0);
+    } catch { /* hors ligne : on réessaiera au prochain duel */ }
+    garderMemo();
   };
   const retour = auto ? `#/listes/auto/${auto[0]}` : `#/liste/${id}`;
   vue.innerHTML = `<a class="fil" href="${retour}">${esc(l.nom)}</a><div class="entete"><h1>Classer par duels</h1></div>
@@ -90,6 +117,12 @@ S.pages.duels = (vue, args) => {
   // v44 : une liste déjà classée par duels où l'on a ajouté des films → on ne place que les nouveaux,
   // par dichotomie dans l'ordre actuel de la liste (environ log2(n) duels par film), sans refaire les autres
   const dejaVus = new Set(comps.flatMap(x => [x[0], x[1]]));
+  const carte = c => { const m = S.info(c) || {}; return `<button class="duel-film" data-choix="${c === paire[0] ? 0 : 1}">${S.affiche(m, { taille: "w342" })}<b>${esc(S.nomTitre(m))}</b><span>${m.a || ""}</span></button>`; };
+  const montrer = () => {
+    $("[data-duel]", vue).innerHTML = paire.map(carte).join(`<span class="duel-ou">ou</span>`);
+    verrou = Date.now() + 300;                               // un double toucher ne répond pas au duel suivant
+    $$("[data-choix]", vue).forEach(b => b.onclick = () => { if (Date.now() < verrou) return; jouer(+b.dataset.choix); });
+  };
   const base = items.filter(c => dejaVus.has(c)), nouveaux = items.filter(c => !dejaVus.has(c));
   let insertion = !auto && l.classee && base.length >= 2 && nouveaux.length > 0 && nouveaux.length <= Math.max(3, items.length / 3)
     ? { ordre: [...base], file: [...nouveaux], lo: 0, hi: base.length } : null;
@@ -103,42 +136,51 @@ S.pages.duels = (vue, args) => {
     const I = insertion, x = I.file[0];
     if (!x) { finirInsertion(); return; }
     if (I.lo >= I.hi) { I.ordre.splice(I.lo, 0, x); I.file.shift(); I.lo = 0; I.hi = I.ordre.length; peindreInsertion(); return; }
-    const mid = Math.floor((I.lo + I.hi) / 2);
-    paire = [x, I.ordre[mid]];
+    if (I.mid == null || I.mid < I.lo || I.mid >= I.hi) I.mid = Math.floor((I.lo + I.hi) / 2);
+    paire = [x, I.ordre[I.mid]];
     const reste = Math.ceil(Math.log2(I.hi - I.lo + 1)) + (I.file.length - 1) * Math.ceil(Math.log2(I.ordre.length + 2));
     $("[data-barre]", vue).style.width = Math.max(4, 100 - reste * 8) + "%";
     $("[data-prog]", vue).textContent = `${I.file.length} à placer · environ ${reste} duel${reste > 1 ? "s" : ""}`;
-    $("[data-duel]", vue).innerHTML = paire.map((c, k) => { const m = S.info(c) || {}; return `<button class="duel-film" data-choix="${k}">${S.affiche(m, { taille: "w342" })}<b>${esc(S.nomTitre(m))}</b><span>${m.a || ""}</span></button>`; }).join(`<span class="duel-ou">ou</span>`);
-    $$("[data-choix]", vue).forEach(b => b.onclick = () => jouer(+b.dataset.choix));
+    montrer();
   };
   const peindre = () => {
     if (insertion) return peindreInsertion();
     const pct = Math.min(100, Math.round(100 * comps.length / objectif));
     $("[data-barre]", vue).style.width = pct + "%";
     $("[data-prog]", vue).textContent = `${comps.length} duel${comps.length > 1 ? "s" : ""} sur environ ${objectif} pour un classement fiable${pct >= 100 ? " : c'est bon, tu peux appliquer (ou continuer pour affiner)" : ""}.`;
-    paire = S.duels.suivant(items, comps, dernier);
+    paire = S.duels.suivant(items, comps, recents);
     if (!paire) { $("[data-duel]", vue).innerHTML = S.vide("Il faut au moins deux films dans la liste"); return; }
-    $("[data-duel]", vue).innerHTML = paire.map((c, k) => { const m = S.info(c) || {}; return `<button class="duel-film" data-choix="${k}">${S.affiche(m, { taille: "w342" })}<b>${esc(S.nomTitre(m))}</b><span>${m.a || ""}</span></button>`; }).join(`<span class="duel-ou">ou</span>`);
-    $$("[data-choix]", vue).forEach(b => b.onclick = () => jouer(+b.dataset.choix));
+    recents.push(paire[0], paire[1]); if (recents.length > 400) recents.splice(0, recents.length - 400);
+    garderMemo();
+    montrer();
   };
   const jouer = (k, egal) => {
     if (!paire) return;
     const [a, b] = k === 1 ? [paire[1], paire[0]] : paire;
-    comps.push(egal ? [a, b, 1] : [a, b]); dernier = paire; nonEnvoyes++;
+    comps.push(egal ? [a, b, 1] : [a, b]); nonEnvoyes++;
     if (insertion) {
-      const I = insertion, mid = Math.floor((I.lo + I.hi) / 2);
+      const I = insertion, mid = I.mid;
       if (egal) { I.lo = I.hi = mid + 1; } else if (a === I.file[0]) I.hi = mid; else I.lo = mid + 1;
+      I.mid = null;
     }
+    garderMemo();
     if (nonEnvoyes >= 5) enregistrer();
     peindre();
   };
   $("[data-egal]", vue).onclick = () => jouer(0, true);
-  $("[data-passer]", vue).onclick = () => { if (insertion) return; dernier = paire; peindre(); };
+  $("[data-passer]", vue).onclick = () => {
+    if (Date.now() < verrou) return;
+    if (insertion) {                    // placer un nouveau film : on le compare à un autre film de la même zone
+      const I = insertion; if (I.hi - I.lo > 1) { let m; do { m = I.lo + Math.floor(Math.random() * (I.hi - I.lo)); } while (m === I.mid); I.mid = m; }
+      return peindre();
+    }
+    peindre();
+  };
   if (insertion) {
-    $("[data-passer]", vue).hidden = true; $("[data-annuler]", vue).hidden = true; $("[data-appliquer]", vue).hidden = true; $("[data-voir]", vue).hidden = true;
+    $("[data-annuler]", vue).hidden = true; $("[data-appliquer]", vue).hidden = true; $("[data-voir]", vue).hidden = true;
     $("[data-effacer]", vue).textContent = "Tout reclasser";
   }
-  $("[data-annuler]", vue).onclick = () => { if (comps.length) { comps.pop(); nonEnvoyes++; peindre(); } };
+  $("[data-annuler]", vue).onclick = () => { if (comps.length) { comps.pop(); nonEnvoyes++; garderMemo(); peindre(); } };
   $("[data-voir]", vue).onclick = () => {
     const ordre = S.duels.classement(items, comps);
     $("[data-classement]", vue).innerHTML = `<h3 style="margin:18px 0 8px">Classement actuel</h3><ol class="duel-classement">${ordre.map(c => `<li>${esc(S.nomTitre(S.info(c) || {}))}</li>`).join("")}</ol>`;
@@ -155,11 +197,11 @@ S.pages.duels = (vue, args) => {
   $("[data-effacer]", vue).onclick = async () => {
     if (insertion) {        // « Tout reclasser » : retour au classement complet, les duels déjà faits restent
       insertion = null;
-      $$(".duel-actions [hidden], [data-appliquer], [data-voir]", vue).forEach(e => e.hidden = false);
+      $$(".duel-actions [hidden], [data-appliquer], [data-voir]", vue).forEach(e => { e.hidden = false; });
       $("[data-effacer]", vue).textContent = "Recommencer à zéro"; peindre(); return;
     }
     if (!(await S.demander("Recommencer à zéro ?", "Tous les duels de cette liste sont oubliés.", "Recommencer", "Annuler"))) return;
-    comps = []; dernier = null; await S.agir("duels", { liste: id, suppr: true }, { toast: false, sansRendu: true, sansAnnuler: true }); peindre();
+    comps = []; recents.length = 0; nonEnvoyes = 0; garderMemo(); await S.agir("duels", { liste: id, suppr: true }, { toast: false, sansRendu: true, sansAnnuler: true }); peindre();
   };
   // en quittant la page (ou l'appli) : les derniers duels sont enregistrés
   const quitter = () => { enregistrer(); window.removeEventListener("hashchange", quitter); document.removeEventListener("visibilitychange", cache); };

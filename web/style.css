@@ -2339,3 +2339,20 @@ body[data-theme=film] .ff-jauge i, body[data-theme=film] .ff-crit-l u, body[data
 .palm-cats { display: none; flex-wrap: wrap; gap: 8px; padding: 0 14px 14px; }
 .palm-ce.ouverte .palm-cats { display: flex; }
 .palm-n { color: var(--texte-3); font-variant-numeric: tabular-nums; }
+
+/* ---- v52 : Jeux (film au hasard) */
+.jeu-bloc h2 { margin: 6px 0 4px; }
+.jeu-sources { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 8px; }
+.jeu-sources button { min-height: 40px; padding: 0 14px; border: 1px solid var(--ligne-2); border-radius: 2px; color: var(--texte-2); font-size: 14px; }
+.jeu-sources button small { color: var(--texte-3); margin-left: 6px; font-variant-numeric: tabular-nums; }
+.jeu-sources button.actif { background: var(--texte); color: var(--fond); border-color: var(--texte); }
+.jeu-sources button.actif small { color: var(--carte-3); }
+.jeu-tirer { margin: 10px 0 20px; min-height: 46px; padding: 0 26px; }
+.jeu-film { position: relative; overflow: hidden; display: flex; gap: 18px; align-items: flex-end; padding: 18px; border-radius: 2px; background: var(--carte); min-height: 240px; }
+.jeu-film img.fond { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .35; }
+.jeu-film::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 20%, rgba(18,18,18,.96)); z-index: 1; }
+.jeu-film > .affiche { position: relative; z-index: 2; width: 140px; flex: none; }
+.jeu-infos { position: relative; z-index: 2; min-width: 0; }
+.jeu-infos h3 { font-size: clamp(22px, 4vw, 32px); margin: 0 0 6px; line-height: 1.15; }
+.jeu-actions { margin-top: 12px; flex-wrap: wrap; gap: 8px; }
+@media (max-width: 600px) { .jeu-film > .affiche { width: 104px; } }

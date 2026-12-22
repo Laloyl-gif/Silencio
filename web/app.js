@@ -293,7 +293,7 @@ S.agir = async (type, donnees = {}, opts = {}) => {
     const nouveaux = (r.modifs || []).map(m => m[0] === "journal" ? m[2]?.cle : (m[0] === "titres" || m[0] === "watchlist") ? m[1] : null).filter(c => c && !S.base?.titres?.[c]);
     const touches = [...new Set((r.modifs || []).map(m => m[0] === "journal" ? m[2]?.cle : ["titres", "watchlist"].includes(m[0]) ? m[1] : null).filter(Boolean))];
     const surPlace = !opts.sansRendu && touches.length && (r.modifs || []).every(m => ["titres", "watchlist", "journal", "series"].includes(m[0])) && S.surPlacePossible(touches);
-    if (nouveaux.length) setTimeout(() => S.chargerBase(true).then(() => surPlace ? S.majTuiles(nouveaux) : S.rafraichir(true)), 2500);
+    if (nouveaux.length) setTimeout(() => S.chargerBase(true).then(() => surPlace ? S.majTuiles(nouveaux) : S.rafraichirFond()), 2500);
     if (surPlace) S.majTuiles(touches);
     else if (!opts.sansRendu) S.rafraichir(true);
     if (!opts.sansMaj && r.modifs?.length && S.majListesAuto) S.majListesAuto();
@@ -421,7 +421,7 @@ document.addEventListener("visibilitychange", () => {
   if (!S.moi || Date.now() - cachee < 15000) return;
   S.api("/api/premier-plan").catch(() => {});
   window.dispatchEvent(new Event("silencio-amis"));
-  setTimeout(() => S.chargerBase(true).then(b => { if (!pile.length) S.rafraichirDoux(); }).catch(() => {}), 9000);
+  setTimeout(() => S.chargerBase(true).then(() => S.rafraichirFond(true)).catch(() => {}), 9000);
 });
 // la base a changé en fond : dans une page d'affiches (Découvrir, une personne…), on met juste à jour les affiches
 S.rafraichirDoux = () => {
@@ -761,6 +761,8 @@ async function rendre(garderPosition) {
   const vue = $("#vue");
   const n = ++rendus;
   const y = window.scrollY;
+  if (garderPosition && vue.offsetHeight) { vue.style.minHeight = vue.offsetHeight + "px"; clearTimeout(rendre.hauteur); rendre.hauteur = setTimeout(() => { vue.style.minHeight = ""; }, 2500); }
+  else vue.style.minHeight = "";
   // fondu court seulement quand on change de page (pas quand la même page se redessine)
   const nouvelle = rendre.derniere !== r.cle; rendre.derniere = r.cle;
   vue.className = (page.plein ? "plein" : "") + (nouvelle && !garderPosition ? " entree" : "");
@@ -786,6 +788,24 @@ async function rendre(garderPosition) {
 }
 // (le Wrapped en cours ne se redessine pas tout seul : il repartirait de la première carte)
 S.rafraichir = (garder = true) => { if (S.pages.encours || location.hash.startsWith("#/wrapped")) return; rendre(garder); };
+// v52 : un changement venu d'ailleurs (synchro, fiches chargées en fond) ne redessine pas la page pendant que tu la fais
+// défiler ou que tu la touches : on attend que tout soit calme. Les pages « vivantes » (duels, jeux) ne se redessinent
+// jamais toutes seules : elles perdraient le duel ou la partie en cours.
+let derniereMain = 0, doigt = false, fondPrevu = null;
+["scroll", "wheel", "touchmove", "keydown"].forEach(ev => window.addEventListener(ev, () => { derniereMain = Date.now(); }, { passive: true }));
+window.addEventListener("touchstart", () => { doigt = true; derniereMain = Date.now(); }, { passive: true });
+["touchend", "touchcancel"].forEach(ev => window.addEventListener(ev, () => { doigt = false; derniereMain = Date.now(); }, { passive: true }));
+const PAGES_VIVANTES = /^#\/(duels|jeu|wrapped)/;
+S.rafraichirFond = (doux = false) => {
+  if (PAGES_VIVANTES.test(location.hash)) return;
+  clearTimeout(fondPrevu);
+  const calme = () => {
+    if (doigt || Date.now() - derniereMain < 1800 || pile.length || document.activeElement?.matches("input, textarea, select") || document.querySelector(".modale")) { fondPrevu = setTimeout(calme, 900); return; }
+    fondPrevu = null;
+    if (doux) S.rafraichirDoux(); else S.rafraichir(true);
+  };
+  calme();
+};
 window.addEventListener("hashchange", () => {
   restauration++;                                   // une restauration de position en cours ne doit pas suivre sur la page suivante
   const ancien = S.routeActuelle;
@@ -966,11 +986,11 @@ S.demarrer = async () => {
     S.statsCache = null;
     S.chargerBase(true).then(b => {
       if (!etatChange && b === cacheBase) return;
-      if (!pile.length && !document.activeElement?.matches("input, textarea, select")) S.rafraichir(true); else S.rafraichirDoux();
+      S.rafraichirFond();
     }).catch(() => {});
     return demarrerSuite();
   }
-  if (S.moi) S.chargerBase().then(() => S.rafraichir(true)).catch(() => {});
+  if (S.moi) S.chargerBase().then(() => S.rafraichirFond()).catch(() => {});
   rendre(false);
   return demarrerSuite();
 };
@@ -981,12 +1001,12 @@ function demarrerSuite() {
       if (v.v !== S.version) {
         await chargerEtat();
         const amis = Object.keys(S.amis).sort().join();
-        if (amis !== S._amisConnus) { S._amisConnus = amis; S.chargerBase(true).then(() => S.rafraichir(true)).catch(() => {}); }
-        if (S.moi && !pile.length && !document.activeElement?.matches("input, textarea")) S.rafraichir(true);
+        if (amis !== S._amisConnus) { S._amisConnus = amis; S.chargerBase(true).then(() => S.rafraichirFond()).catch(() => {}); }
+        else if (S.moi) S.rafraichirFond();
       } else if (S.etat) { S.etat.notifs = v.notifs; S.etat.sync = Object.assign(S.etat.sync || {}, v.sync); majChrome(); }
     } catch { /* hors ligne */ }
   }, 7000);
   // fiches encore manquantes : on recharge la base, sans redessiner la page pendant que tu tapes
-  setInterval(() => { if (S.base?.manquants) { const avant = S.base; S.chargerBase(true).then(b => { if (b !== avant && !pile.length && !document.activeElement?.matches("input, textarea, select")) S.rafraichirDoux(); }).catch(() => {}); } }, 15000);
+  setInterval(() => { if (S.base?.manquants) { const avant = S.base; S.chargerBase(true).then(b => { if (b !== avant) S.rafraichirFond(true); }).catch(() => {}); } }, 15000);
 }
 })();

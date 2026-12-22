@@ -3015,6 +3015,23 @@ class App:
         recents.sort(key=lambda x: -x["maj"])
         return {"suspects": res, "recents": recents[:80]}
 
+    def plus_votes(self, n=300):
+        """Les films qui ont reçu le plus de votes (TMDB, l'équivalent des « plus notés » d'IMDb) : pour le jeu du film au hasard."""
+        res, vus = [], set()
+        for page in range(1, (n + 19) // 20 + 1):
+            try:
+                d = self.tmdb.decouvrir("movie", page=page, sort_by="vote_count.desc")
+            except Exception:  # noqa: BLE001
+                break
+            for f in d.get("results") or []:
+                r = self._resume(f, False)
+                if r["cle"] not in vus:
+                    vus.add(r["cle"])
+                    res.append(dict(r, fd=f.get("backdrop_path"), g=f.get("genre_ids") or []))
+            if len(res) >= n:
+                break
+        return res[:n]
+
     def top250(self):
         """Tes Top 250 : IMDb (par son API) et Letterboxd (lu par l'extension), ce que tu en as vu et la suite."""
         doc = self.stock.doc or {}
@@ -3303,6 +3320,8 @@ def fabriquer_handler(app):
                 return self._envoyer(200, {"r": app.anniversaires()})
             if r == "top250":
                 return self._envoyer(200, app.top250())
+            if r == "jeu/plus_votes":
+                return self._envoyer(200, {"r": app.plus_votes()})
             m = re.fullmatch(r"prediction/([mt]:\d+)", r)
             if m:
                 return self._envoyer(200, app.prediction(m.group(1)))
