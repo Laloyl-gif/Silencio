@@ -544,11 +544,18 @@ with sync_playwright() as p:
     capture(pg, "17d_tel_tirage")
     pg.keyboard.press("Escape")
     pg.goto(URL + "/#/wrapped/2026")
-    pg.wait_for_selector(".w-carte")
+    try:
+        pg.wait_for_selector(".w-carte", timeout=8000)
+    except Exception:
+        print("ERREURS", erreurs); raise
     for k in range(5):
-        pg.wait_for_timeout(900)
+        pg.wait_for_timeout(500)
         capture(pg, f"18_tel_wrapped_{k}")
-        pg.mouse.click(378, 830)
+        pg.click("[data-w-suiv]")
+    pg.wait_for_timeout(8000)                       # plus de minuterie : la page ne change pas toute seule
+    assert pg.inner_text("[data-w-pos]").startswith("6 /"), pg.inner_text("[data-w-pos]")
+    pg.click("[data-w-prec]")
+    assert pg.inner_text("[data-w-pos]").startswith("5 /")
     pg.goto(URL + "/#/stats?o=personnes")
     voir_bloc(pg, "personnes")
     pg.wait_for_selector("[data-bloc=personnes]")
@@ -757,7 +764,13 @@ with sync_playwright() as p:
     pp.wait_for_selector("[data-bloc=cines] .cines-l .ligne")
     voir_bloc(pp, "depenses")
     pp.wait_for_selector("[data-bloc=depenses] .chiffres")
-    txt = pp.inner_text("[data-bloc=depenses]")
+    for _ in range(3):
+        try:
+            pp.wait_for_function("/Pathé[\\s\\S]*€|€[\\s\\S]*Pathé/.test(document.querySelector('[data-bloc=depenses]')?.innerText || '')", timeout=6000)
+            break
+        except Exception:
+            voir_bloc(pp, "depenses")
+    txt = pp.evaluate("document.querySelector('[data-bloc=depenses]')?.innerText || ''")
     assert "Pathé" in txt and "€" in txt, txt[:200]
     capture(pp, "35_pc_stats_cinemas", plein=True)
     pp.click("[data-bloc=cines] .cines-l .ligne")
@@ -849,6 +862,19 @@ with sync_playwright() as p:
     duels = api("/api/etat")["profil"]["duels"][lid]["c"]
     assert len(duels) == 6, duels
     assert api("/api/etat")["profil"]["listes"][lid]["classee"], "liste classée par les duels"
+    # tier list : toucher une affiche puis une ligne
+    pp.goto(URL + f"/#/tiers/{lid}")
+    pp.wait_for_selector(".tl-bac .tl-film")
+    pp.locator(".tl-bac .tl-film").first.click()
+    pp.click(".tl-ligne[data-l='0'] .tl-zone")
+    pp.wait_for_selector(".tl-ligne[data-l='0'] .tl-film")
+    pp.click("[data-tl-ajout]")
+    pp.wait_for_timeout(900)
+    pp.wait_for_timeout(1500)
+    print("TIERS", api("/api/etat")["profil"]["profil"]["reglages"]["tiers"][lid])
+    assert len(api("/api/etat")["profil"]["profil"]["reglages"]["tiers"][lid]["lignes"]) == 6
+    assert len(api("/api/etat")["profil"]["profil"]["reglages"]["tiers"][lid]["lignes"][0]["items"]) == 1
+    capture(pp, "40b_pc_tiers")
     # jeux : un film au hasard (tes films vus + les plus votés)
     pp.goto(URL + "/#/jeu")
     pp.wait_for_selector("[data-tirer]")
@@ -859,6 +885,16 @@ with sync_playwright() as p:
     pp.click("[data-encore]")
     pp.wait_for_timeout(200)
     capture(pp, "41_pc_jeu")
+    for mode in ("millionnaire", "selection", "duel"):
+        pp.click(f"[data-quiz={mode}]")
+        pp.wait_for_selector(".qz .qz-q, .qz .vide", timeout=10000)
+        capture(pp, f"41_pc_quiz_{mode}")
+    pp.click("[data-quiz=millionnaire]")
+    pp.wait_for_selector(".qz-opts button")
+    pp.click("[data-j=moitie]")
+    assert pp.locator(".qz-opts button.cache").count() == 2
+    pp.locator(".qz-opts button:not(.cache)").first.click()
+    pp.wait_for_selector(".qz-expl")
     pp.click("[data-s='moi']")
     assert "possible" in pp.inner_text("[data-total]") or "Chargement" in pp.inner_text("[data-total]")
     # accueil : synchro réduite, sorties de la semaine
@@ -1015,8 +1051,13 @@ with sync_playwright() as p:
     pp.wait_for_selector(".modale .regles-g")
     pp.fill(".modale [data-nom]", "Mes 9 et plus")
     pp.select_option(".modale [data-r=noteMin]", "9")
+    pp.click(".modale [data-m=lieu] [data-v=cinema]")
+    pp.click(".modale [data-m=lieu] [data-v=imax]")
     pp.wait_for_timeout(300)
     capture(pp, "54_pc_liste_intelligente")
+    assert "au cinéma et en imax" in pp.inner_text(".modale [data-apercu]"), pp.inner_text(".modale [data-apercu]")
+    pp.click(".modale [data-m=lieu] [data-v=cinema]")
+    pp.click(".modale [data-m=lieu] [data-v=imax]")
     pp.click(".modale .bouton.principal")
     pp.wait_for_selector(".regles-resume")
     lid = next(k for k, l in api("/api/etat")["profil"]["listes"].items() if l.get("nom") == "Mes 9 et plus")

@@ -1146,6 +1146,54 @@ S.recapImage = async code => {
   $("[data-envoyer]", modale).onclick = async () => { const f = await fichier(); if (navigator.canShare && navigator.canShare({ files: [f] })) { try { await navigator.share({ files: [f], title: nom }); } catch { /* annulé */ } } else S.enregistrerFichier(f); };
   $("[data-enregistrer]", modale).onclick = async () => S.enregistrerFichier(await fichier());
 };
+// v53 : les pages en plus du wrapped — tes personnes par métier (au masculin et au féminin), tes critères,
+// toi contre le public (sévérité), ton portrait
+function cartesV53(P, annee, nomPeriode) {
+  const T = P.T, out = [];
+  const critVals = (T, k) => T.map(r => ({ r, v: (r.detail || {})[k] })).filter(x => x.v > 0);
+  const critPresents = T => { const ks = new Set(T.flatMap(r => Object.entries(r.detail || {}).filter(([, v]) => v > 0).map(([k]) => k))); return [...S.CRITERES_TOUS.filter(([k]) => ks.has(k)), ...[...ks].filter(k => k.startsWith("perso:")).map(k => [k, S.libCritere(k)])]; };
+  if (!T.length) return out;
+  const nom = id => S.base.pers[id]?.n || "?", photo = id => S.base.pers[id]?.ph || null;
+  const METIERS = [["real", "Réalisateur", "Réalisatrice"], ["acteur", "Acteur", "Actrice"], ["image", "Directeur photo", "Directrice photo"], ["musique", "Compositeur", "Compositrice"], ["scen", "Scénariste", "Scénariste"], ["montage", "Monteur", "Monteuse"]];
+  const lignes = [];
+  for (const [role, m, f] of METIERS) {
+    const g = St.grouper(T, role, 0, 1).map(([id, l]) => ({ id, n: l.length, g: S.base.pers[id]?.g, moy: d3.mean(l.filter(r => r.note != null), r => r.note) }));
+    const mas = g.find(x => x.g !== 1 && x.n >= 2) || g.find(x => x.g !== 1), fem = g.find(x => x.g === 1 && x.n >= 2) || g.find(x => x.g === 1);
+    if (mas) lignes.push([m, mas]); if (fem) lignes.push([f, fem]);
+  }
+  for (let k = 0; k < lignes.length; k += 4) {
+    const bloc = lignes.slice(k, k + 4);
+    out.push(`<div class="w-carte"><span class="w-sur">Tes équipes ${annee ? "de l'année" : "du mois"}${lignes.length > 4 ? ` (${k / 4 + 1}/${Math.ceil(lignes.length / 4)})` : ""}</span><div class="w-pers">${bloc.map(([lib, x], j) => `<a href="#/personne/${x.id}" class="w-pers-l" style="--i:${j}">${S.portrait(photo(x.id), nom(x.id))}<span><em>${lib}</em><b>${esc(nom(x.id))}</b><small>${S.pluriel(x.n, "titre")}${x.moy != null ? `, ${S.fmtNote(Math.round(x.moy * 10) / 10)} de moyenne` : ""}</small></span></a>`).join("")}</div></div>`);
+  }
+  // tes critères (notes détaillées) : la moyenne de chacun et le meilleur film
+  const crit = critPresents(T).map(([k, lib]) => { const v = critVals(T, k); return v.length >= 2 ? { lib, moy: d3.mean(v, x => x.v), best: v.sort((a, b) => b.v - a.v)[0], n: v.length } : null; }).filter(Boolean).sort((a, b) => b.moy - a.moy).slice(0, 6);
+  if (crit.length) out.push(`<div class="w-carte"><span class="w-sur">Tes critères</span><div class="w-crit">${crit.map((c, j) => `<div style="--i:${j}"><span>${esc(c.lib)}</span><i><b style="width:${c.moy * 10}%"></b></i><em>${S.fmtNote(Math.round(c.moy * 10) / 10)}</em><small>le meilleur : ${esc(S.nomTitre(c.best.r.m))} (${S.fmtNote(c.best.v)})</small></div>`).join("")}</div>
+    <p class="w-texte">Ce qui t'a le plus plu ${annee ? "cette année" : "ce mois-ci"} : <b>${esc(crit[0].lib.toLowerCase())}</b>.</p></div>`);
+  // toi contre le public : ta sévérité
+  const ec = T.filter(r => r.note != null && r.m?.ir).map(r => r.note - r.m.ir);
+  if (ec.length >= 3) {
+    const m = d3.mean(ec), plus = ec.filter(x => x > 0.4).length, moins = ec.filter(x => x < -0.4).length;
+    out.push(`<div class="w-carte"><span class="w-sur">Toi contre le public</span><div class="w-gros">${m >= 0 ? "+" : "−"}${S.fmtNote(Math.abs(Math.round(m * 10) / 10))}<small>en moyenne par rapport à IMDb</small></div>
+      <p class="w-texte">${m <= -0.6 ? "Tu as été <b>sévère</b>" : m >= 0.6 ? "Tu as été <b>généreux</b>" : "Tu as été <b>dans la moyenne du public</b>"} : ${S.pluriel(plus, "titre")} mieux noté${plus > 1 ? "s" : ""} que le public, ${S.pluriel(moins, "titre")} moins bien.</p></div>`);
+  }
+  // ton portrait : une phrase tirée de la période
+  const dec = St.grouper(T, "decennie", 0, 1).sort((a, b) => b[1].length - a[1].length)[0];
+  const gen = St.grouper(T, "genre", 1, 1)[0];
+  const pays = St.grouper(T, "pays", 0, 1).filter(([p]) => p !== "US");
+  const cine = P.V.filter(v => v.ou?.type === "cinema").length;
+  const moyAn = d3.mean(T.filter(r => r.m?.a), r => r.m.a);
+  const traits = [];
+  if (cine >= Math.max(3, P.V.length * .3)) traits.push("habitué des salles obscures");
+  if (moyAn && moyAn < 1985) traits.push("amateur de classiques");
+  if (pays.length >= 5) traits.push(`voyageur (${pays.length} pays hors États-Unis)`);
+  if (ec.length >= 3 && d3.mean(ec) <= -0.6) traits.push("critique exigeant");
+  if (T.filter(r => r.coeur).length >= Math.max(2, T.length * .15)) traits.push("cœur d'artichaut");
+  const titre = gen && dec ? `L'explorateur ${S.GENRES[gen[0]] ? "du " + S.GENRES[gen[0]].toLowerCase() : ""} des années ${String(dec[0]).slice(2)}` : "Cinéphile";
+  out.push(`<div class="w-carte"><span class="w-sur">Ton portrait ${annee ? "de l'année" : "du mois"}</span><h1 class="w-enorme w-portrait">${esc(titre)}</h1>
+    <p class="w-texte">${traits.length ? "Mais aussi : " + traits.map(t => `<b>${esc(t)}</b>`).join(", ") + "." : ""} ${dec ? `${Math.round(100 * dec[1].length / T.length)} % de tes titres viennent des années ${String(dec[0]).slice(2)}.` : ""}</p></div>`);
+  return out;
+}
+
 S.pages.wrapped = async (vue, args, params = {}) => {
   if (!S.base) { vue.innerHTML = S.chargement(); await S.chargerBase(); }
   const code = args[0] || S.aujourdhui().slice(0, 4);
@@ -1211,12 +1259,15 @@ S.pages.wrapped = async (vue, args, params = {}) => {
       <div class="w-gros">${n(rangP, rangP === 1 ? "1<sup>er</sup>" : rangP + "<sup>e</sup>")}<small>${annee ? "année" : "mois"} le plus chargé sur ${parP.length + 1}</small></div>
       <div class="w-records"><div style="--i:0"><b>${P.V.length} ${delta(P.V.length, moyP)}</b><span>visionnages, contre ${S.fmtNote(Math.round(moyP * 10) / 10)} d'habitude</span></div>
       ${P.moy != null && moyTout != null ? `<div style="--i:1"><b>${S.fmtNote(P.moy)} ${delta(P.moy, moyTout, x => S.fmtNote(Math.round(x * 10) / 10))}</b><span>moyenne</span></div>` : ""}</div></div>` : "",
+    ...cartesV53(P, annee, nomPeriode),
     `<div class="w-carte"><span class="w-sur">Records</span><div class="w-records">
       <div style="--i:0"><b>${S.fmtNombre(Math.round(P.min / 60))} h</b><span>devant l'écran</span></div>
       ${parJour && parJour[1] > 1 ? `<div style="--i:1"><b>${parJour[1]} titres</b><span>le ${S.fmtDate(parJour[0])}</span></div>` : ""}
       ${parMois ? `<div style="--i:2"><b>${esc(S.MOIS[+parMois[0].slice(5) - 1])}</b><span>ton mois le plus chargé (${parMois[1]})</span></div>` : ""}
       ${longs[0] ? `<div style="--i:3"><b>${S.duree(longs[0].m.r)}</b><span>${esc(S.nomTitre(longs[0].m))}, le plus long</span></div>` : ""}
       ${vieux ? `<div style="--i:4"><b>${vieux.m.a}</b><span>${esc(S.nomTitre(vieux.m))}, le plus ancien</span></div>` : ""}
+      ${longs.length > 1 ? `<div style="--i:5"><b>${S.duree(longs[longs.length - 1].m.r)}</b><span>${esc(S.nomTitre(longs[longs.length - 1].m))}, le plus court</span></div>` : ""}
+      ${P.T.length ? `<div style="--i:6"><b>${S.duree(Math.round(P.min / Math.max(1, P.V.length)))}</b><span>en moyenne par visionnage</span></div>` : ""}
     </div></div>`,
     `<div class="w-carte"><span class="w-sur">Et par rapport à ${annee ? prec : "le mois dernier"}</span><div class="w-records">
       <div style="--i:0"><b>${P.T.length} ${delta(P.T.length, Pp.T.length)}</b><span>titres</span></div>
@@ -1227,59 +1278,62 @@ S.pages.wrapped = async (vue, args, params = {}) => {
   ].filter(Boolean) : [`<div class="w-carte w-fin"><span class="w-sur">${esc(nomPeriode)}</span><h1 class="w-enorme">Rien vu</h1><a class="bouton grand" href="#/stats?o=temps">Fermer</a></div>`];
   document.body.classList.add("plein-ecran");
   vue.className = "plein";
-  vue.innerHTML = `<div class="wrapped">${fond ? `<img class="w-fond" src="${S.img(fond, "w342")}" alt="">` : ""}<div class="w-barres">${cartes.map(() => `<i><b></b></i>`).join("")}</div><a class="w-fermer" href="${params.retour === "profil" ? "#/profil?o=wrapped" : "#/stats?o=temps"}">Fermer</a><div class="w-scene"></div><button class="w-prec" aria-label="Précédent"></button><button class="w-suiv" aria-label="Suivant"></button></div>`;
-  let i = 0, minuterie = null, pause = false, debut = 0, reste = 0;
-  const DUREE = 7000;
+  vue.innerHTML = `<div class="wrapped">${fond ? `<img class="w-fond" src="${S.img(fond, "w342")}" alt="">` : ""}<div class="w-barres">${cartes.map(() => `<i><b></b></i>`).join("")}</div><a class="w-fermer" href="${params.retour === "profil" ? "#/profil?o=wrapped" : "#/stats?o=temps"}">Fermer</a><div class="w-scene"></div>
+    <div class="w-nav"><button class="w-nav-b" data-w-prec>Précédent</button><span data-w-pos></span><button class="w-nav-b" data-w-suiv>Suivant</button></div></div>`;
+  // v53 : plus de minuterie. On glisse (ou flèches du clavier, ou boutons) pour changer de page, à son rythme.
+  let i = 0;
   const reduit = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-  // les chiffres montent de 0 à leur valeur à l'arrivée de la carte
   const compter = scene => $$(".w-n", scene).forEach(e => {
     const fin = +e.dataset.n; if (!isFinite(fin) || reduit || fin < 2) return;
     const suffixe = e.innerHTML.replace(/^[\d\s\u202f.,]+/, ""), t0 = performance.now(), d = Math.min(1400, 500 + fin * 12);
     const pas = now => { const p = Math.min(1, (now - t0) / d), v = Math.round(fin * (1 - Math.pow(1 - p, 3))); e.innerHTML = S.fmtNombre(v) + suffixe; if (p < 1 && e.isConnected) requestAnimationFrame(pas); };
     requestAnimationFrame(pas);
   });
-  // le fond : l'affiche de la carte (ou du film de la période), floutée, en fondu
   const fondImg = $(".w-fond", vue);
   const changerFond = af => { if (!af || !fondImg) return; const src = S.img(af, "w342"); if (fondImg.getAttribute("src") === src) return; fondImg.classList.add("change"); setTimeout(() => { fondImg.src = src; fondImg.onload = () => fondImg.classList.remove("change"); }, 250); };
-  const lancer = (ms = DUREE) => {
-    clearTimeout(minuterie);
-    const b = $$(".w-barres i", vue)[i]?.querySelector("b");
-    if (b) { b.style.transition = "none"; b.style.width = (100 * (1 - ms / DUREE)) + "%"; b.offsetWidth; b.style.transition = `width ${ms}ms linear`; b.style.width = "100%"; }
-    debut = performance.now(); reste = ms;
-    if (i < cartes.length - 1) minuterie = setTimeout(() => montrer(i + 1), ms);
-  };
-  const montrer = k => {
-    if (!$(".w-scene", vue) || !location.hash.startsWith("#/wrapped")) { clearTimeout(minuterie); return; }
-    i = Math.max(0, Math.min(cartes.length - 1, k));
-    $(".w-scene", vue).innerHTML = cartes[i];
-    $$(".w-barres i", vue).forEach((b, n) => { b.classList.toggle("fait", n < i); b.classList.toggle("actif", n === i); const x = b.querySelector("b"); x.style.transition = "none"; x.style.width = n < i ? "100%" : "0"; });
+  const scene = $(".w-scene", vue);
+  const montrer = (k, sens = 0) => {
+    if (!scene.isConnected || !location.hash.startsWith("#/wrapped")) return;
+    const j = Math.max(0, Math.min(cartes.length - 1, k));
+    if (j === i && scene.innerHTML) { scene.style.transform = ""; return; }
+    i = j;
+    scene.innerHTML = cartes[i];
+    scene.scrollTop = 0;
+    if (!reduit && sens) { scene.animate([{ transform: `translateX(${sens * 40}px)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 260, easing: "cubic-bezier(.2,.7,.3,1)" }); }
+    $$(".w-barres i", vue).forEach((b, n) => { b.classList.toggle("fait", n < i); b.classList.toggle("actif", n === i); const x = b.querySelector("b"); x.style.transition = "none"; x.style.width = n <= i ? "100%" : "0"; });
+    $("[data-w-pos]", vue).textContent = `${i + 1} / ${cartes.length}`;
+    $("[data-w-prec]", vue).disabled = i === 0; $("[data-w-suiv]", vue).disabled = i === cartes.length - 1;
     const c = $(".w-carte", vue);
     changerFond(c?.dataset.fond || fond);
     compter(vue);
-    const bi2 = $("[data-w-image]", vue); if (bi2) bi2.onclick = () => { pauser(true); S.recapImage(code); };
+    const bi2 = $("[data-w-image]", vue); if (bi2) bi2.onclick = () => S.recapImage(code);
     S.son(i === cartes.length - 1 ? "fin" : "carte", i);
-    pause = false; vue.querySelector(".wrapped")?.classList.remove("en-pause");
-    lancer();
   };
-  const pauser = oui => {
-    if (oui === pause) return;
-    pause = oui;
-    vue.querySelector(".wrapped")?.classList.toggle("en-pause", oui);
-    const b = $$(".w-barres i", vue)[i]?.querySelector("b");
-    if (oui) { clearTimeout(minuterie); reste = Math.max(0, reste - (performance.now() - debut)); if (b) { const w = getComputedStyle(b).width; b.style.transition = "none"; b.style.width = w; } }
-    else lancer(reste || DUREE);
-  };
-  // toucher : appui long = pause ; tape à gauche = précédent, à droite = suivant (format stories)
-  let appui = 0;
-  for (const z of [$(".w-suiv", vue), $(".w-prec", vue)]) {
-    z.onpointerdown = () => { appui = performance.now(); setTimeout(() => { if (appui) pauser(true); }, 220); };
-    z.onpointerup = () => { const long = performance.now() - appui > 220; appui = 0; if (long) pauser(false); else if (z.classList.contains("w-suiv")) montrer(i + 1); else montrer(i - 1); };
-    z.onpointercancel = z.onpointerleave = () => { if (appui) { appui = 0; pauser(false); } };
-    z.onclick = e => e.preventDefault();
-  }
+  $("[data-w-prec]", vue).onclick = () => montrer(i - 1, -1);
+  $("[data-w-suiv]", vue).onclick = () => montrer(i + 1, 1);
+  // glisser : la carte suit le doigt, puis passe à la suivante (ou revient) ; un glissement vertical fait défiler la carte
+  const w = $(".wrapped", vue);
+  let x0 = null, y0 = 0, horiz = null;
+  w.addEventListener("touchstart", e => { if (e.touches.length !== 1) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; horiz = null; scene.style.transition = "none"; }, { passive: true });
+  w.addEventListener("touchmove", e => {
+    if (x0 == null) return;
+    const dx = e.touches[0].clientX - x0, dy = e.touches[0].clientY - y0;
+    if (horiz == null && Math.hypot(dx, dy) > 10) horiz = Math.abs(dx) > Math.abs(dy) * 1.2;
+    if (horiz) { e.preventDefault(); const bord = (i === 0 && dx > 0) || (i === cartes.length - 1 && dx < 0); scene.style.transform = `translateX(${bord ? dx / 4 : dx}px)`; }
+  }, { passive: false });
+  w.addEventListener("touchend", e => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    scene.style.transition = "transform .2s"; 
+    if (horiz && Math.abs(dx) > Math.min(90, innerWidth * .18)) { scene.style.transform = ""; scene.style.transition = "none"; montrer(i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1); }
+    else scene.style.transform = "";
+  });
+  // à la souris : glisser aussi, ou molette horizontale
+  let mx = null;
+  w.addEventListener("pointerdown", e => { if (e.pointerType === "mouse" && !e.target.closest("a, button")) mx = e.clientX; });
+  w.addEventListener("pointerup", e => { if (mx == null) return; const dx = e.clientX - mx; mx = null; if (Math.abs(dx) > 80) montrer(i + (dx < 0 ? 1 : -1), dx < 0 ? 1 : -1); });
   document.onkeydown = e => { if (!location.hash.startsWith("#/wrapped")) { document.onkeydown = null; return; }
-    if (e.key === "ArrowRight") montrer(i + 1); else if (e.key === "ArrowLeft") montrer(i - 1); else if (e.key === " ") { e.preventDefault(); pauser(!pause); } };
-  vue.onkeydown = null;
+    if (e.key === "ArrowRight") montrer(i + 1, 1); else if (e.key === "ArrowLeft") montrer(i - 1, -1); };
   montrer(0);
   // bouton « en image » (et ouverture directe depuis la notification du récap)
   const bi = el(`<button class="w-image">En image</button>`); $(".wrapped", vue).append(bi); bi.onclick = () => S.recapImage(code);

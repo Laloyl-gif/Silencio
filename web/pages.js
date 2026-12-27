@@ -445,7 +445,7 @@ function rendreTitre(vue, cle, data) {
   const equipe = {};
   for (const [job, lib] of METIERS) for (const c of crewBrut.filter(x => x.job === job)) { const l = equipe[lib] = equipe[lib] || []; if (!l.some(x => x.id === c.id) && l.length < 3) l.push({ id: c.id, nom: c.name }); }
 
-  const motscles = ((tv ? d.keywords?.results : d.keywords?.keywords) || []).slice(0, 8);
+  const motscles = ((tv ? d.keywords?.results : d.keywords?.keywords) || []).slice(0, 24);
   const ratio = d.budget > 1000 && d.revenue ? d.revenue / d.budget : null;
   const verdict = ratio == null ? null : ratio < 1 ? ["Un échec", "mauvais"] : ratio < 2.5 ? ["Juste rentable", "moyen"] : ratio < 5 ? ["Un succès", "bon"] : ["Un triomphe", "bon"];
   // où le voir : seulement tes abonnements (Réglages → Affichage) ; sinon, gratuit s'il y en a
@@ -465,7 +465,8 @@ function rendreTitre(vue, cle, data) {
         <h1>${esc(S.nomTitre(m))}</h1>
         ${S.autreTitre(m) ? `<div class="ff-vo">${esc(S.autreTitre(m))}</div>` : ""}
         <div class="ff-ligne">${annees ? `<span>${annees}</span>` : ""}${duree ? `<span>${duree}</span>` : ""}${reals.length ? `<span>${tv ? "créée par " : "de "}${reals.map(r => `<a href="#/personne/${r.id}">${esc(r.name)}</a>`).join(", ")}</span>` : ""}</div>
-        <div class="ff-tags">${(d.genres || []).map(g => `<a href="#/decouvrir/explorer?genre=${g.id}&type=${tv ? "tv" : "movie"}">${esc(S.GENRES[g.id] || g.name)}</a>`).join("")}${motscles.map(k => `<a class="mc" href="#/motcle/${k.id}">${esc(k.name)}</a>`).join("")}</div>
+        <div class="ff-tags">${(d.genres || []).map(g => `<a href="#/decouvrir/explorer?genre=${g.id}&type=${tv ? "tv" : "movie"}">${esc(S.GENRES[g.id] || g.name)}</a>`).join("")}</div>
+        ${motscles.length ? `<div class="ff-mc" aria-label="Thèmes">${motscles.map(k => `<a class="mc" href="#/motcle/${k.id}">${esc(k.name)}</a>`).join("")}</div>` : ""}
         <div class="ff-notes">${data.imdb ? `<span>${S.LOGOS.imdb}<b>${S.fmtNote(data.imdb[0])}</b></span>` : ""}${d.vote_count ? `<span>${S.LOGOS.tmdb}<b>${S.fmtNote(d.vote_average)}</b></span>` : ""}${data.letterboxd ? `<span title="Note moyenne Letterboxd, sur 5">${S.iconePlateforme("lb", "Letterboxd", "brut")}<b>${String(Math.round(data.letterboxd * 10) / 10).replace(".", ",")}</b><small>sur 5</small></span>` : ""}</div>
       </div>
     </header>
@@ -482,7 +483,7 @@ function rendreTitre(vue, cle, data) {
       ${(() => { const det = Object.entries(t.detail || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
         return det.length ? `<div class="ff-carte ff-crit-c"><span>Tes notes détaillées</span><div class="ff-crit-l">${det.slice(0, 8).map(([k, v]) => `<div><em>${esc(S.libCritere(k))}</em><i><u style="width:${v * 10}%"></u></i><b>${v}</b></div>`).join("")}</div></div>` : ""; })()}
     </section>
-    <div class="ff-boutons"><button data-synopsis>Synopsis</button><button data-palmares-b hidden>Palmarès</button><button data-envie title="Les films qui ressemblent à celui-ci montent dans tes notes prédites">Je cherche des films dans ce genre</button></div>
+    <div class="ff-boutons"><button data-synopsis>Synopsis</button><button data-palmares-b>Palmarès</button><button data-envie title="Les films qui ressemblent à celui-ci montent dans tes notes prédites">Je cherche des films dans ce genre</button></div>
     <section class="ff-section" data-envoi></section>
     ${!tv ? `<section class="ff-section" data-seances hidden></section>` : ""}
     ${tv ? `<section class="ff-section" data-saisons></section>` : ""}
@@ -572,6 +573,7 @@ function rendreTitre(vue, cle, data) {
     const nl = on ? l.filter(e => e.cle !== cle) : [env, ...l].slice(0, 12);
     S.agir("profil", { champs: { reglages: { envies: nl } } }, { toast: on ? "Envie retirée" : "Noté : les films qui ressemblent à celui-ci vont monter dans tes notes prédites", sansAnnuler: true, sansRendu: true }).then(peindreEnvie);
   };
+  { const bp = $("[data-palmares-b]", vue); if (bp) bp.onclick = () => S.ouvrirModale({ titre: "Palmarès", corps: S.memo["prix:" + cle] && (S.memo["prix:" + cle].gagnes?.length || S.memo["prix:" + cle].nominations?.length) ? S.palmaresFilm(S.memo["prix:" + cle]) : `<p class="muet">Aucun prix ni nomination connus pour ce titre.</p>` }); }
   $("[data-synopsis]", vue).onclick = () => S.ouvrirModale({ titre: "Synopsis", corps: `${d.tagline ? `<p class="ff-accroche">${esc(d.tagline)}</p>` : ""}<p class="ff-synopsis">${esc(d.overview || d.overview_en || "Pas de synopsis.")}</p>` });
 
   const toi = $("[data-onglet-toi]", vue), am = $("[data-onglet-amis]", vue);

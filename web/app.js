@@ -792,10 +792,10 @@ S.rafraichir = (garder = true) => { if (S.pages.encours || location.hash.startsW
 // défiler ou que tu la touches : on attend que tout soit calme. Les pages « vivantes » (duels, jeux) ne se redessinent
 // jamais toutes seules : elles perdraient le duel ou la partie en cours.
 let derniereMain = 0, doigt = false, fondPrevu = null;
-["scroll", "wheel", "touchmove", "keydown"].forEach(ev => window.addEventListener(ev, () => { derniereMain = Date.now(); }, { passive: true }));
+["wheel", "touchmove", "keydown", "pointerdown"].forEach(ev => window.addEventListener(ev, () => { derniereMain = Date.now(); }, { passive: true }));
 window.addEventListener("touchstart", () => { doigt = true; derniereMain = Date.now(); }, { passive: true });
 ["touchend", "touchcancel"].forEach(ev => window.addEventListener(ev, () => { doigt = false; derniereMain = Date.now(); }, { passive: true }));
-const PAGES_VIVANTES = /^#\/(duels|jeu|wrapped)/;
+const PAGES_VIVANTES = /^#\/(duels|jeu|wrapped|tiers)/;
 S.rafraichirFond = (doux = false) => {
   if (PAGES_VIVANTES.test(location.hash)) return;
   clearTimeout(fondPrevu);

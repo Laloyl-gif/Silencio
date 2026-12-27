@@ -22,6 +22,14 @@ S.pages.jeu = async vue => {
       <p class="mini discret" data-total></p>
       <button class="bouton principal jeu-tirer" data-tirer>Tirer un film</button>
       <div data-resultat class="jeu-resultat"></div>
+    </section>
+    <section class="jeu-bloc"><h2>Quiz cinéma</h2><p class="petit muet">Des questions à l'infini sur les films cochés plus haut : années, réalisateurs, acteurs, musique, box-office, notes IMDb, tes notes et tes notes détaillées. Chaque réponse s'explique.</p>
+      <div class="jeu-modes">
+        <button data-quiz="millionnaire"><b>Qui veut gagner des millions</b><span>15 questions de plus en plus dures, paliers et 3 jokers</span></button>
+        <button data-quiz="selection"><b>Sélectionne les bons</b><span>Une grille d'affiches : coche tous ceux qui correspondent</span></button>
+        <button data-quiz="duel"><b>Le duel</b><span>Le plus ancien, le mieux noté, le plus long… de plus en plus serré</span></button>
+      </div>
+      <div data-quiz-zone class="qz"></div>
     </section>`;
   let top = S.memo.jeuTop || null;
   const majBoutons = () => $$("[data-s]", vue).forEach(b => { const on = f.sources.includes(b.dataset.s); b.classList.toggle("actif", on); b.setAttribute("aria-pressed", on); });
@@ -72,5 +80,6 @@ S.pages.jeu = async vue => {
     if (wl) wl.onclick = async () => { const v = !S.dansWatchlist(c); await S.agir("watchlist", { cle: c, val: v }, { toast: v ? "Ajouté à la watchlist" : "Retiré de la watchlist", sansRendu: true }); wl.textContent = v ? "Dans ta watchlist" : "Ajouter à la watchlist"; };
   };
   $("[data-tirer]", vue).onclick = tirer;
+  $$("[data-quiz]", vue).forEach(b => b.onclick = () => S.quiz.lancer(b.dataset.quiz, [...pool().keys()], $("[data-quiz-zone]", vue)));
 };
 })();
