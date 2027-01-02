@@ -126,7 +126,7 @@ class Weather:
         j = [e for e in _vivants(doc.get("journal")).values()
              if e.get("cle") == cle and e.get("critique") and not e.get("critique_privee")]
         j.sort(key=lambda e: e.get("date", ""), reverse=True)
-        return (j[0]["critique"] or "")[:500] if j else ""
+        return (j[0]["critique"] or "") if j else ""          # v54 : plus de limite de longueur
 
     def _film(self, cle, rang=None):
         titres = _vivants(self.app.stock.doc.get("titres"))
@@ -369,6 +369,22 @@ class Weather:
                         pe["vus"] = {}
                         pe["envies"] = [c for c in str(x.get("env") or "").split(",") if re.fullmatch(r"[mt]:\d+", c)]
                     pe["vus"].update(vus)
+                elif x.get("e") == "avis":               # v54 : un long avis arrive en plusieurs morceaux
+                    c = str(x.get("c") or "")
+                    if not re.fullmatch(r"[mt]:\d+", c):
+                        continue
+                    cle_m = f"{slug}|{c}|{str(x.get('id') or '')[:20]}"
+                    mo = d.setdefault("morceaux", {}).setdefault(cle_m, {"nb": int(x.get("nb") or 1), "bouts": {}, "t": time.time()})
+                    mo["bouts"][str(int(x.get("i") or 0))] = str(x.get("a") or "")
+                    if len(mo["bouts"]) >= mo["nb"]:
+                        texte = "".join(mo["bouts"][str(i)] for i in range(mo["nb"]) if str(i) in mo["bouts"])[:20000]
+                        pe["avis"][c] = texte
+                        for e in pe["journal"]:
+                            if e.get("c") == c:
+                                e["a"] = texte
+                                break
+                        d["morceaux"].pop(cle_m, None)
+                    d["morceaux"] = {k: v for k, v in d["morceaux"].items() if time.time() - v.get("t", 0) < 7 * 86400}
                 elif x.get("e") == "vu":
                     c = str(x.get("c") or "")
                     if not re.fullmatch(r"[mt]:\d+", c):
@@ -377,7 +393,7 @@ class Weather:
                     deja = c in pe["vus"] and pe["vus"][c] == (n or 0)
                     pe["vus"][c] = float(n or 0)
                     if x.get("a"):
-                        pe["avis"][c] = str(x["a"])[:280]
+                        pe["avis"][c] = str(x["a"])[:20000]
                     pe["journal"] = ([{"c": c, "n": n, "a": x.get("a") or "", "t": m.get("time")}] + pe["journal"])[:60]
                     if not deja:
                         meta = self.app._meta(c) or {}

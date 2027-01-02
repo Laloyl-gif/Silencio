@@ -6,14 +6,49 @@ const { $, $$, esc } = S;
 
 const auj = () => S.aujourdhui();
 // les films qui comptent : longs métrages sortis, réalisés (ou joués) par la personne
+// v54 : ce qui compte dans une filmographie. Par défaut les longs métrages (pas de courts, clips, documentaires de
+// tournage, téléfilms, apparitions dans son propre rôle) et les séries importantes (créées, réalisées ou écrites sur
+// plusieurs épisodes, ou un rôle récurrent). Sur la page d'une personne, « Corriger » permet d'inclure ou d'exclure
+// chaque titre à la main ; c'est gardé et synchronisé (réglage filmo_corr).
+S.filmoCorr = pid => { const c = (S.reglage("filmo_corr", {}) || {})[pid] || {}; return { in: new Set(c.in || []), out: new Set(c.out || []) }; };
+S.corrigerFilmo = (pid, cle, dedans) => {
+  const tout = { ...(S.reglage("filmo_corr", {}) || {}) }, c = { in: [...(tout[pid]?.in || [])], out: [...(tout[pid]?.out || [])] };
+  c.in = c.in.filter(x => x !== cle); c.out = c.out.filter(x => x !== cle);
+  if (dedans === true) c.in.push(cle); else if (dedans === false) c.out.push(cle);
+  tout[pid] = c;
+  return S.agir("profil", { champs: { reglages: { filmo_corr: tout } } }, { toast: false, sansRendu: true, sansAnnuler: true });
+};
+const SOI = /^(him|her|them)self\b|^self\b|^lui-même|^elle-même|\(archive|archive footage|\(uncredited\)|^narrat/i;
+S.creditLong = (c, fmt) => {
+  if (c.media_type !== "movie" || c.video) return false;
+  const g = c.genre_ids || [];
+  if (g.includes(99) || g.includes(10770)) return false;
+  if (SOI.test(c.character || "")) return false;
+  if (fmt) return fmt === "long";
+  const r = S.info("m:" + c.id)?.r;
+  return !(r && r < 45);
+};
+S.serieImportante = (c, dept) => {
+  if (c.media_type !== "tv") return false;
+  const g = c.genre_ids || [];
+  if ([99, 10767, 10763, 10764, 10766].some(x => g.includes(x))) return false;
+  if (SOI.test(c.character || "")) return false;
+  if (c.job === "Creator") return true;
+  const ep = c.episode_count || 0;
+  return dept === "Acting" || c.character != null ? ep >= 8 : ep >= 3;
+};
 S.filmoAFinir = (d, o) => {
   const cr = d.combined_credits || d.credits || {};
-  const brut = o.role === "acteur" ? (cr.cast || []).filter(c => !/^(him|her|them)self|^self$/i.test(c.character || "")) : (cr.crew || []).filter(c => c.job === "Director");
+  const corr = S.filmoCorr(o.pid);
+  const brut = o.role === "acteur" ? (cr.cast || []) : (cr.crew || []).filter(c => c.job === "Director" || c.job === "Creator");
+  const dept = o.role === "acteur" ? "Acting" : "Directing";
   const vus = new Set();
-  return brut.filter(c => c.media_type === "movie" && c.release_date && c.release_date <= auj() && (o.tout || (c.vote_count || 0) >= 10))
-    .filter(c => !vus.has(c.id) && vus.add(c.id))
-    .sort((a, b) => a.release_date.localeCompare(b.release_date))
-    .map(c => ({ cle: S.retenir(c, "movie"), date: c.release_date, vt: c.vote_average, nv: c.vote_count }));
+  return brut.map(c => ({ c, cle: (c.media_type === "tv" ? "t:" : "m:") + c.id, date: c.release_date || c.first_air_date || "" }))
+    .filter(x => x.date && x.date <= auj())
+    .filter(x => corr.in.has(x.cle) || (!corr.out.has(x.cle) && (S.creditLong(x.c, S.info(x.cle)?.fmt) || S.serieImportante(x.c, dept)) && (o.tout || (x.c.vote_count || 0) >= 10)))
+    .filter(x => !vus.has(x.cle) && vus.add(x.cle))
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .map(x => ({ cle: S.retenir(x.c, x.c.media_type === "tv" ? "tv" : "movie"), date: x.date, vt: x.c.vote_average, nv: x.c.vote_count }));
 };
 const estVu = c => !!(S.monTitre(c).vu || S.journalDe(c).length);
 
@@ -25,7 +60,8 @@ S.objectifFilmo = async (p) => {
     <div class="segments" data-an>${[an, an + 1, an + 2].map(a => `<button data-v="${a}" class="${(existant?.annee || an) === a ? "actif" : ""}">${a}</button>`).join("")}</div>
     <label class="etiquette">Ce qui compte</label>
     <div class="segments" data-role><button data-v="real" class="${(existant?.role || p.role) === "real" ? "actif" : ""}">Ses réalisations</button><button data-v="acteur" class="${(existant?.role || p.role) === "acteur" ? "actif" : ""}">Ses rôles</button></div>
-    <label class="case"><input type="checkbox" data-tout ${existant?.tout ? "checked" : ""}> Compter aussi les courts et les films très confidentiels</label>
+    <label class="case"><input type="checkbox" data-tout ${existant?.tout ? "checked" : ""}> Compter aussi les films très confidentiels (moins de 10 votes)</label>
+    <p class="mini discret">Les longs métrages et les séries importantes comptent. Pour inclure ou exclure un titre précis : page de la personne, « Corriger ».</p>
     <div class="flex" style="margin-top:14px"><button class="bouton principal" data-ok>${existant ? "Enregistrer" : "C'est parti"}</button>${existant ? `<button class="bouton" data-suppr>Abandonner</button>` : ""}</div>` });
   const choix = k => $(`[data-${k}] .actif`, m)?.dataset.v;
   $$(".segments", m).forEach(g => $$("button", g).forEach(b => b.onclick = () => { $$("button", g).forEach(x => x.classList.toggle("actif", x === b)); }));

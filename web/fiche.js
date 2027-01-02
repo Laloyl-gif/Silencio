@@ -177,8 +177,18 @@ function similaires(z, cle, equipe, tv) {
     const l = $("[data-sim]", z); l.innerHTML = S.chargement();
     let r; try { r = await S.api(`/api/similaires?cle=${encodeURIComponent(cle)}&par=${par}`); } catch { l.innerHTML = `<p class="mini discret">Indisponible hors ligne.</p>`; return; }
     if (!r.r.length) { l.innerHTML = `<p class="mini discret">Rien trouvé${r.qui.length ? ` pour ${esc(r.qui.join(", "))}` : ""}.</p>`; return; }
-    const cles = r.r.map(f => S.retenir({ id: +f.cle.slice(2), title: f.t, name: f.t, original_title: f.o, release_date: f.ds, poster_path: f.af, vote_average: f.vt }, f.cle[0] === "t" ? "tv" : "movie"));
-    l.innerHTML = `${r.qui.length ? `<p class="mini discret" style="margin:0 0 8px">Avec ${esc(r.qui.join(", "))}</p>` : ""}<div class="prog-rangee">${cles.map((c, i) => S.vignette(c, { info: par === "themes" ? "" : r.r[i].raison })).join("")}</div>`;
+    const tous = r.r.map(f => ({ f, c: S.retenir({ id: +f.cle.slice(2), title: f.t, name: f.t, original_title: f.o, release_date: f.ds, poster_path: f.af, vote_average: f.vt }, f.cle[0] === "t" ? "tv" : "movie") }));
+    // v54 : sans les titres déjà vus, triés par ta note prédite (calculée à la demande)
+    const vu = c => { const t = S.monTitre(c); return !!(t.vu || t.note != null); };
+    const peindre = () => {
+      const l2 = tous.filter(x => !vu(x.c)).sort((a, b) => (S.complements[b.c]?.pred ?? -1) - (S.complements[a.c]?.pred ?? -1));
+      const nbVus = tous.length - l2.length;
+      l.innerHTML = `${r.qui.length ? `<p class="mini discret" style="margin:0 0 8px">Avec ${esc(r.qui.join(", "))}${nbVus ? ` · ${S.pluriel(nbVus, "titre déjà vu", "titres déjà vus")} masqué${nbVus > 1 ? "s" : ""}` : ""}</p>` : ""}${l2.length ? `<div class="prog-rangee">${l2.map(x => S.vignette(x.c, { info: par === "themes" ? "" : x.f.raison })).join("")}</div>` : `<p class="mini discret">Tu as déjà tout vu.</p>`}`;
+      S.majTuiles?.(l2.map(x => x.c));
+    };
+    peindre();
+    const manque = tous.filter(x => !vu(x.c) && S.complements[x.c]?.pred == null).map(x => x.c);
+    if (manque.length) S.api("/api/complements?calc=1&c=" + manque.slice(0, 60).join(",")).then(rr => { Object.assign(S.complements, rr.r || {}); if (l.isConnected) peindre(); }).catch(() => {});
   };
   $$(".sim-crit button", z).forEach(b => b.onclick = () => { par = S.filtresMemo.sim_par = b.dataset.v; charger(); });
   // chargé quand la section devient visible (évite des requêtes pour rien)

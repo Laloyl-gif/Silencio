@@ -639,7 +639,7 @@ S.ouvrirModale = ({ titre = "", corps = "", pied = "", large = false, fermer } =
   m.fermerCb = fermer;
   pile.push(m);
   history.pushState({ modale: pile.length }, "");
-  requestAnimationFrame(() => { m.classList.add("ouverte"); $("#voile").classList.add("ouvert"); });
+  requestAnimationFrame(() => { if (!pile.includes(m)) return; m.classList.add("ouverte"); $("#voile").classList.add("ouvert"); });   // v54 : fermée aussitôt ouverte → le voile ne reste pas
   // glisser vers le bas pour fermer (téléphone)
   let y0 = null;
   $(".poignee-m", m).addEventListener("pointerdown", e => { y0 = e.clientY; m.style.transition = "none"; m.setPointerCapture(e.pointerId); });

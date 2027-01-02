@@ -535,6 +535,8 @@ class App:
                     threading.Thread(target=self.precharger_hors_ligne, daemon=True).start()   # fiches gardées pour le hors-ligne
                 if tour % 4 == 2:
                     self.veille_amis()
+                if tour % 120 == 60:
+                    threading.Thread(target=self.nouveautes_filmos, daemon=True).start()   # v54 : nouveaux films des filmos suivies
                 if tour % 20 == 3 and not self.est_android() and self.synchro.active and not os.environ.get("SILENCIO_DONNEES"):
                     cercle.ecrire_local(self)                                            # pour Twin Picks sur ce PC
                 if tour % 120 == 30:
@@ -1444,7 +1446,20 @@ class App:
         import difflib
         import unicodedata
         r = self.tmdb.recherche(q, page)
-        if page != 1 or len(r) >= 3 or len(q.strip()) < 4:
+        if page != 1:
+            return r
+        # v54 : d'abord tes titres et les personnes connues (vus, watchlist, amis…), en pardonnant fautes de frappe et
+        # accents, dans le titre français comme dans le titre original (« mulholand », « kubrik », « amelie »)
+        try:
+            locaux = self.recherche_locale(q)
+        except Exception:  # noqa: BLE001
+            locaux = []
+        if locaux:
+            deja = {(x.get("media_type"), x.get("id")) for _, x in locaux}
+            forts = [x for sc, x in locaux if sc >= 0.86]
+            faibles = [x for sc, x in locaux if sc < 0.86]
+            r = forts + [x for x in r if (x.get("media_type"), x.get("id")) not in deja] + faibles
+        if len(r) >= 3 or len(q.strip()) < 4:
             return r
         n = lambda s: re.sub(r"[^a-z0-9 ]", "", unicodedata.normalize("NFD", (s or "").lower()).encode("ascii", "ignore").decode())  # noqa: E731
         qq = n(q)
@@ -1467,6 +1482,57 @@ class App:
                         plus.append((sim, x.get("popularity") or 0, x))
         plus.sort(key=lambda t: (-round(t[0], 1), -t[1]))
         return r + [x for _, _, x in plus[:12]]
+
+    def recherche_locale(self, q, maxi=8):
+        """Titres et personnes déjà connus de Silencio qui ressemblent à q : [(score, résultat au format TMDB)]."""
+        import difflib
+        import unicodedata
+        n = lambda s: re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", unicodedata.normalize("NFD", (s or "").lower()).encode("ascii", "ignore").decode())).strip()  # noqa: E731
+        qq = n(q)
+        if len(qq) < 3:
+            return []
+        mq = qq.split()
+
+        tri = lambda s: {s[i:i + 3] for i in range(max(1, len(s) - 2))}  # noqa: E731
+        tq = set().union(*(tri(f" {w} ") for w in mq))
+
+        def score(nm):
+            if not nm or not (tq & tri(f" {nm} ")):
+                return 0
+            if nm == qq:
+                return 1.0
+            if nm.startswith(qq) or f" {qq}" in f" {nm}":
+                return 0.95
+            mots = nm.split()
+            # chaque mot tapé retrouve son meilleur mot dans le nom (tolère une ou deux fautes)
+            par_mot = [max((difflib.SequenceMatcher(None, w, x).ratio() if abs(len(w) - len(x)) <= 3 else 0) for x in mots) for w in mq]
+            moy = sum(par_mot) / len(par_mot)
+            glob = difflib.SequenceMatcher(None, qq, nm).ratio()
+            return max(glob, moy * 0.97 if min(par_mot) >= 0.7 else 0)
+        idx = getattr(self, "_idx_recherche", None)
+        if not idx or time.time() - idx[0] > 600 or idx[2] != len(self.pers):
+            titres = []
+            for c in self.cles_utiles():
+                m = self._meta(c)
+                if m and (m.get("t") or m.get("o")):
+                    titres.append((c, m, n(m.get("t")), n(m.get("o"))))
+            pers = [(pid, p, n(p.get("n"))) for pid, p in list(self.pers.items()) if isinstance(p, dict) and p.get("n")]
+            idx = self._idx_recherche = (time.time(), titres, len(self.pers), pers)
+        vus = {k for k, t in _vivants((self.stock.doc or {}).get("titres")).items() if t.get("vu") or t.get("note") is not None}
+        res = []
+        for c, m, nt, no in idx[1]:
+            sc = max(score(nt), score(no) if no != nt else 0)
+            if sc >= 0.78:
+                tv = c[0] == "t"
+                res.append((sc + (0.02 if c in vus else 0), {"media_type": "tv" if tv else "movie", "id": int(c[2:]), ("name" if tv else "title"): m.get("t"),
+                            ("original_name" if tv else "original_title"): m.get("o"), "poster_path": m.get("af"),
+                            ("first_air_date" if tv else "release_date"): m.get("ds") or "", "vote_average": m.get("vt") or 0, "popularity": m.get("pop") or 0}))
+        for pid, p, nn in idx[3]:
+            sc = score(nn)
+            if sc >= 0.8:
+                res.append((sc, {"media_type": "person", "id": int(pid), "name": p.get("n"), "profile_path": p.get("ph"), "known_for": []}))
+        res.sort(key=lambda t: -t[0])
+        return res[:maxi]
 
     def precharger_hors_ligne(self, maxi=40):
         """Sur le téléphone : les fiches de ta watchlist et de tes listes sont gardées sur l'appareil à l'avance,
@@ -2875,15 +2941,20 @@ class App:
         auj = time.strftime("%Y-%m-%d")
         res, a_completer = [], []
         reals = [(k[1], n) for k, n in mo.st["N"].items() if k[0] == "real" and n >= 2]
+        corr_tout = ((doc.get("profil") or {}).get("reglages") or {}).get("filmo_corr") or {}
         for pid, n_vus in sorted(reals, key=lambda x: -x[1])[:60]:
             try:
                 cr = self.tmdb.credits_personne(pid)
             except Exception:  # noqa: BLE001
                 continue
-            films = {x["id"]: x for x in (cr.get("crew") or []) if x.get("job") == "Director" and (x.get("media_type") or "movie") == "movie"}
+            films = {x["id"]: x for x in (cr.get("crew") or []) if x.get("job") == "Director" and (x.get("media_type") or "movie") == "movie" and not x.get("video")}
+            corr = corr_tout.get(str(pid)) or corr_tout.get(pid) or {}
+            exclus = set(corr.get("out") or [])
             reste = []
             for x in films.values():
                 c = "m:" + str(x["id"])
+                if c in exclus:
+                    continue
                 t = titres.get(c) or {}
                 if t.get("vu") or t.get("note") is not None:
                     continue
@@ -2910,6 +2981,46 @@ class App:
         if a_completer:
             self.tmdb.assurer_metas(a_completer[:120])
         return {"r": res[:30], "attente": len(a_completer), "mv": getattr(mo, "version", "")}
+
+    def nouveautes_filmos(self):
+        """v54 : un nouveau film (long métrage) vient de sortir pour une personne dont tu suis la filmo (filmo finie,
+        filmo à finir, ou réalisateur favori) : une notification. Une filmo marquée finie redevient « plus finie »."""
+        doc = self.stock.doc or {}
+        regl = (doc.get("profil") or {}).get("reglages") or {}
+        suivis = {}
+        for pid, x in (regl.get("filmo_finie") or {}).items():
+            suivis[str(pid)] = {"nom": x.get("nom", ""), "acteur": x.get("dept") == "Acting", "finie": True}
+        for o in _vivants(doc.get("objectifs")).values():
+            if o.get("pid"):
+                suivis.setdefault(str(o["pid"]), {"nom": o.get("nom", ""), "acteur": o.get("role") == "acteur", "finie": False})
+        for pid, f in _vivants(doc.get("favoris")).items():
+            if f.get("metier") == "real":
+                suivis.setdefault(str(pid), {"nom": f.get("nom", ""), "acteur": False, "finie": False})
+        if not suivis:
+            return 0
+        auj = time.strftime("%Y-%m-%d")
+        debut = time.strftime("%Y-%m-%d", time.localtime(time.time() - 10 * 86400))
+        exclus = {k for c in (regl.get("filmo_corr") or {}).values() for k in (c.get("out") or [])}
+        nb = 0
+        for pid, p in list(suivis.items())[:60]:
+            try:
+                cr = self.tmdb.credits_personne(int(pid))
+            except Exception:  # noqa: BLE001
+                continue
+            roles = (cr.get("cast") or []) if p["acteur"] else [x for x in (cr.get("crew") or []) if x.get("job") == "Director"]
+            for r in roles:
+                d = r.get("release_date") or ""
+                g = r.get("genre_ids") or []
+                c = "m:" + str(r.get("id"))
+                if r.get("media_type", "movie") != "movie" or r.get("video") or 99 in g or 10770 in g or c in exclus:
+                    continue
+                if not (debut <= d <= auj) or (p["acteur"] and re.search(r"self|archive", r.get("character") or "", re.I)):
+                    continue
+                titre = r.get("title") or c
+                texte = f"Sorti le {d[8:10]}/{d[5:7]}" + (" : ta filmo n'est plus complète" if p["finie"] else "")
+                self.notifs.ajouter(f"filmo:{pid}:{c}", "sortie", f"Nouveau film de {p['nom'] or 'ta filmo'} : {titre}", texte, "#/titre/" + c, r.get("poster_path"))
+                nb += 1
+        return nb
 
     def carte_cinemas(self):
         """Tes cinémas : séances, ta moyenne, la dernière fois, et leur position (cherchée en arrière-plan)."""

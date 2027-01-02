@@ -168,7 +168,7 @@ class Notifications:
         watchlist qui sortent (en salle) ou arrivent sur tes abonnements. Le reste (récaps, souvenirs, cinéma, amis,
         échecs d'envoi : ceux-ci sont dans Réglages › Échecs de synchro) ne fait plus de notification."""
         k = str(cle_unique)
-        if k.startswith(("wa:", "dispo:")):
+        if k.startswith(("wa:", "dispo:", "filmo:")):      # v54 : nouveaux films des filmos suivies
             return True
         if k.startswith(("sortie:", "salle:")):
             cle = k.split(":", 1)[1]

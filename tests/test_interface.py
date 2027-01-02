@@ -92,7 +92,7 @@ PC = {"viewport": {"width": 1440, "height": 900}}
 
 
 DEBORDE = """() => [...document.querySelectorAll('#vue *')].filter(e => { const st = getComputedStyle(e);
-  return /auto|scroll/.test(st.overflowX) && e.scrollWidth > e.clientWidth + 2 && e.offsetParent; }).map(e => e.className).slice(0, 5)
+  return /auto|scroll/.test(st.overflowX) && e.scrollWidth > e.clientWidth + 2 && e.offsetParent && !/ff-mc|ff-defile/.test(e.className); }).map(e => e.className).slice(0, 5)
   .concat(document.documentElement.scrollWidth > innerWidth + 2 ? ['page'] : [])"""
 
 
@@ -243,7 +243,7 @@ with sync_playwright() as p:
     # page film (téléphone), série, personne
     pg.goto(URL + "/#/titre/m:1018")
     pg.wait_for_selector(".ff-tete")
-    pg.wait_for_selector(".ff-prix span")
+    pg.wait_for_selector(".ff-prix .ff-prix-e")
     pg.wait_for_timeout(900)
     capture(pg, "07_tel_film")
     pg.evaluate("document.head.insertAdjacentHTML('beforeend', '<style id=sans-toast>#toasts{display:none}</style>')")
@@ -862,6 +862,22 @@ with sync_playwright() as p:
     duels = api("/api/etat")["profil"]["duels"][lid]["c"]
     assert len(duels) == 6, duels
     assert api("/api/etat")["profil"]["listes"][lid]["classee"], "liste classée par les duels"
+    # v54 : mode présentation d'une liste (compte à rebours), flèches et Échap
+    pp.goto(URL + f"/#/liste/{lid}")
+    pp.click("[data-presenter]")
+    pp.click(".modale [data-sens='-1']")
+    pp.wait_for_selector(".pz .pz-ouverture")
+    pp.keyboard.press("ArrowRight")
+    pp.wait_for_selector(".pz .pz-txt h2")
+    pp.wait_for_timeout(600)
+    capture(pp, "40c_pc_presentation")
+    pp.keyboard.press("ArrowRight")
+    assert pp.inner_text(".pz [data-pos]").startswith("2 /"), pp.inner_text(".pz [data-pos]")
+    pp.keyboard.press("ArrowLeft")
+    assert pp.inner_text(".pz [data-pos]").startswith("1 /")
+    pp.keyboard.press("Escape")
+    pp.wait_for_timeout(300)
+    assert not pp.locator(".pz").count(), "présentation fermée par Échap"
     # tier list : toucher une affiche puis une ligne
     pp.goto(URL + f"/#/tiers/{lid}")
     pp.wait_for_selector(".tl-bac .tl-film")
@@ -907,7 +923,7 @@ with sync_playwright() as p:
     pp.wait_for_selector(".ff-prix [data-palmares]")
     pp.wait_for_selector(".ff-cast .statuette-b")
     capture(pp, "42_pc_fiche_prix")
-    pp.click(".ff-prix [data-palmares]")
+    pp.locator(".ff-prix [data-palmares]").first.click()
     pp.wait_for_selector(".modale .palm-c")
     assert "Pour ce film" in pp.inner_text(".modale"), "palmarès avec les personnes"
     capture(pp, "43_pc_palmares")
@@ -917,6 +933,7 @@ with sync_playwright() as p:
     pp.click(".ff-boutons [data-palmares-b]")
     pp.wait_for_selector(".modale .palm-c")
     pp.keyboard.press("Escape")
+    pp.wait_for_function("!document.querySelector('#voile.ouvert')", timeout=5000)
     pp.click(".ff-boutons [data-envie]")
     pp.wait_for_timeout(900)
     env = ((api("/api/etat")["profil"]["profil"].get("reglages") or {}).get("envies") or [])

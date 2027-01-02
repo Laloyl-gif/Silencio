@@ -62,7 +62,7 @@ P.profil = async (vue, args, params) => {
   const po = $("[data-plus-onglets]", vue); if (po) po.onclick = () => { $("[data-autres-onglets]", vue).classList.remove("cache"); $("[data-autres-onglets]", vue).style.display = "contents"; po.remove(); };
   const ed = $("[data-editer]", vue); if (ed) ed.onclick = editerProfil;
   palmaresTwinPicks($("[data-twinpicks]", vue), pid);
-  ({ cote: () => coteACote(z, pid, nom), films: () => ongletFilms(z, pid, T), journal: () => rendreJournal(z, doc, pid), watchlist: () => grilleCles(z, Object.entries(S.vivants(doc.watchlist)).sort((a, b) => (b[1].ajout || "").localeCompare(a[1].ajout || "")).map(([c]) => c), "Watchlist vide"),
+  ({ cote: () => coteACote(z, pid, nom), films: () => ongletFilms(z, pid, T), journal: () => rendreJournal(z, doc, pid), watchlist: () => ongletWatchlist(z, doc, pid),
     listes: () => cartesListes(z, doc, pid), critiques: () => critiques(z, V), citations: () => citations(z, doc), personnes: () => personnesFavorites(z, doc), wrapped: () => pid ? (z.innerHTML = S.vide("Le Wrapped est sur ton profil")) : wrappedMois(z, V, ""),
     collection: () => { const c = Object.entries(S.vivants(doc.titres)).filter(([, t]) => t.collection); const fmts = [...new Set(c.map(([, t]) => t.collection.format))]; z.innerHTML = c.length ? `<div class="puces" style="margin-bottom:12px">${fmts.map(f => `<span class="puce">${esc(f)}, ${c.filter(([, t]) => t.collection.format === f).length}</span>`).join("")}</div><div class="grille">${c.map(([k, t]) => S.vignette(k, { sous: [t.collection.format, t.collection.edition].filter(Boolean).join(", ") })).join("")}</div>` : S.vide("Ta collection est vide", "Bouton « Collection » sur la page d'un film (Blu-ray, DVD, 4K…)."); },
     seances: () => seances(z, V), annees: () => annees(z, V),
@@ -373,7 +373,7 @@ P.liste = (vue, args, params) => {
   const moi = estMoi(pid);
   const items = (l.items || []);
   const f = S.filtresMemo["liste_" + id] = S.filtresMemo["liste_" + id] || { vue: l.classee ? "liste" : "grille" };
-  vue.innerHTML = `<div class="entete"><div style="min-width:0"><h1>${esc(l.nom)}</h1><div class="mini discret">${pid ? `${esc(S.nomDe(pid))} · ` : ""}${items.length}${l.classee ? " · classée" : ""}</div></div><span class="espace"></span>${moi ? `<nav class="liens-tete"><button data-selection>Sélectionner</button>${items.length >= 2 ? `<a href="#/duels/${id}">Classer par duels</a><a href="#/tiers/${id}">Tier list</a>` : ""}${l.regles ? `<button data-regles>Règles</button>` : `<button class="bt-plus" data-ajouter title="Ajouter des titres" aria-label="Ajouter des titres">+</button>`}<button data-editer>Modifier</button></nav>` : ""}</div>
+  vue.innerHTML = `<div class="entete"><div style="min-width:0"><h1>${esc(l.nom)}</h1><div class="mini discret">${pid ? `${esc(S.nomDe(pid))} · ` : ""}${items.length}${l.classee ? " · classée" : ""}</div></div><span class="espace"></span>${items.length ? `<button class="bouton petit pr-lancer" data-presenter>Présentation</button>` : ""}${moi ? `<nav class="liens-tete"><button data-selection>Sélectionner</button>${items.length >= 2 ? `<a href="#/duels/${id}">Classer par duels</a><a href="#/tiers/${id}">Tier list</a>` : ""}${l.regles ? `<button data-regles>Règles</button>` : `<button class="bt-plus" data-ajouter title="Ajouter des titres" aria-label="Ajouter des titres">+</button>`}<button data-editer>Modifier</button></nav>` : ""}</div>
     ${l.description ? `<p class="synopsis">${esc(l.description)}</p>` : ""}
     ${l.regles ? `<p class="mini discret regles-resume">Liste intelligente, à jour toute seule : ${esc(S.resumeRegles(l.regles))}</p>` : ""}
     <div class="filtres"><div class="segments" data-vue><button data-v="grille">Grille</button><button data-v="liste">Liste</button></div><span class="mini discret">${S.pluriel(items.filter(c => S.monTitre(c).vu).length, "titre vu", "titres vus")} par toi</span><span class="espace"></span><button class="lien" data-mosaique>Mosaïque</button></div>
@@ -401,6 +401,7 @@ P.liste = (vue, args, params) => {
   if (moi && l.regles) $("[data-regles]", vue).onclick = () => S.editerRegles(id);
   if (moi && !l.regles) { $("[data-ajouter]", vue).onclick = () => S.choisirTitre(c => S.agir("liste_item", { id, cle: c, val: true }, { toast: "Ajouté à la liste" }), "Ajouter à « " + l.nom + " »"); }
   if (moi) $("[data-editer]", vue).onclick = () => editerListe(id);
+  { const bp = $("[data-presenter]", vue); if (bp) bp.onclick = () => S.presenterListe(id, pid); }
   if (moi) { const sel = S.selectionnable($("[data-items]", vue), { liste: id }); $("[data-selection]", vue).onclick = () => sel.commencer(); }
   if (moi && items.length > 3 && !l.classee) S.filtresListe($("[data-filtres]", vue), items, "fl_liste_" + id, x => { vis = x; peindre(); });
   else peindre();
@@ -667,6 +668,22 @@ function predites(z, params = {}) {
   peindre();
 }
 // les filmos que tu vas le plus aimer : les réalisateurs dont il te reste les meilleurs films à voir
+// v54 : la watchlist, et « en commun avec » : les films que toi et tes amis choisis avez tous en watchlist (pour une soirée)
+function ongletWatchlist(z, doc, pid) {
+  const toutes = Object.entries(S.vivants(doc.watchlist)).sort((a, b) => (b[1].ajout || "").localeCompare(a[1].ajout || "")).map(([c]) => c);
+  const amis = pid ? [] : Object.entries(S.amis || {}).filter(([, a]) => Object.keys(S.vivants(a?.watchlist)).length).map(([id, a]) => ({ id, nom: a.profil?.nom || id, wl: new Set(Object.keys(S.vivants(a.watchlist))) }));
+  if (!amis.length) return grilleCles(z, toutes, "Watchlist vide");
+  const choisis = S.filtresMemo.wl_commun = (S.filtresMemo.wl_commun || []).filter(id => amis.some(a => a.id === id));
+  const peindre = () => {
+    const l = toutes.filter(c => choisis.every(id => amis.find(a => a.id === id).wl.has(c)));
+    z.innerHTML = `<div class="filtres wl-commun"><span class="mini discret">En commun avec</span>${amis.map(a => `<button class="puce${choisis.includes(a.id) ? " actif" : ""}" data-wl-ami="${esc(a.id)}">${S.avatar(a.id, a.nom, 20)}${esc(a.nom.split(" ")[0])}</button>`).join("")}</div>
+      ${choisis.length ? `<p class="mini discret">${S.pluriel(l.length, "film")} dans vos watchlists à tous${l.length > 1 ? ` · <button class="lien" data-wl-hasard>Au hasard</button>` : ""}</p>` : ""}<div data-wl-grille></div>`;
+    grilleCles($("[data-wl-grille]", z), l, choisis.length ? "Aucun film en commun" : "Watchlist vide");
+    $$("[data-wl-ami]", z).forEach(b => b.onclick = () => { const id = b.dataset.wlAmi; const i = choisis.indexOf(id); i < 0 ? choisis.push(id) : choisis.splice(i, 1); peindre(); });
+    const h = $("[data-wl-hasard]", z); if (h) h.onclick = () => { location.hash = "#/titre/" + l[Math.floor(Math.random() * l.length)]; };
+  };
+  peindre();
+}
 function filmosAimer(z, essais = 0) {
   if (!z) return;
   const peindre = d => {

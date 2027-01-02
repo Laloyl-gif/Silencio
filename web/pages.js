@@ -465,7 +465,7 @@ function rendreTitre(vue, cle, data) {
         <h1>${esc(S.nomTitre(m))}</h1>
         ${S.autreTitre(m) ? `<div class="ff-vo">${esc(S.autreTitre(m))}</div>` : ""}
         <div class="ff-ligne">${annees ? `<span>${annees}</span>` : ""}${duree ? `<span>${duree}</span>` : ""}${reals.length ? `<span>${tv ? "créée par " : "de "}${reals.map(r => `<a href="#/personne/${r.id}">${esc(r.name)}</a>`).join(", ")}</span>` : ""}</div>
-        <div class="ff-tags">${(d.genres || []).map(g => `<a href="#/decouvrir/explorer?genre=${g.id}&type=${tv ? "tv" : "movie"}">${esc(S.GENRES[g.id] || g.name)}</a>`).join("")}</div>
+        <div class="ff-tags ff-defile">${(d.genres || []).map(g => `<a href="#/decouvrir/explorer?genre=${g.id}&type=${tv ? "tv" : "movie"}">${esc(S.GENRES[g.id] || g.name)}</a>`).join("")}</div>
         ${motscles.length ? `<div class="ff-mc" aria-label="Thèmes">${motscles.map(k => `<a class="mc" href="#/motcle/${k.id}">${esc(k.name)}</a>`).join("")}</div>` : ""}
         <div class="ff-notes">${data.imdb ? `<span>${S.LOGOS.imdb}<b>${S.fmtNote(data.imdb[0])}</b></span>` : ""}${d.vote_count ? `<span>${S.LOGOS.tmdb}<b>${S.fmtNote(d.vote_average)}</b></span>` : ""}${data.letterboxd ? `<span title="Note moyenne Letterboxd, sur 5">${S.iconePlateforme("lb", "Letterboxd", "brut")}<b>${String(Math.round(data.letterboxd * 10) / 10).replace(".", ",")}</b><small>sur 5</small></span>` : ""}</div>
       </div>
@@ -477,13 +477,14 @@ function rendreTitre(vue, cle, data) {
       <div class="ff-carte ff-note"><div data-anneau></div>
         <div class="ff-detail-moy" data-detail-moy>${(() => { const md = S.moyenneDetail(t.detail); return md != null ? `<b>${S.fmtNote(Math.round(md * 10) / 10)}</b><span>détail</span>` : ""; })()}</div>
         <div class="ff-etats"><button data-etat-vu class="${vuDeja ? "actif" : ""}">${vuDeja ? "Vu" : "Pas vu"}</button><button data-coeur class="${t.coeur ? "actif" : ""}">Coup de cœur</button><button data-modifier-tout>Modifier</button></div></div>
+      <div class="ff-boutons"><button data-synopsis>Synopsis</button><button data-palmares-b>Palmarès</button><button data-envie title="Les films qui ressemblent à celui-ci montent dans tes notes prédites">Je cherche des films dans ce genre</button></div>
       ${tv ? `<div class="ff-carte"><span>Épisodes</span><b>${d.number_of_episodes || "–"}</b><small>${S.pluriel(d.number_of_seasons || 0, "saison")}</small></div>` : ""}
       ${d.budget || d.revenue || !tv ? `<div class="ff-carte ff-argent"><div class="ff-argent-l"><div><span>Budget</span><b>${d.budget ? S.argent(d.budget) : "–"}</b></div><div><span>Box-office</span><b>${d.revenue ? S.argent(d.revenue) : "–"}</b></div></div>${ratio != null ? `<div class="ff-jauge ${verdict[1]}"><i style="width:${Math.min(100, ratio / 6 * 100)}%"></i><em style="left:${2.5 / 6 * 100}%"></em></div><small>×${S.fmtNote(Math.round(ratio * 10) / 10)}</small>` : `<small>${d.budget || d.revenue ? "Rentabilité inconnue" : "Pas communiqués"}</small>`}</div>` : ""}
       <div class="ff-carte ff-ou"><span>Sur tes abonnements</span>${chezToi.length ? `<div class="ff-ou-l">${chezToi.map(p => `<a href="${lienP(p)}" target="_blank" rel="noopener" title="${esc(p.provider_name)}"><img src="${S.img(p.logo_path, "w92")}" alt=""><b>${esc(p.provider_name)}</b></a>`).join("")}</div>` : `<small>${mesPlat.size ? "—" : `<a class="lien-souligne" href="#/reglages/affichage">Choisir mes abonnements</a>`}</small>`}</div>
       ${(() => { const det = Object.entries(t.detail || {}).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
         return det.length ? `<div class="ff-carte ff-crit-c"><span>Tes notes détaillées</span><div class="ff-crit-l">${det.slice(0, 8).map(([k, v]) => `<div><em>${esc(S.libCritere(k))}</em><i><u style="width:${v * 10}%"></u></i><b>${v}</b></div>`).join("")}</div></div>` : ""; })()}
     </section>
-    <div class="ff-boutons"><button data-synopsis>Synopsis</button><button data-palmares-b>Palmarès</button><button data-envie title="Les films qui ressemblent à celui-ci montent dans tes notes prédites">Je cherche des films dans ce genre</button></div>
+
     <section class="ff-section" data-envoi></section>
     ${!tv ? `<section class="ff-section" data-seances hidden></section>` : ""}
     ${tv ? `<section class="ff-section" data-saisons></section>` : ""}
@@ -587,10 +588,11 @@ function rendreTitre(vue, cle, data) {
   const peindrePrix = r => {
     if (!r || (!r.gagnes.length && !r.nominations.length && !Object.keys(r.personnes || {}).length)) return;
     // en résumé : « 2 Oscars », « Palme d'or »… ; tout le palmarès s'ouvre d'un clic
-    pz.innerHTML = `${S.resumePrix(r.gagnes).map(t => `<span>${S.ICONE_STATUETTE("gagne", t)}${esc(t)}</span>`).join("")}${r.nominations.length ? `<span class="nomination">${S.ICONE_STATUETTE("nomme")}${S.pluriel(r.nominations.length, "nomination")}</span>` : ""}${r.gagnes.length || r.nominations.length ? `<button class="lien" data-palmares>Palmarès</button>` : ""}`;
-    const b = $("[data-palmares]", pz); if (b) b.onclick = () => S.ouvrirModale({ titre: "Palmarès", corps: S.palmaresFilm(r) });
+    // v54 : les étiquettes (« 8 Oscars ») restent, cliquables ; le détail est dans le bouton « Palmarès » sous la note
+    pz.innerHTML = `${S.resumePrix(r.gagnes).map(t => `<button class="ff-prix-e" data-palmares>${S.ICONE_STATUETTE("gagne", t)}${esc(t)}</button>`).join("")}${r.nominations.length ? `<button class="ff-prix-e nomination" data-palmares>${S.ICONE_STATUETTE("nomme")}${S.pluriel(r.nominations.length, "nomination")}</button>` : ""}`;
+    $$("[data-palmares]", pz).forEach(b => { b.onclick = () => S.ouvrirModale({ titre: "Palmarès", corps: S.palmaresFilm(r) }); });
     const bp = $("[data-palmares-b]", vue);                 // v50 : aussi à côté de « Synopsis »
-    if (bp && (r.gagnes.length || r.nominations.length)) { bp.hidden = false; bp.textContent = r.gagnes.length ? `Palmarès (${r.gagnes.length} prix)` : "Palmarès"; bp.onclick = () => S.ouvrirModale({ titre: "Palmarès", corps: S.palmaresFilm(r) }); }
+    if (bp && (r.gagnes.length || r.nominations.length)) { bp.hidden = false; bp.textContent = "Palmarès"; bp.onclick = () => S.ouvrirModale({ titre: "Palmarès", corps: S.palmaresFilm(r) }); }
     S.statuettes(vue, r.personnes || {});
   };
   if (S.memo["prix:" + cle]) peindrePrix(S.memo["prix:" + cle]);
@@ -711,7 +713,12 @@ P.personne = async (vue, args) => {
     const c = S.retenir(r); if (!c) return;
     const l = parDept[dept] = parDept[dept] || new Map();
     const e = l.get(c) || { cle: c, roles: new Set(), date: r.release_date || r.first_air_date || "", pop: r.popularity || 0, votes: r.vote_count || 0, tmdb: r.vote_count >= 20 ? r.vote_average : null,
-      doc: (r.genre_ids || []).includes(99), tvfilm: (r.genre_ids || []).includes(10770) };
+      doc: (r.genre_ids || []).includes(99), tvfilm: (r.genre_ids || []).includes(10770),
+      raw: { id: r.id, media_type: r.media_type, genre_ids: r.genre_ids || [], video: r.video, character: null, job: null, episode_count: 0 } };
+    // v54 : de quoi juger « long métrage » ou « série importante » (le rôle le plus fort l'emporte)
+    if (r.character != null && (e.raw.character == null || /self|archive|uncredited/i.test(e.raw.character))) e.raw.character = r.character;
+    if (r.job === "Creator" || !e.raw.job) e.raw.job = r.job || e.raw.job;
+    e.raw.episode_count = Math.max(e.raw.episode_count, r.episode_count || 0);
     if (role) e.roles.add(role); l.set(c, e);
   };
   cr.cast.forEach(r => { if (![10767, 10763, 10764].some(g => (r.genre_ids || []).includes(g))) ajout("Acting", r, r.character); });
@@ -724,7 +731,17 @@ P.personne = async (vue, args) => {
   const filmo = [...(parDept[st.dept]?.values() || [])].sort((a, b) => (b.date || "9999").localeCompare(a.date || "9999"));
   const sortis = filmo.filter(f => f.date && f.date <= auj);
   const fmtDe = c => formats?.[c]?.fmt || S.info(c)?.fmt || (c[0] === "t" ? "serie" : null);
-  const compte = f => { const l = sortis.filter(x => (f === "long" ? x.cle[0] === "m" && (fmtDe(x.cle) ? fmtDe(x.cle) === "long" : !x.doc && !x.tvfilm) : f === "docu" ? (fmtDe(x.cle) === "docu" || (!fmtDe(x.cle) && x.doc)) : fmtDe(x.cle) === f)); return { n: l.length, v: l.filter(x => vus.has(x.cle)).length }; };
+  // v54 : « sa filmo » = longs métrages + séries importantes, corrigés à la main (Corriger)
+  const corr = S.filmoCorr(pid);
+  const dansFilmo = (f, dept = st.dept) => corr.in.has(f.cle) ? true : corr.out.has(f.cle) ? false
+    : f.cle[0] === "m" ? S.creditLong(f.raw || {}, fmtDe(f.cle)) : S.serieImportante(f.raw || {}, dept);
+  const compte = f => { const l = sortis.filter(x => (f === "long" ? dansFilmo(x) : f === "docu" ? (fmtDe(x.cle) === "docu" || (!fmtDe(x.cle) && x.doc)) : fmtDe(x.cle) === f)); return { n: l.length, v: l.filter(x => vus.has(x.cle)).length }; };
+  const parMetier = ["Directing", "Writing", "Acting", "Camera", "Sound", "Editing"].filter(dp => parDept[dp]).map(dp => {
+    const l = [...parDept[dp].values()].filter(f => f.date && f.date <= auj && dansFilmo(f, dp));
+    return { dp, n: l.length, v: l.filter(f => vus.has(f.cle)).length };
+  }).filter(x => x.n >= 2);
+  const finies = S.reglage("filmo_finie", {}) || {}, finie = finies[pid];
+  const nouveauxDepuis = finie ? [...(parDept[finie.dept || st.dept]?.values() || [])].filter(f => f.date && f.date <= auj && f.date > finie.d && !vus.has(f.cle) && dansFilmo(f, finie.dept || st.dept)) : [];
   const cLong = compte("long"), cCourt = compte("court"), cDocu = compte("docu"), cSerie = { n: sortis.filter(x => x.cle[0] === "t").length, v: sortis.filter(x => x.cle[0] === "t" && vus.has(x.cle)).length };
   const mesNotes = sortis.filter(x => S.monTitre(x.cle).note != null);
   const fav = S.vivants(S.moi.favoris)[pid];
@@ -747,18 +764,20 @@ P.personne = async (vue, args) => {
       <div class="pers-sous">${[DEPT[d.known_for_department] || d.known_for_department || "", d.birthday ? (d.deathday ? d.birthday.slice(0, 4) + "–" + d.deathday.slice(0, 4) : age(d.birthday)) : "", d.place_of_birth ? d.place_of_birth.split(",").pop().trim() : ""].filter(Boolean).join(" · ")}</div>
       <div class="pers-niveaux" data-niveaux>${[[3, "★★★"], [2, "★★"], [1, "★"], [0, "À suivre"]].map(([n, l]) => `<button data-niveau="${n}" class="${fav && (fav.niveau ?? 3) === n ? "actif" : ""}" title="${["À suivre", "J'aime bien", "J'adore", "Panthéon"][n]}">${l}</button>`).join("")}</div>
       <button class="lien pers-objectif ${S.vivants(S.moi.objectifs || {})["p" + pid] ? "actif" : ""}" data-objectif>${S.vivants(S.moi.objectifs || {})["p" + pid] ? "Filmo à finir ✓" : "Finir sa filmo"}</button>
+      <button class="lien pers-finie ${finie && !nouveauxDepuis.length ? "actif" : ""}" data-finie>${!finie ? "Marquer sa filmo comme finie" : nouveauxDepuis.length ? `Plus finie : ${esc(S.nomTitre(S.info(nouveauxDepuis[0].cle) || {}))} est sorti` : "Filmo finie"}</button>
     </header>
     ${totN ? (() => { const tri = mesNotes.map(x => ({ c: x.cle, n: S.monTitre(x.cle).note })).sort((a, b) => b.n - a.n); const best = tri[0], pire = tri.length > 1 ? tri[tri.length - 1] : null;
       const mini = (x, lib) => x ? `<a class="pc-film" href="#/titre/${x.c}">${S.affiche(S.info(x.c) || {}, { taille: "w92" })}<span><em>${lib}</em><b>${esc(S.nomTitre(S.info(x.c) || {}))}</b><i>${S.fmtNote(x.n)}</i></span></a>` : "";
       return `<section class="pers-chiffres"><div class="pc-vus"><span>Vus <button class="lien pc-mode" data-pc-tout title="Compter aussi documentaires, courts et séries">${tout100 ? "tout" : "longs métrages"}</button></span><b>${vusN}<small> / ${totN}</small></b><i class="pc-barre"><u style="width:${Math.round(vusN / totN * 100)}%"></u></i></div>
         <div class="pc-moy"><span>Ta moyenne</span><b>${moyP != null ? S.fmtNote(moyP) : "–"}</b><small>${S.pluriel(mesNotes.length, "film noté", "films notés")}</small></div>
-        ${mini(best, "Ton meilleur")}${mini(pire, "Ton moins aimé")}</section>`; })() : ""}
+        ${mini(best, "Ton meilleur")}${mini(pire, "Ton moins aimé")}</section>
+        ${parMetier.length > 1 ? `<div class="pc-metiers">${parMetier.map(x => `<button data-dept="${esc(x.dp)}" class="${x.dp === st.dept ? "actif" : ""}"><span>${esc(DEPT[x.dp] || x.dp)}</span><b>${x.v}<small> / ${x.n}</small></b><i class="pc-barre"><u style="width:${Math.round(x.v / x.n * 100)}%"></u></i></button>`).join("")}</div>` : ""}`; })() : ""}
     ${(() => { const connus = [...(parDept[d.known_for_department]?.values() || parDept[depts[0]]?.values() || [])].filter(f => f.date).sort((a, b) => b.votes - a.votes).slice(0, 4);
       return connus.length ? `<section class="pers-connu"><h2>Connu${d.gender === 1 ? "e" : ""} pour</h2><div class="grille grille-4">${connus.map(f => S.vignette(f.cle, { vu: vus.has(f.cle) })).join("")}</div></section>` : ""; })()}
     ${d.biography ? `<p class="prog-synopsis" data-bio>${esc(d.biography)}</p>` : ""}
     <div class="onglets onglets-film" style="margin-top:26px">${[["filmo", "Filmographie"], ["classement", "Classement"], ["courbe", "Ta frise"], ["prix", "Prix"], ["collab", "Collaborateurs"]].map(([k, l]) => `<button data-op="${k}" class="${ongletP === k ? "actif" : ""}">${l}</button>`).join("")}</div>
     <div data-panneau="filmo"><div class="onglets">${depts.map(dp => `<button data-dept="${esc(dp)}" class="${dp === st.dept ? "actif" : ""}">${esc(DEPT[dp] || dp)}</button>`).join("")}</div>
-      <div class="filtres"><div class="segments" data-fmt-f><button data-v="long">Longs métrages</button><button data-v="tout">Tout</button></div><div class="segments" data-vu><button data-v="tous">Tous</button><button data-v="vus">Vus</button><button data-v="pasvus">Pas vus</button></div>
+      <div class="filtres"><div class="segments" data-fmt-f><button data-v="long" title="Longs métrages et séries importantes">Sa filmo</button><button data-v="tout">Tout</button></div><button class="bouton petit" data-corriger>${st.corr ? "Terminer" : "Corriger"}</button><div class="segments" data-vu><button data-v="tous">Tous</button><button data-v="vus">Vus</button><button data-v="pasvus">Pas vus</button></div>
         <select class="champ" data-tri-filmo style="width:auto;height:36px;font-size:13px">${[["date", "Plus récents"], ["ancien", "Plus anciens"], ["note", "Ta note"], ["pred", "Ta note prédite (pas vus)"], ["imdb", "Note IMDb"], ["tmdb", "Note TMDB"], ["pop", "Popularité"], ["votes", "Nombre de votes"]].map(([v, l]) => `<option value="${v}">${l}</option>`).join("")}</select></div>
       <div class="grille" data-filmo></div></div>
     <div data-panneau="classement">${ordre.length ? `<div class="lignes classement" data-classement>${ordre.map((c, i) => `<div class="ligne" data-cle="${c}"><span class="rang">${i + 1}</span>${S.affiche(S.info(c) || {}, { taille: "w92" })}<a class="corps" href="#/titre/${c}"><b>${esc(S.nomTitre(S.info(c)))}</b><span>${S.info(c)?.a || ""}</span></a><span class="note-txt">${S.fmtNote(S.monTitre(c).note)}</span><span class="poignee" aria-label="Déplacer"></span></div>`).join("")}</div>` : S.vide("Aucun titre vu")}</div>
@@ -778,8 +797,7 @@ P.personne = async (vue, args) => {
     requestAnimationFrame(() => G.points(cz.lastElementChild, { series, x: { format: d3.format("d") }, y: { domaine: [0, 10] }, hauteur: 260 }));
   };
   const remplirFilmo = () => {
-    const estLong = f => { const fm = fmtDe(f.cle); return f.cle[0] === "m" && (fm ? fm === "long" : !f.doc && !f.tvfilm); };
-    const l = filmo.filter(f => (st.fmt === "tout" || estLong(f)) && (st.vu === "tous" || (st.vu === "vus" ? vus.has(f.cle) : !vus.has(f.cle))));
+    const l = filmo.filter(f => (st.corr || st.fmt === "tout" || dansFilmo(f)) && (st.vu === "tous" || (st.vu === "vus" ? vus.has(f.cle) : !vus.has(f.cle))));
     // tri : date, ta note, IMDb, TMDB, popularité, votes (les titres sans valeur vont à la fin)
     const val = f => ({ note: S.monTitre(f.cle).note, imdb: S.info(f.cle)?.ir, tmdb: f.tmdb, pop: f.pop, votes: f.votes })[st.tri];
     if (st.tri === "ancien") l.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
@@ -789,7 +807,17 @@ P.personne = async (vue, args) => {
     // l'année et la durée sont en haut de l'affiche ; en bas, seulement ce qui sert au tri choisi
     const info = f => { const v = val(f);
       return !f.date ? "à venir" : st.tri === "tmdb" && v ? `TMDB ${S.fmtNote(Math.round(v * 10) / 10)}` : st.tri === "votes" && v ? `${S.fmtNombre(v)} votes` : st.tri === "pop" && v ? `popularité ${Math.round(v)}` : ""; };
-    $("[data-filmo]", vue).innerHTML = l.map(f => S.vignette(f.cle, { vu: vus.has(f.cle), info: info(f) })).join("") || S.vide("Rien ici");
+    $("[data-filmo]", vue).innerHTML = (st.corr
+      ? l.map(f => { const dedans = dansFilmo(f); return `<div class="fc-l${dedans ? "" : " exclu"}">${S.vignette(f.cle, { vu: vus.has(f.cle), info: f.cle[0] === "t" ? "série" : info(f) })}<button class="fc-b" data-fc="${f.cle}" data-dedans="${dedans ? 1 : 0}">${dedans ? "Exclure" : "Inclure"}</button></div>`; }).join("")
+      : l.map(f => S.vignette(f.cle, { vu: vus.has(f.cle), info: info(f) })).join("")) || S.vide("Rien ici");
+    $$("[data-fc]", vue).forEach(b => b.onclick = async e => {
+      e.preventDefault(); const c = b.dataset.fc, etait = b.dataset.dedans === "1";
+      const f = filmo.find(x => x.cle === c); corr.in.delete(c); corr.out.delete(c);
+      const defaut = f.cle[0] === "m" ? S.creditLong(f.raw || {}, fmtDe(c)) : S.serieImportante(f.raw || {}, st.dept);
+      const veut = !etait; if (veut !== defaut) (veut ? corr.in : corr.out).add(c);
+      await S.corrigerFilmo(pid, c, veut === defaut ? null : veut);
+      remplirFilmo();
+    });
     $$("[data-vu] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === st.vu));
     $$("[data-fmt-f] button", vue).forEach(b => b.classList.toggle("actif", b.dataset.v === (st.fmt || "long")));
     // tri par note prédite : on attend les prédictions des titres pas vus, puis on retrie
@@ -800,6 +828,13 @@ P.personne = async (vue, args) => {
     }
   };
   $$("[data-fmt-f] button", vue).forEach(b => b.onclick = () => { st.fmt = b.dataset.v; remplirFilmo(); });
+  $("[data-corriger]", vue).onclick = () => { st.corr = !st.corr; S.rafraichir(true); };
+  $("[data-finie]", vue).onclick = async () => {
+    const tout = { ...(S.reglage("filmo_finie", {}) || {}) };
+    if (finie && !nouveauxDepuis.length) { if (!confirm("Ne plus considérer cette filmo comme finie ?")) return; delete tout[pid]; }
+    else tout[pid] = { d: auj, dept: st.dept, nom: d.name, photo: d.profile_path };
+    await S.agir("profil", { champs: { reglages: { filmo_finie: tout } } }, { toast: tout[pid] ? "Filmo finie : tu seras prévenu à la sortie d'un nouveau film" : "Filmo plus marquée comme finie", sansAnnuler: true });
+  };
   { const bt = $("[data-pc-tout]", vue); if (bt) bt.onclick = () => { S.filtresMemo["pers_tout"] = !tout100; S.rafraichir(true); }; }
   $$("[data-vu] button", vue).forEach(b => b.onclick = () => { st.vu = b.dataset.v; remplirFilmo(); });
   const triF = $("[data-tri-filmo]", vue); triF.value = st.tri || "date"; triF.onchange = () => { st.tri = triF.value; remplirFilmo(); };
